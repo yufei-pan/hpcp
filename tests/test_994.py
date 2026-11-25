@@ -228,16 +228,22 @@ def test_994_a_link_put_at_the_new_file_s_name_inside_the_carry_gets_neither_cal
 	# The carry checks the file it opened and then acts through that descriptor, never its name: a link put at the name
 	# between the check and the chown (or the chmod; a user who can write the directory, in the microseconds there) must get
 	# nothing, and the file the carry checked gets all of it. A carry that checks by descriptor and then acts by name passes
-	# every test that plants the link before the carry (the three above). Forced here, at the call. As nobody the chown
-	# half cannot show (the group the victim has is the runner's already): the root runs do. [proc-chown] and [proc-chmod]
-	# guard what 9.93 gets right (its /proc route acted through the O_PATH descriptor's /proc/self/fd name); the read route
-	# fails on 9.93.
+	# every test that plants the link before the carry (the three above). Forced here, at the call. The carry calls chown
+	# only where owner or group differ (9.98): a runner other than root gives its old file another of its groups, and one
+	# with no other group has no chown to swap at (skipped). [proc-chown] and [proc-chmod] guard what 9.93 gets right (its
+	# /proc route acted through the O_PATH descriptor's /proc/self/fd name); the read route fails on 9.93.
 	_carry_route(monkeypatch, route)
 	victim = _Victim(str(tmp_path / 'v' / 'victim'))
 	st = _old_file(str(tmp_path / 'out' / 'x'))
 	temp = str(tmp_path / 'out' / '.hpcp_tmp_0123456789abcdef')
 	_write(temp, 'what cp wrote')
 	os.chmod(temp, 0o600)
+	if call == 'chown' and os.geteuid() != 0:
+		others = sorted(set(os.getgroups()) - {os.lstat(temp).st_gid})
+		if not others:
+			pytest.skip('the runner has one group: the carry makes no chown (the new file has the old one\'s owner and group)')
+		os.chown(str(tmp_path / 'out' / 'x'), -1, others[0])
+		st = os.lstat(str(tmp_path / 'out' / 'x'))
 	real = getattr(os, call)
 	swapped = []
 
