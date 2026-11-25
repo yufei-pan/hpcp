@@ -278,14 +278,6 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Revisit when:** 9.98.
 - **Noted:** 2026-11-23, 9.97's final review (F4) and last re-review (the stop cases); a deferral, not asked; the user approved the known limitation for error lines only. Split on 2026-11-24: the lines themselves joined the known limitation above (chief's decision C230), and this entry keeps the stop cases, which 9.98 fixes.
 
-### A stdout that fails while a pool task's lines print turns the task into a crash
-- **Kind:** deferred (9.98).
-- **What the operator sees:** from reading only (9.97's second opinion code-1, not run): a stdout that fails while the parent prints a task's lines (a full disk under `> log`; a closed pipe is dropped on the command line) with a frame open raises out of `_line`'s `_end_line()`, which `_settled` takes for the task's crash: `Copy process crashed: OSError`, and the job's sizes and symlinks are left out of the run's totals though its files were copied.
-- **Why:** `_settled` prints the lines inside the `try` whose `except Exception` makes the crash, and `_line`'s stdout branch ends the open line outside its own `try`, where its stderr branch (`_error_line`) guards its writes.
-- **Plan (9.98):** print the lines after the `try`, and guard `_line`'s stdout branch as `_error_line` is guarded; a test with a stdout that raises.
-- **Revisit when:** 9.98.
-- **Noted:** 2026-11-23, 9.97's final review (code-1, C1-2); a deferral, not asked.
-
 ### A patch apply or build gives the target of a link where the patch has a directory the directory's mode, owner and xattrs
 - **Kind:** deferred (9.98).
 - **What the operator sees:** from reading, with the first step run (9.97's second opinion code-5, C5-3; the same in 9.96): in a patch apply or build, where the destination holds a link to a directory at a name the patch has a directory for, `_make_dest_directory` returns the link's path (ran: the link stays a link, nothing is reported), and `_start_directory` then sets the source directory's mode, owner, group and xattrs on the link's target before the `Directory sync error` that follows (a root run changes the owner). `hpcp SRC -d DST` is not affected: it replaces such a link by a directory.

@@ -542,8 +542,10 @@ def _line(text, out=None, note=False):
 	elif not note or ('note', text) not in _NOTED:
 		if note:
 			_NOTED.add(('note', text))
-		_end_line()
+		# A stdout that fails (a full disk under > log) loses the line, as _error_line's stderr does, and raises nothing: the
+		# parent prints a pool task's lines as it takes the task's result (_settled), where a raise was taken for the task's crash.
 		try:
+			_end_line()
 			out.write(text)
 			out.flush()
 		except Exception:
@@ -578,8 +580,9 @@ def _error_line(text, out=None):
 		if start and _LINE_START[2]:
 			_BAR_DRAWN = False
 	except Exception as e:
-		print(f"Error: Cannot print to stderr: {e}")
-		print(text, end='')
+		with contextlib.suppress(Exception):
+			print(f"Error: Cannot print to stderr: {e}")
+			print(text, end='')
 
 def get_rc_from_error():
 	global ERRORS
@@ -1559,13 +1562,11 @@ def _settled(future, report=True):
 	"""(result, errors, crash) of a done _submit_task future, the task's lines printed here, each where _line puts it (report
 	False leaves them out: for a caller whose next step meets and reports again what the task could not do). What it failed with is the worker's, a stop
 	(SystemExit, KeyboardInterrupt: the pool's worker loop sends back one raised as it sent a result) included, and becomes a
-	crash; a stop of this process's own is raised on. A BrokenProcessPool marks the pool (_POOL_BROKEN)."""
+	crash; a stop of this process's own is raised on. A BrokenProcessPool marks the pool (_POOL_BROKEN). The lines are printed
+	after the result is read, outside what makes a crash: a print that failed was taken for the task's (9.97)."""
 	global _POOL_BROKEN
 	try:
 		result, errors, crash, lines = future.result()
-		if report:
-			_print_lines(lines)
-		return result, errors, crash
 	except Exception as e:
 		error = e
 	except BaseException as e:
@@ -1576,6 +1577,10 @@ def _settled(future, report=True):
 		if e is not theirs:
 			raise
 		error = e
+	else:
+		if report:
+			_print_lines(lines)
+		return result, errors, crash
 	if isinstance(error, BrokenProcessPool):
 		_POOL_BROKEN = True
 	return None, [], f'{type(error).__name__}: {error}'
@@ -16625,26 +16630,31 @@ def hpcp_gui():
 _STRICT_STDOUT = None
 
 class _Stdout(io.TextIOWrapper):
-	"""hpcp's stdout (_escape_unencodable_stdout): what the encoding cannot show is escaped, and a reader that left (hpcp ... |
-	head -1) ends nothing: the first write or flush that finds the pipe closed points stdout's descriptor (and stderr's, where
-	it is the same pipe) at os.devnull, and the run goes on to its end and its own exit status, its output dropped from there.
-	9.95's -rm then exited 120 (the interpreter's last flush failed), and a copy 70 with a traceback (a pool's start flushes
-	stdout)."""
+	"""hpcp's stdout (_escape_unencodable_stdout): what the encoding cannot show is escaped, and a stdout that cannot be written
+	ends nothing: the first write or flush that fails (a reader that left, hpcp ... | head -1; a full disk under > log) points
+	stdout's descriptor (and stderr's, where it is the same file) at os.devnull, and the run goes on to its end and its own exit
+	status, its output dropped from there; a failure other than a closed pipe says so first, on stderr. 9.95's -rm then exited
+	120 (the interpreter's last flush failed), and a copy 70 with a traceback (a pool's start flushes stdout); 9.97 still so on a
+	full disk."""
 	def write(self, text):
 		try:
 			return super().write(text)
-		except BrokenPipeError:
-			self._reader_gone()
+		except OSError as e:
+			self._reader_gone(e)
 			return super().write(text)
 
 	def flush(self):
 		try:
 			super().flush()
-		except BrokenPipeError:
-			self._reader_gone()
+		except OSError as e:
+			self._reader_gone(e)
 			super().flush()
 
-	def _reader_gone(self):
+	def _reader_gone(self, error):
+		if not isinstance(error, BrokenPipeError):
+			with contextlib.suppress(OSError):
+				os.write(2, f'hpcp: cannot write to stdout ({error.strerror or error}): its output is dropped from here on\n'.encode(
+					errors='backslashreplace'))
 		try:
 			fd = self.fileno()
 			devnull = os.open(os.devnull, os.O_WRONLY)
