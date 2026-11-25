@@ -16802,6 +16802,11 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 		global _STOP_ACTED
 		_STOP_ACTED = True
 		eprint("Keyboard Interrupt: Signal received, cleaning up and exiting.")
+	except BrokenProcessPool as e:
+		# A pool worker died (the kernel's out-of-memory kill) with no job left to fail, and the next submit met the broken pool.
+		# It is a RuntimeError, but Python's message (and _submit_36's) has no ':', which below is hpcp's own clean exit (see
+		# eprint: no error recorded): the run ended 'Done.' with exit 0 and the rest of its files uncopied or unremoved.
+		eprint(f'Copy process crashed: {e}')
 	except RuntimeError as e:
 		if str(e):
 			eprint(e)

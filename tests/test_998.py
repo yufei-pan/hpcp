@@ -13,6 +13,7 @@ import time
 import pytest
 
 import hpcp
+from test_landings import _ended, _wrapped
 
 posix_only = pytest.mark.skipif(os.name != 'posix', reason='POSIX')
 forks = pytest.mark.skipif(sys.platform == 'darwin' or os.name != 'posix',
@@ -381,6 +382,47 @@ def test_998_after_a_loop_s_failure_the_done_jobs_lines_are_printed(stop, capsys
 	assert 'LINE-OF-A-DONE-JOB\n' in out, out
 	if not stop:
 		assert 'LINE-OF-A-RUNNING-JOB\n' in out, out
+
+
+# ---- A pool whose worker dies while jobs are still to be submitted ----
+
+# Run in every process of the run (a wrapper script's top level; only the parent's _submit_task is ever called): the first pool
+# that gets a second job has its first done, a worker of it killed outright (the kernel's out-of-memory kill) and the pool
+# marked broken, so no job of the pool is left for the death to fail and the second submit meets the broken pool itself. (A
+# copy has a pool of one job before its main pool: the pools are kept, so that an id is never taken for another's.)
+_KILL_A_WORKER_BEFORE_THE_SECOND_SUBMIT = '''
+real_submit = hpcp._submit_task
+pools = []
+def submit_task(pool, func, *args, **kwargs):
+	futures = next((futures for kept, futures in pools if kept is pool), None)
+	if futures is None:
+		futures = []
+		pools.append((pool, futures))
+	if len(futures) == 1:
+		futures[0].result(timeout=60)
+		os.kill(list(pool.executor._processes.values())[0].pid, signal.SIGKILL)
+		deadline = time.monotonic() + 60
+		while not pool.executor._broken and time.monotonic() < deadline:
+			time.sleep(0.01)
+	futures.append(real_submit(pool, func, *args, **kwargs))
+	return futures[-1]
+hpcp._submit_task = submit_task
+'''
+
+
+@posix_only
+@pytest.mark.parametrize('how', ['copy', 'removal'])
+def test_998_a_pool_whose_worker_died_before_the_last_submit_ends_191(how, tmp_path):
+	# A worker killed with no job of the pool left to fail (the kernel's out-of-memory kill between two jobs): the next submit
+	# raises BrokenProcessPool, which main's handler took for hpcp's own clean exit (a RuntimeError with no ':' records no
+	# error), so the run ended 'Done.' with exit 0 and the rest of the files uncopied (9.97, 9.98). A copy, and -rm -rwloff's
+	# jobs, which end in the same handler.
+	for number in range(40):
+		_write(tmp_path / 'src' / ('d%d' % (number % 4)) / ('f%d' % number), 'x%d' % number)
+	args = ['src/', '-d', 'dst/', '-j', '2'] if how == 'copy' else ['-rm', '-rf', '-rwloff', '-j', '2', 'src/']
+	code, output, _ = _ended(_wrapped(tmp_path, args, _KILL_A_WORKER_BEFORE_THE_SECOND_SUBMIT))
+	text = output.decode('utf-8', 'replace')
+	assert code == 191 and 'Copy process crashed: ' in text and 'Done.' not in text, (code, text[-3000:])
 
 
 class _Ended(BaseException):
