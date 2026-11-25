@@ -573,34 +573,39 @@ def test_998_co_beside_keeps_a_file_of_its_set_group_id_directory_s_group(tmp_pa
 
 @linux
 @root_only
-def test_998_co_beside_as_a_user_outside_the_set_group_id_directory_s_group(tmp_path, tmp_path_factory):
+def test_998_co_beside_as_a_user_outside_the_set_group_id_directory_s_group():
 	# The real case, in a root run's tree: a set-group-ID directory of group 4242, and nobody's file of that group in it;
 	# nobody (not in 4242) rewrites it with -co -wb. A new file there takes 4242 by itself and needs no chown (which nobody
 	# could not make): rc 0, nobody:4242 kept (9.97: 190, "its owner, group or an xattr cannot be given to a new file").
-	base, above = str(tmp_path_factory.getbasetemp()), str(tmp_path)
-	while above.startswith(base):
-		os.chmod(above, 0o755)  # pytest makes its own temporary directories 0700
-		above = os.path.dirname(above)
-	for path in (os.path.realpath(sys.executable), os.path.realpath(hpcp.__file__), str(tmp_path)):
-		above = os.path.dirname(path)
+	import shutil
+	import tempfile
+	# nobody cannot pass pytest's 0700 temporary directories (or a --basetemp below /root): a directory of its own, removed after
+	outer = tempfile.mkdtemp(prefix='hpcp-998co-', dir='/tmp')
+	try:
+		os.chmod(outer, 0o755)
+		code = shutil.copy(hpcp.__file__, os.path.join(outer, 'hpcp.py'))
+		os.chmod(code, 0o644)
+		above = os.path.dirname(os.path.realpath(sys.executable))
 		while above != os.path.dirname(above):
 			if not os.stat(above).st_mode & stat.S_IXOTH:
-				pytest.skip(f'nobody cannot reach {path}: {above} is not searchable by others')
+				pytest.skip(f'nobody cannot run {sys.executable}: {above} is not searchable by others')
 			above = os.path.dirname(above)
-	out = tmp_path / 'out'
-	out.mkdir()
-	os.chown(str(out), 65534, 4242)
-	os.chmod(str(out), 0o2775)
-	src = write(tmp_path / 'x', 'NEW', 0o644)
-	dest = write(out / 'x', 'OLD-OLD')
-	os.chown(dest, 65534, 4242)
-	os.chmod(dest, 0o640)
-	task = subprocess.run([os.path.realpath(sys.executable), hpcp.__file__, 'x', '-d', 'out/', '-co', '-wb'], cwd=str(tmp_path),
-		stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120,
-		preexec_fn=lambda: (os.setgroups([]), os.setgid(65534), os.setuid(65534)))
-	st = os.lstat(dest)
-	assert task.returncode == 0 and read(dest) == 'NEW', task.stdout[-2000:]
-	assert (st.st_uid, st.st_gid, stat.S_IMODE(st.st_mode)) == (65534, 4242, 0o640)
+		out = os.path.join(outer, 'out')
+		os.mkdir(out)
+		os.chown(out, 65534, 4242)
+		os.chmod(out, 0o2775)
+		write(os.path.join(outer, 'x'), 'NEW', 0o644)
+		dest = write(os.path.join(out, 'x'), 'OLD-OLD')
+		os.chown(dest, 65534, 4242)
+		os.chmod(dest, 0o640)
+		task = subprocess.run([os.path.realpath(sys.executable), code, 'x', '-d', 'out/', '-co', '-wb'], cwd=outer,
+			stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120,
+			preexec_fn=lambda: (os.setgroups([]), os.setgid(65534), os.setuid(65534)))
+		st = os.lstat(dest)
+		assert task.returncode == 0 and read(dest) == 'NEW', task.stdout[-2000:]
+		assert (st.st_uid, st.st_gid, stat.S_IMODE(st.st_mode)) == (65534, 4242, 0o640)
+	finally:
+		shutil.rmtree(outer)
 
 
 # ---- a running program at a landing (macOS)
