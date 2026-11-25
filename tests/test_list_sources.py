@@ -3534,6 +3534,8 @@ def test_only_a_regular_file_goes_through_cp_f_on_every_attempt(tmp_path, hpcp_m
 	monkeypatch.setattr(hpcp_mod, 'run_command_in_multicmd_with_path_check', cp_fails)
 	hpcp_mod.CONTENT_ONLY = content_only
 	hpcp_mod.copy_file(str(tmp_path / 'a/n'), [str(tmp_path / 'out/n')])
+	if content_only and kind == 'file' and sys.platform == 'darwin':
+		flags += 'X'  # 9.98: macOS's cp copies no xattr but the quarantine mark; hpcp gives the content's (test_998_co.py)
 	assert len(ran) >= 2 and {command[1] for command in ran} == {flags}, ran
 
 
