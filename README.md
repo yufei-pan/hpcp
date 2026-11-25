@@ -17,6 +17,22 @@ Block-image functionality is in **beta**. Only available on Linux. Possible use 
 
 hpcp.bat available on github: simple old tk based GUI intended for basic windows functionality.
 
+## Upgrading to 9.98 from 9.97
+
+Nothing needs doing to upgrade, unless a script relies on a pooled run ending when its stdout cannot be written (the first bullet). What changed:
+
+- **A stdout that cannot be written ends nothing:** with stdout on a full disk (`> log`), a pooled run ended at its first pool's start with exit 70 and a traceback, nothing copied; now the output is dropped from there, as for a reader that left (9.96), said once on stderr, and the run finishes with its own exit status. A pool job's lines that fail to print are no longer taken for the job's crash.
+- **At a stop, and after a pool loop's failure, the lines of every result hpcp holds or still gets are printed:** those a removal's loop keeps for the walk after it (`-rm -pfl`, `-rwloff`), a finished job's crash, a result still on its way when the workers end, and a job a stop meets after its result is made (the worker sends its result, then ends).
+- **The space warning a pool job writes into a combined log** (`> log 2>&1`) starts with a line end only after a progress frame: the log's last byte says whether a line is open (9.96 and 9.97 put an empty line before it where none was).
+- A `-pfl` listing's line drops what a worker killed outright had counted. On Windows before Python 3.13 (a clock of 15.6 ms ticks) the link bar's first links and a serial copy's bar and summary no longer divide by zero (`Create symlink general error`; the copy ended with `division by zero`).
+- **Known** (see [docs/limitations.md](docs/limitations.md); decided on 2026-11-24):
+  - a root `-siff` apply writes below its target by path: a user who can write a directory below it can swap it for a link mid-apply, and a file the patch names is written where the link leads;
+  - a move's directory fsyncs go by path: such a swap during them, then a power cut, can lose moved names where a file's fsync does not commit its name (ext4 and XFS do);
+  - on Linux without /proc, an identical node's xattrs and a move's owner-read chmod go by path, and a directory of the runner's own without owner read stays shut (`chmod u+rx DIR`, or mount /proc);
+  - on macOS (and Linux without /proc), a non-root run goes by path below a directory it may search but not read;
+  - on Windows with Python 3.6, a `-pfl` listing's counts reach its line as each job returns;
+  - a pool job's notes and warnings show when its job returns, as its error lines do.
+
 ## Upgrading to 9.97 from 9.96
 
 Nothing needs doing to upgrade, unless a script counts the `Note:` lines of a refusal (now once a run) or reads a pool job's own lines as they happen (the first two bullets). What changed:
