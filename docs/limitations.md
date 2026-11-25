@@ -286,14 +286,6 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Revisit when:** 9.98.
 - **Noted:** 2026-11-23, 9.97's second opinions (code-5); a deferral, not asked.
 
-### The symlink bar's rate divides by zero where the clock has not moved
-- **Kind:** deferred (9.98).
-- **What the operator sees:** from reading only (9.97's second opinion code-2, not run; older than 9.97): `create_sym_links` computes its `F/s` as the count over the seconds since it started; on Windows, whose monotonic clock ticked every 15.6 ms before Python 3.13, the first link made inside one tick gives `division by zero`, and the run reports `Create symlink general error` for a link that was made.
-- **Why:** the rate is taken at each link with no guard for an elapsed time of zero.
-- **Plan (9.98):** take the larger of the elapsed time and one clock tick (or draw no rate at the first frame); a test with a clock that does not move.
-- **Revisit when:** 9.98.
-- **Noted:** 2026-11-23, 9.97's second opinions (code-2); a deferral, not asked.
-
 ### A `-pfl` listing's line keeps the counts of a worker killed outright
 - **Kind:** deferred (9.98).
 - **What the operator sees:** from reading only (9.97's second opinion code-3, not run): a listing job that raises takes the counts it published off the line (9.97), but a worker killed without a Python exception (SIGKILL, the kernel's out-of-memory kill) skips that, so what it had counted stays on the line while the run fails (the pool is marked broken). The line is the live display only; the lists and the exit status come from the results.

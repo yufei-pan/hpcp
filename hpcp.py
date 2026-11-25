@@ -622,6 +622,8 @@ def _validate_paths(src, dests):
 
 def _print_operation_summary(apb, elapsed, unit='file', show_bandwidth=False):
 	print(f"\nTime taken:             {elapsed:0.4f} seconds")
+	if elapsed <= 0:
+		return  # no speeds where the clock has not moved (Windows's ticked every 15.6 ms before Python 3.13)
 	print(f"Average speed:          {format_bytes(apb.size_counter / elapsed)}B/s")
 	print(f"                        {apb.item_counter / elapsed:.2f} {unit}/s")
 	if show_bandwidth:
@@ -669,8 +671,10 @@ class Adaptive_Progress_Bar:
 				last_n_file_speed = last_n_files_sum / last_n_time if last_n_time_sum > 0 else 0
 				last_n_size_speed = last_n_size_sum / last_n_time if last_n_time_sum > 0 else 0
 			total_time = time.monotonic() - self.start_time
-			total_file_speed = self.item_counter / total_time
-			total_size_speed = self.size_counter / total_time
+			# No speed where the clock has not moved since the bar began (Windows's ticked every 15.6 ms before Python 3.13: a
+			# serial copy's first small file divided by zero, and the copy ended with a traceback).
+			total_file_speed = self.item_counter / total_time if total_time > 0 else 0
+			total_size_speed = self.size_counter / total_time if total_time > 0 else 0
 			if total_file_speed:
 				remaining_time = (self.total_count - self.item_counter) / total_file_speed
 			elif total_size_speed:
@@ -3558,9 +3562,11 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 						eprint("Failed to create symbolic link: All destinations failed, skipping...")
 						break
 			counter += 1
-			# print the progress bar with the total count and the speed in F/s
+			# print the progress bar with the total count and the speed in F/s (none where the clock has not moved: Windows's
+			# ticked every 15.6 ms before Python 3.13, and the first links made inside one tick divided by zero)
 			prefix = f'{counter} Symbolic Links Created'
-			suffix = f'{counter / (time.monotonic() - start_time):.2f} F/s'
+			elapsed = time.monotonic() - start_time
+			suffix = f'{counter / elapsed:.2f} F/s' if elapsed > 0 else ''
 			multiCMD.print_progress_bar(counter, len(symLinks), prefix=prefix, suffix=suffix)
 			# Its line is open for the next frame, and an error line starts off it (_error_line), as the copy bar's: the frame at
 			# the total ends it (9.96 kept no mark here, and an error landed on the frame).

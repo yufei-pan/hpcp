@@ -75,3 +75,44 @@ def test_998_a_stdout_on_a_full_disk_drops_its_output_and_the_copy_goes_on(tmp_p
 	assert done.returncode == 0, err[-3000:]
 	assert err.count('cannot write to stdout (No space left on device): its output is dropped from here on') == 1, err[-3000:]
 	assert sorted(os.listdir(str(tmp_path / 'dst' / 'd1'))) == ['f1', 'f13', 'f17', 'f5', 'f9']
+
+
+# ---- Rates where the clock has not moved (Windows's monotonic clock ticked every 15.6 ms before Python 3.13) ----
+
+class _FrozenClock:
+	'''hpcp's time module, with a monotonic clock that does not move.'''
+	def __init__(self):
+		self.now = time.monotonic()
+	def monotonic(self):
+		return self.now
+	def __getattr__(self, name):
+		return getattr(time, name)
+
+
+@posix_only
+def test_998_the_link_bar_draws_no_rate_where_the_clock_has_not_moved(tmp_path, capsys, monkeypatch, reset_hpcp_globals):
+	# The first link made inside one tick divided by zero: 'Create symlink general error' for a link that was made.
+	monkeypatch.setattr(hpcp, 'time', _FrozenClock())
+	os.makedirs(str(tmp_path / 'src'))
+	os.makedirs(str(tmp_path / 'dst'))
+	links = {}
+	for name in ('a', 'b'):
+		os.symlink('target-' + name, str(tmp_path / 'src' / name))
+		links[str(tmp_path / 'src' / name)] = [str(tmp_path / 'dst' / name)]
+	hpcp.create_sym_links(links)
+	assert not [error for error in hpcp.ERRORS if 'symlink' in error.lower()], hpcp.ERRORS
+	assert os.readlink(str(tmp_path / 'dst' / 'a')) == 'target-a' and os.readlink(str(tmp_path / 'dst' / 'b')) == 'target-b'
+	assert '2 Symbolic Links Created' in capsys.readouterr().out
+
+
+@posix_only
+def test_998_a_serial_copy_draws_no_speed_where_the_clock_has_not_moved(tmp_path, capsys, monkeypatch, reset_hpcp_globals):
+	# The same division in the copy's bar (its first frame, after a small file) and in the summary: a serial copy (-s, -j 1)
+	# ended with 'float division by zero' and a traceback. Added in 9.98 beside the link bar's entry: the same cause.
+	monkeypatch.setattr(hpcp, 'time', _FrozenClock())
+	for name in ('a', 'b'):
+		_write(tmp_path / 'src' / name, name)
+	count, size, links, files = hpcp.copy_files_serial(str(tmp_path / 'src'), [str(tmp_path / 'dst')])
+	assert count == 2 and sorted(os.listdir(str(tmp_path / 'dst'))) == ['a', 'b']
+	out = capsys.readouterr().out
+	assert 'Time taken:             0.0000 seconds' in out and 'Average speed' not in out, out[-2000:]
