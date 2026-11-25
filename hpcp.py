@@ -31,6 +31,7 @@ try:
 	import math
 	import multiprocessing
 	import multiprocessing.connection
+	import multiprocessing.queues
 	import multiprocessing.util
 	import numbers
 	import os
@@ -1091,6 +1092,9 @@ _STOPPED = None
 _STOPPED_PID = None
 # True in a worker while it runs a task (_run_task): a stop then ends the task by its cleanup path, else the worker at once.
 _IN_TASK = False
+# True in a worker from the moment its task's result is made (_run_task) until it starts its next job: a stop is then only
+# recorded, unless the worker is fetching that job (_stop, _fetching).
+_RESULT_OUT = False
 # The process that runs main(): a stop there runs the cleanup path; any other process with _stop is a pool worker (forked
 # with it, or set up with it, _init_worker), where a stop outside a task ends the worker.
 _MAIN_PID = None
@@ -1121,6 +1125,10 @@ _ABANDONED = False
 _LEFT = []
 # A future of the pool in use failed with BrokenProcessPool (_task_result): that pool ends the bounded way (_pool).
 _POOL_BROKEN = False
+# The lines of the results the loop of the pool in use took without printing them (_settled without report: the step after
+# the loop meets and reports again what those jobs could not do), for the pool's exit to print where the loop ends otherwise
+# (a stop, a failure), which skips that step. A list a pool region (_pool), None outside one.
+_HELD_LINES = None
 # In a pool's worker: the pool's slots, (lock, a (pid, in a task) pair for each worker it can start), and the index of this
 # worker's state there (_claim_slot); None without one. The parent reads the states after a stop (_pool).
 _SLOTS = None
@@ -1170,6 +1178,14 @@ def _stop(signum, frame):
 	nothing the caller's cleanup cannot find."""
 	global _STOPPED, _STOPPED_PID
 	if _ENDING:
+		return
+	if _RESULT_OUT and not _fetching(frame):
+		# A pool worker whose task's result is made, until it fetches its next job: only recorded, so the result goes back to
+		# the parent whole, with the task's lines. Ended there, the worker lost them (a stop between the task's last check and
+		# its return), or cut the result's message in the pipe, on which the parent's pool then waited for good. It ends at
+		# its next job's start (_run_task) or at the next stop, which finds it fetching (a pool's exit passes its stop on again).
+		if _STOPPED_PID != os.getpid():
+			_STOPPED, _STOPPED_PID = signum, os.getpid()
 		return
 	if not _IN_TASK and os.getpid() != _MAIN_PID:
 		if _STOPPED_PID == os.getpid():
@@ -1246,6 +1262,20 @@ def _in_pool_loop(frame):
 		return True
 	while frame is not None:
 		if frame.f_code is _POOL_LOOP:
+			return True
+		frame = frame.f_back
+	return False
+
+# The get of the pool's call queue (multiprocessing.queues.Queue.get, Python 3.6 to 3.14), where a worker fetches its next job.
+# Unknown (a Python that renamed it), or no frame to look at: a stop is handled as in 9.97 (_RESULT_OUT is not looked at).
+_FETCH_CODE = getattr(getattr(getattr(multiprocessing.queues, 'Queue', None), 'get', None), '__code__', None)
+
+def _fetching(frame):
+	"""Whether the code a stop interrupted (frame) runs inside the pool's call queue's get: a worker fetching its next job."""
+	if _FETCH_CODE is None or frame is None:
+		return True
+	while frame is not None:
+		if frame.f_code is _FETCH_CODE:
 			return True
 		frame = frame.f_back
 	return False
@@ -1500,11 +1530,13 @@ def _run_task(settings, func, *args, **kwargs):
 	ERRORS is process-local, so the errors go back through the future; a reused worker never carries them into its next task.
 	The lines it printed (_line: eprint's, whole, and those it writes itself) go back too, for the parent to print (_settled).
 	"""
-	global _IN_TASK, _TASK_LINES_OVER
+	global _IN_TASK, _TASK_LINES_OVER, _RESULT_OUT
+	# A new job: the last one's result has gone.
+	_RESULT_OUT = False
 	try:
 		if _STOPPED_PID == os.getpid():
-			# A stop the pool's worker loop took for an earlier task's error, or (Python 3.7+) its result's: kept, the worker
-			# would run this task whole, every later stop ignored as already handled.
+			# A stop the pool's worker loop took for an earlier task's error, or (Python 3.7+) its result's, or one recorded while
+			# its result went back (_RESULT_OUT): kept, the worker would run this task whole, every later stop ignored as handled.
 			_end_by(_STOPPED)
 		_init_worker()
 		globals().update(settings)
@@ -1515,11 +1547,16 @@ def _run_task(settings, func, *args, **kwargs):
 		_slot_state(True)
 		_IN_TASK = True
 		try:
-			return func(*args, **kwargs), ERRORS[error_start:], None, _task_lines()
+			outcome = func(*args, **kwargs), ERRORS[error_start:], None, _task_lines()
+			# From here a stop is only recorded (_stop): the result goes back whole, with this job's lines, and the worker ends
+			# at its next job's start or at the next stop. Not when a stop came during the task (Python dropped its
+			# KeyboardInterrupt, and the task went on): the worker ends below, as it would have in the task.
+			_RESULT_OUT = _STOPPED_PID != os.getpid()
 		except Exception as e:
-			return None, ERRORS[error_start:], f'{type(e).__name__}: {e}', _task_lines()
+			outcome = None, ERRORS[error_start:], f'{type(e).__name__}: {e}', _task_lines()
+			_RESULT_OUT = _STOPPED_PID != os.getpid()
 		finally:
-			if _STOPPED_PID == os.getpid():
+			if _STOPPED_PID == os.getpid() and not _RESULT_OUT:
 				# A stop came during the task, and the worker ends below with no result to carry this job's lines to the parent:
 				# written here (a temporary file it could not remove, a sparse retry's 'Error copying', the FAT attributes line),
 				# as 9.96 wrote them, as they happened. Still in the task (_IN_TASK), so the second stop a Ctrl-C brings (the
@@ -1529,12 +1566,13 @@ def _run_task(settings, func, *args, **kwargs):
 			del ERRORS[error_start:]
 			del _TASK_LINES[:]
 			_TASK_LINES_OVER = 0
-			if _STOPPED_PID == os.getpid():
+			if _STOPPED_PID == os.getpid() and not _RESULT_OUT:
 				# A stop came during the task: its cleanup has run, or the KeyboardInterrupt never got here (Python reports and
 				# drops one raised in a weakref callback or a __del__, and the task went on). Either way the worker ends.
 				_end_by(_STOPPED)
 			# Between tasks: nothing of this one is left (no temporary or torn file, no fsync in flight).
 			_slot_state(False)
+		return outcome
 	except (KeyboardInterrupt, SystemExit):
 		if _STOPPED_PID != os.getpid():
 			raise
@@ -1564,7 +1602,8 @@ def _print_lines(lines):
 
 def _settled(future, report=True):
 	"""(result, errors, crash) of a done _submit_task future, the task's lines printed here, each where _line puts it (report
-	False leaves them out: for a caller whose next step meets and reports again what the task could not do). What it failed with is the worker's, a stop
+	False leaves them out, kept for the pool's exit, _HELD_LINES: for a caller whose next step meets and reports again what the
+	task could not do, a step a stop skips). What it failed with is the worker's, a stop
 	(SystemExit, KeyboardInterrupt: the pool's worker loop sends back one raised as it sent a result) included, and becomes a
 	crash; a stop of this process's own is raised on. A BrokenProcessPool marks the pool (_POOL_BROKEN). The lines are printed
 	after the result is read, outside what makes a crash: a print that failed was taken for the task's (9.97)."""
@@ -1584,6 +1623,8 @@ def _settled(future, report=True):
 	else:
 		if report:
 			_print_lines(lines)
+		elif _HELD_LINES is not None:
+			_HELD_LINES.extend(lines)
 		return result, errors, crash
 	if isinstance(error, BrokenProcessPool):
 		_POOL_BROKEN = True
@@ -1723,7 +1764,9 @@ class _pool:
 	began, one between tasks is SIGKILLed (it is stuck on the pool's queue, or on a result half sent, and holds nothing of a
 	file), and one in a task, or without a slot, is waited for with no bound, its cleanup never cut, with one line naming
 	Ctrl-\\. After any other exception the futures not started are cancelled and the running ones end as they would, then
-	the same wait. Either way the pool is then left without a join (_ABANDONED): its manager thread may be stuck for good.
+	the same wait. Either way the pool is then left without a join (_ABANDONED): its manager thread may be stuck for good; and
+	the lines of what the loop held (_HELD_LINES) and of the jobs done that no loop took are printed (_print_unread), as the
+	pool begins to end and again once its workers have.
 	space: the workers share the run's space-warning slots (_SPACE_WARNED); rate: the -pfl rate share under -F."""
 	def __init__(self, max_workers, space=False, rate=None):
 		self.max_workers = max_workers
@@ -1732,8 +1775,9 @@ class _pool:
 		self.broken = False
 
 	def __enter__(self):
-		global _DEFER, _POOL_BROKEN, _SLOTS, _RATE_SHARE
-		self.outer = (_SLOTS, _RATE_SHARE)
+		global _DEFER, _POOL_BROKEN, _SLOTS, _RATE_SHARE, _HELD_LINES
+		self.outer = (_SLOTS, _RATE_SHARE, _HELD_LINES)
+		_HELD_LINES = []
 		_DEFER += 1
 		try:
 			# Processes of this run alive before this pool: an outer pool's, never this one's to wait for or kill.
@@ -1770,7 +1814,7 @@ class _pool:
 				_restore_stops(mask)
 		except BaseException:
 			_DEFER -= 1
-			_SLOTS, _RATE_SHARE = self.outer
+			_SLOTS, _RATE_SHARE, _HELD_LINES = self.outer
 			raise
 		return self
 
@@ -1795,15 +1839,23 @@ class _pool:
 		return future
 
 	def _print_unread(self):
-		"""The lines of each job that is done and that no loop has taken: a job that returned a moment before a stop is read by
-		nobody once the loop raises it, and its lines (a sparse retry's 'Error copying', a warning, an error line) come back only
-		with its result. Whatever its loop reports (a stop skips the step that meets again what a job could not do); a job that
-		failed or was cancelled has none to give."""
+		"""The lines the loop held (_HELD_LINES), then those of each job that is done and that no loop has taken: a job that
+		returned a moment before a stop is read by nobody once the loop raises it, and its lines (a sparse retry's 'Error
+		copying', a warning, an error line, its crash) come back only with its result. Whatever its loop reports (a stop skips the
+		step that meets again what a job could not do); a job that failed or was cancelled has none to give. Printed, not
+		recorded: the run's error list is its loop's."""
+		held = _HELD_LINES or []
+		with contextlib.suppress(Exception):
+			_print_lines(held)
+		del held[:]
 		for future in [future for future in self.unread if future.done()]:
 			self.unread.discard(future)
 			with contextlib.suppress(Exception):
 				if not future.cancelled() and future.exception(timeout=0) is None:
-					_print_lines(future.result()[3])
+					_, _, crash, lines = future.result()
+					_print_lines(lines)
+					if crash is not None:
+						_line(f'A pool job crashed: {crash}\n')
 
 	def _states(self):
 		"""{pid: in a task} for the workers that took a slot."""
@@ -1838,7 +1890,7 @@ class _pool:
 			raise RuntimeError('Copy process crashed: a pool worker died and its pool stopped answering')
 
 	def __exit__(self, kind, error, tb):
-		global _DEFER, _ABANDONED, _SLOTS, _RATE_SHARE
+		global _DEFER, _ABANDONED, _SLOTS, _RATE_SHARE, _HELD_LINES
 		try:
 			stopped = kind is not None and issubclass(kind, (KeyboardInterrupt, SystemExit))
 			broken = self.broken or _POOL_BROKEN or (kind is not None and issubclass(kind, BrokenProcessPool))
@@ -1851,21 +1903,25 @@ class _pool:
 			if not (stopped or broken):
 				# A failure in the loop, with no stop: what is not started is cancelled, and what runs (with the calls already
 				# queued, which no cancel reaches) ends as it would. A stop meanwhile, or the pool stuck on a dead worker, ends
-				# this wait (_wait).
+				# this wait (_wait). The jobs it finds done stay unread: no loop takes them now, and their lines are printed below.
 				for future in list(self.pending):
 					future.cancel()
 				with contextlib.suppress(KeyboardInterrupt, RuntimeError):
 					while self.pending:
-						_wait(set(self.pending), self)
-			# A stop ends each worker: idle ones at once, busy ones (after a stop or a broken pool) by their cleanup. SIGTERM for
-			# a broken pool or a failure.
-			if stopped:
-				self._print_unread()
+						self.unread.update(_wait(set(self.pending), self))
+			# Every way out but the normal one: the lines of what the loop held and of the jobs done that no loop took, before
+			# the workers are told to end (one finishing a big file can take long). Then a stop ends each worker: idle ones at
+			# once, busy ones (after a stop or a broken pool) by their cleanup. SIGTERM for a broken pool or a failure.
+			self._print_unread()
 			_pass_stop_on(_STOPPED or signal.SIGTERM)
 			self._wait_for_workers()
-			if stopped:
-				# A job that returned meanwhile, as its worker ended: its result is in, its loop is gone.
-				self._print_unread()
+			if not self.broken:
+				# A job that returned as its worker ended: its result may still be on its way through the pool's thread, which
+				# reads results before it marks the pool broken for the workers gone. As long as a pool may stay silent after a
+				# worker died (_WATCH_GRACE); not where the pool was found stuck (watch).
+				with contextlib.suppress(Exception):
+					concurrent.futures.wait([future for future in self.unread if not future.done()], timeout=_WATCH_GRACE)
+			self._print_unread()
 			# From 3.9 the manager thread is told to end, before main()'s finalizers close the queues it may still close itself.
 			# Not before: 3.6's shutdown puts a wakeup into the result queue under a lock a killed worker may hold, and 3.7's and
 			# 3.8's close the manager thread's pipes and call queue under it (a traceback from that thread).
@@ -1876,7 +1932,7 @@ class _pool:
 			return False
 		finally:
 			_DEFER -= 1
-			_SLOTS, _RATE_SHARE = self.outer
+			_SLOTS, _RATE_SHARE, _HELD_LINES = self.outer
 
 	def _wait_for_workers(self):
 		"""Wait for this pool's processes to end, as the class says."""

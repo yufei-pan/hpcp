@@ -159,3 +159,204 @@ def test_998_a_listing_s_line_drops_the_counts_of_a_worker_killed_outright(tmp_p
 	assert any(error.startswith('Listing error:') and 'BrokenProcessPool' in error for error in hpcp.ERRORS), hpcp.ERRORS
 	after = [files for broken, files in frames if broken]
 	assert after and max(after) < 1000, frames
+
+
+# ---- At a stop, the lines of every result the parent holds or still gets ----
+
+def _a_line_after(seconds, text='LINE-OF-A-JOB'):
+	'''A job that says a line when it is done (a module-level function: a task is pickled by its name).'''
+	time.sleep(seconds)
+	hpcp._line(text + '\n', sys.stdout)
+
+
+@pytest.fixture
+def a_stop_after_the_first_jobs_were_taken(monkeypatch, forked_workers, reset_hpcp_globals):
+	'''Each task a pool runs hands back one more line of its own (a uuid), and the parent's stop is recorded the second time a
+	wait finds jobs done, as _stop records it inside a pool region: the jobs the first wait found are taken by their loop, those
+	of the second are read by no one. Returns the lines of the jobs the first wait found.'''
+	import uuid
+	first = []
+	real_run_task, real_wait = hpcp._run_task, concurrent.futures.wait
+	def run_task(settings, func, *args, **kwargs):
+		result, errors, crash, lines = real_run_task(settings, func, *args, **kwargs)
+		return result, errors, crash, lines + [('out', 'LINE-OF-A-JOB %s\n' % uuid.uuid4())]
+	run_task.__module__, run_task.__qualname__ = 'hpcp', '_run_task'  # a task is pickled by its name
+	waits = []
+	def wait(futures, **kwargs):
+		result = real_wait(futures, **kwargs)
+		if result.done and len(waits) < 2:
+			waits.append(1)
+			if len(waits) == 1:
+				first.extend(future.result()[3][-1][1] for future in result.done)
+			else:
+				hpcp._STOPPED, hpcp._STOPPED_PID = signal.SIGINT, os.getpid()
+		return result
+	for name, value in (('_MAIN_PID', os.getpid()), ('_STOPPED', None), ('_STOPPED_PID', None), ('_STOP_ACTED', False),
+			('_ABANDONED', False), ('_LEFT', []), ('_run_task', run_task)):
+		monkeypatch.setattr(hpcp, name, value)
+	monkeypatch.setattr(concurrent.futures, 'wait', wait)
+	return first
+
+
+def _tree(root, folders=3, files=6):
+	for folder in range(folders):
+		for number in range(files):
+			_write(root / ('d%d' % folder) / ('f%d' % number), 'x%d' % number)
+	return str(root)
+
+
+@forks
+@pytest.mark.parametrize('kind', ['removal-no-report', 'pfl-removal'])
+def test_998_a_job_its_loop_took_without_report_has_its_lines_printed_at_a_stop(kind, tmp_path, capsys, a_stop_after_the_first_jobs_were_taken):
+	# A removal's loop leaves a job's lines out for the walk after it, which meets and reports again what the job could not
+	# remove (-rm -pfl, -rwloff); a stop skips that walk, so the lines of the jobs the loop had taken were lost, and which
+	# 'could not remove' lines showed depended on the timing (9.97; 9.96 printed none). The pool's exit prints them.
+	root = _tree(tmp_path / 'src')
+	with pytest.raises(KeyboardInterrupt):
+		if kind == 'removal-no-report':
+			files = sorted(os.path.join(root, d, f) for d in os.listdir(root) for f in os.listdir(os.path.join(root, d)))
+			hpcp.delete_file_list_parallel(files, 2, files_per_job=2, report=False)
+		else:
+			info = os.lstat(root)
+			hpcp._remove_trees_parallel([(root, (info.st_dev, info.st_ino))], 2)
+	out = capsys.readouterr().out
+	first = a_stop_after_the_first_jobs_were_taken
+	assert first and all(out.count(line) == 1 for line in first), (first, out)
+
+
+@forks
+def test_998_a_loop_without_report_that_ends_normally_leaves_the_lines_to_the_walk(tmp_path, capsys, monkeypatch, forked_workers, reset_hpcp_globals):
+	# Guards what 9.97 gets right: without a stop the walk after the loop reports what the jobs could not do, once (9.95
+	# reported it twice), and the pool's exit prints nothing of what the loop held.
+	monkeypatch.setattr(hpcp, '_ABANDONED', False)
+	monkeypatch.setattr(hpcp, '_LEFT', [])
+	with hpcp._pool(1) as executor:
+		future = hpcp._submit_task(executor, _a_line_after, 0)
+		for done in hpcp._wait({future}, executor, 60):
+			hpcp._task_result(done, None, 'Remove process exception', report=False)
+	assert 'LINE-OF-A-JOB' not in capsys.readouterr().out
+
+
+@posix_only
+def test_998_a_done_job_s_crash_is_printed_at_a_stop(capsys, monkeypatch, reset_hpcp_globals):
+	# The pool's exit printed a done, unread job's lines, but not its crash, whose prefix is its loop's (9.97). Printed now, as
+	# its lines are; not recorded, as its errors are not (the run's error list is its loop's).
+	monkeypatch.setattr(hpcp, '_ABANDONED', False)
+	monkeypatch.setattr(hpcp, '_LEFT', [])
+	with pytest.raises(KeyboardInterrupt):
+		with hpcp._pool(1) as pool:
+			pool.unread.add(_done((None, [], 'OSError: [Errno 5] Input/output error', [('err', 'Copy failed: one\n')])))
+			raise KeyboardInterrupt
+	err = capsys.readouterr().err
+	assert 'Copy failed: one\n' in err and 'A pool job crashed: OSError: [Errno 5] Input/output error\n' in err, err
+	assert not hpcp.ERRORS, hpcp.ERRORS
+
+
+@forks
+def test_998_a_result_still_in_the_pool_s_thread_when_the_workers_have_ended_is_printed(capsys, monkeypatch, forked_workers, reset_hpcp_globals):
+	# The pool's exit printed again once its workers had ended, but a job's result can still be on its way through the pool's
+	# thread then (it reads results as they come, under load late), and its lines were lost (9.97's last re-review). The exit
+	# now waits for the results in flight. Here the pool's thread takes a second to hand the job's result over.
+	monkeypatch.setattr(hpcp, '_ABANDONED', False)
+	monkeypatch.setattr(hpcp, '_LEFT', [])
+	real = concurrent.futures.Future.set_result
+	def slow(future, result):
+		time.sleep(1)
+		real(future, result)
+	monkeypatch.setattr(concurrent.futures.Future, 'set_result', slow)
+	with pytest.raises(KeyboardInterrupt):
+		with hpcp._pool(1) as executor:
+			hpcp._submit_task(executor, _a_line_after, 0)
+			time.sleep(0.5)  # the job has run and its result is sent: the worker waits for its next job
+			raise KeyboardInterrupt
+	assert capsys.readouterr().out == 'LINE-OF-A-JOB\n'
+
+
+@forks
+@pytest.mark.parametrize('stop', [False, True], ids=['failure', 'stop-in-the-drain'])
+def test_998_after_a_loop_s_failure_the_done_jobs_lines_are_printed(stop, capsys, monkeypatch, forked_workers, reset_hpcp_globals):
+	# A loop that fails (not a stop) has its running jobs waited for; the lines of the jobs done then, and of those it had
+	# not taken, were never printed, and a stop during that wait was swallowed (9.97: only a stop's exit printed them). Every
+	# way out but the normal one prints them now.
+	monkeypatch.setattr(hpcp, '_ABANDONED', False)
+	monkeypatch.setattr(hpcp, '_LEFT', [])
+	for name, value in (('_MAIN_PID', os.getpid()), ('_STOPPED', None), ('_STOPPED_PID', None), ('_STOP_ACTED', False)):
+		monkeypatch.setattr(hpcp, name, value)
+	if stop:
+		real = concurrent.futures.wait
+		def wait(futures, **kwargs):
+			hpcp._STOPPED, hpcp._STOPPED_PID = signal.SIGINT, os.getpid()  # a stop as the drain waits
+			return real(futures, **kwargs)
+		monkeypatch.setattr(concurrent.futures, 'wait', wait)
+	with pytest.raises(RuntimeError):
+		with hpcp._pool(2) as executor:
+			ready = hpcp._submit_task(executor, _a_line_after, 0, 'LINE-OF-A-DONE-JOB')
+			hpcp._submit_task(executor, _a_line_after, 0.5, 'LINE-OF-A-RUNNING-JOB')
+			ready.exception(timeout=60)  # done, and not taken by the loop
+			raise RuntimeError('the loop failed')
+	out = capsys.readouterr().out
+	assert 'LINE-OF-A-DONE-JOB\n' in out, out
+	if not stop:
+		assert 'LINE-OF-A-RUNNING-JOB\n' in out, out
+
+
+class _Ended(BaseException):
+	'''What a stand-in _end_by raises: the worker ends there, nothing after it runs.'''
+
+
+def _ending(ended):
+	def end_by(signum):
+		ended.append(signum)
+		raise _Ended(signum)
+	return end_by
+
+
+@posix_only
+def test_998_a_stop_after_a_task_s_result_is_made_is_recorded_and_the_result_goes_back(monkeypatch, reset_hpcp_globals):
+	# A stop that lands after the task's last check (here as it marks itself between tasks) ended the worker there, with no
+	# result: the job's lines were lost (9.97's last re-review), and one landing as the result was sent cut its message, on
+	# which the pool waited for good. Now it is only recorded: the result goes back whole and the worker ends at its next job.
+	ended = []
+	for name, value in (('_worker_initialized', True), ('_MAIN_PID', None), ('_STOPPED', None), ('_STOPPED_PID', None),
+			('_end_by', _ending(ended))):
+		monkeypatch.setattr(hpcp, name, value)
+	real = hpcp._slot_state
+	def slot_state(in_task):
+		if not in_task:
+			hpcp._stop(signal.SIGINT, sys._getframe())  # the terminal's Ctrl-C
+		real(in_task)
+	monkeypatch.setattr(hpcp, '_slot_state', slot_state)
+	def task():
+		hpcp._line('Trying to copy from a to b without sparse\n', sys.stdout)
+		return 'done'
+	result = hpcp._run_task(_settings(), task)
+	assert result == ('done', [], None, [('out', 'Trying to copy from a to b without sparse\n')]) and not ended, (result, ended)
+	assert hpcp._STOPPED_PID == os.getpid() and hpcp._RESULT_OUT
+	# Its next job ends it at once, before anything runs.
+	monkeypatch.setattr(hpcp, '_slot_state', real)
+	with pytest.raises(_Ended):
+		hpcp._run_task(_settings(), task)
+	assert ended == [signal.SIGINT], ended
+
+
+class _Frame:
+	'''A stand-in for an interrupted frame (_stop's): its code and the frame that called it.'''
+	def __init__(self, code, back=None):
+		self.f_code, self.f_back, self.f_locals = code, back, {}
+
+
+@posix_only
+def test_998_a_stop_while_a_worker_fetches_its_next_job_ends_it(monkeypatch, reset_hpcp_globals):
+	# Once the result has gone, the worker waits for its next job in the call queue's get: a stop there ends it, as in 9.97,
+	# though its last result was made (_RESULT_OUT); one anywhere else before that job's start is only recorded.
+	ended = []
+	for name, value in (('_MAIN_PID', None), ('_STOPPED', None), ('_STOPPED_PID', None), ('_RESULT_OUT', True),
+			('_end_by', _ending(ended))):
+		monkeypatch.setattr(hpcp, name, value)
+	sending = _Frame(hpcp.multiprocessing.queues.SimpleQueue.put.__code__, _Frame(hpcp._POOL_LOOP))
+	hpcp._stop(signal.SIGTERM, sending)
+	assert hpcp._STOPPED_PID == os.getpid() and not ended
+	fetching = _Frame(hpcp._FETCH_CODE, _Frame(hpcp._POOL_LOOP))
+	with pytest.raises(_Ended):
+		hpcp._stop(signal.SIGINT, fetching)
+	assert ended == [signal.SIGTERM], ended

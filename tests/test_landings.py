@@ -2687,7 +2687,8 @@ def test_every_pool_goes_through_one_door(tmp_path, hpcp_mod, reset_hpcp_globals
 	# these here.
 	with open(HPCP, encoding='utf-8') as f:  # hpcp.py is UTF-8 whatever the locale (LANG unset: ASCII on 3.6)
 		source = f.read()
-	assert source.count('ProcessPoolExecutor(') == 1 and source.count('concurrent.futures.wait(') == 1
+	# (The second wait is the pool's exit's, bounded, for the results still on their way once its workers have ended.)
+	assert source.count('ProcessPoolExecutor(') == 1 and source.count('concurrent.futures.wait(') == 2
 	assert 'as_completed(' not in source
 	for d in range(4):
 		_files(tmp_path / 'src' / ('d%d' % d), 100)
