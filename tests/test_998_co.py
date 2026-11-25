@@ -407,6 +407,22 @@ def test_998_co_beside_keeps_the_old_copy_where_a_name_of_the_old_file_cannot_be
 
 
 @mac
+@pytest.mark.parametrize('beside', [False, True], ids=['in-place', 'beside'])
+def test_998_co_on_a_filesystem_without_xattrs_completes(root, fresh, monkeypatch, beside):
+	# A filesystem that answers ENOTSUP to every listing has no names to give or keep: the copy completes, as on Linux.
+	# (Forced: the test Mac has no such filesystem.) Guards what 9.97 gets right; the first build of 9.98 kept the old copy
+	# beside (the new file's listing raised).
+	src = write(os.path.join(root, 'x'), 'NEW')
+	dest = write(os.path.join(root, 'out', 'x'), 'OLD-OLD')
+
+	def no_xattrs(target, follow_symlinks=True):
+		raise OSError(errno.ENOTSUP, 'Operation not supported')
+	monkeypatch.setattr(hpcp, '_mac_listxattr', no_xattrs)
+	errors = _copy(monkeypatch, src, dest, beside=beside)
+	assert not errors and read(dest) == 'NEW', errors
+
+
+@mac
 def test_998_co_root_installed_that_cannot_be_set_is_skipped_as_copyfile_skips_it(root, fresh, monkeypatch):
 	# com.apple.root.installed belongs to the content (Apple's table) and only root may set it: copyfile, and so cp -f, skips
 	# it where setting it is refused, and so does hpcp's content step; any other name refused fails it.

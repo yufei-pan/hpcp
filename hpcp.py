@@ -4771,8 +4771,9 @@ def _mac_content_xattrs(src_path, fd):
 	"""-co on macOS, once cp -X has written the regular file fd holds (in place, a first copy, the new file beside; cp -X
 	carries com.apple.quarantine and no other xattr): its names that belong to the content (_mac_xattr_kind 'c') become the
 	source's, each of the source's set where fd's differs and each of fd's own the source lacks removed. No other name is
-	touched. As copyfile (cp -f) has it, com.apple.root.installed, which only root may set, is skipped where it cannot be set,
-	and a mark the system will not let the runner remove (EPERM) stays. macOS lists and reads a file's xattrs only with read
+	touched. As Apple's copyfile (cp -f) has it (copyfile_xattr), com.apple.root.installed, which only root may set, is
+	skipped where it cannot be set, and a name the system will not let the runner remove (EPERM) stays (copyfile ignores
+	every failed removal). macOS lists and reads a file's xattrs only with read
 	permission: a file of the runner's whose mode gives its owner none (a 0200 landing, the new file of a 0044 source) has
 	owner read for this step, given through fd and taken back; another user's that cannot be listed is given the source's
 	names and keeps its own. Anything else that fails raises."""
@@ -5063,7 +5064,12 @@ def _carry_over(st, temp, carried, held=None, base=None, kind=stat.S_IFREG, old=
 			# macOS lists and reads a file's xattrs only with read permission (the new file of a 0044 source).
 			os.chmod(mpath, stat.S_IMODE(now.st_mode) | need, **mhow)
 		if mac:
-			gained = _mac_listxattr(xpath)
+			try:
+				gained = _mac_listxattr(xpath)
+			except OSError as e:
+				if e.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
+					raise
+				gained = []
 			for xname in gained:
 				if xname not in carried and xname not in _MAC_OWN_XATTRS and _mac_xattr_kind(xname) == 'f':
 					_mac_removexattr(xpath, xname)
