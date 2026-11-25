@@ -6184,8 +6184,8 @@ def _cp_beside(command, src_path, target, st, why, space, src_st=None, base=None
 	descriptor (_mac_open_old), never its path: the names that stay with the file and its ACL go to the new file (_co_carry,
 	_carry_over), and the new file takes the source's names that belong to the content (_cp_held); an old file that may not be
 	read (macOS reads xattr names only with read permission: a 0200 or 0000 file) is one whose metadata cannot be carried. A
-	node source (FIFO, device) is made anew by cp -a: none of the old file's names or ACL go to it (_co_carry by path: {}); on
-	Linux _co_carry by path carries them."""
+	node source (FIFO, device) is made anew by cp -a: on macOS and the BSDs (no os.listxattr) it gets none of the old file's names
+	or ACL (_co_carry by path: {}); on Linux _co_carry by path carries them."""
 	base = os.path.dirname(target) if base is None else base
 	name = os.path.basename(target)
 	regular = stat.S_ISREG(st.st_mode)
