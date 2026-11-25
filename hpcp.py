@@ -4773,10 +4773,10 @@ def _mac_content_xattrs(src_path, fd):
 	source's, each of the source's set where fd's differs and each of fd's own the source lacks removed. No other name is
 	touched. As Apple's copyfile (cp -f) has it (copyfile_xattr), com.apple.root.installed, which only root may set, is
 	skipped where it cannot be set, and a name the system will not let the runner remove (EPERM) stays (copyfile ignores
-	every failed removal). macOS lists and reads a file's xattrs only with read
-	permission: a file of the runner's whose mode gives its owner none (a 0200 landing, the new file of a 0044 source) has
-	owner read for this step, given through fd and taken back; another user's that cannot be listed is given the source's
-	names and keeps its own. Anything else that fails raises."""
+	every failed removal). macOS lists and reads a file's xattrs only with read permission: a file of the runner's whose
+	mode gives its owner none (a 0200 landing, the new file of a 0044 source) has owner read for this step, given through
+	fd and taken back; another user's that cannot be listed is given the source's names and keeps its own. Anything else
+	that fails raises."""
 	try:
 		src_names = [name for name in _mac_listxattr(src_path, follow_symlinks=False) if _mac_xattr_kind(name) == 'c']
 	except OSError as e:
@@ -6087,8 +6087,8 @@ def _cp_beside(command, src_path, target, st, why, space, src_st=None, base=None
 	door's result for target's directory (None: its path): the new name is made, looked at and renamed in it, and a call
 	with no dir_fd form goes below it (_io). On macOS under -co (_mac_co) the old file is read through a descriptor
 	(_mac_open_old), never its path: the names that stay with the file and its ACL go to the new file (_co_carry, _carry_over),
-	and the new file takes the source's names that belong to the content (_cp_held); an old file that may not be read (its
-	mode gives its owner no read) keeps its old copy (one name), as one whose metadata cannot be carried."""
+	and the new file takes the source's names that belong to the content (_cp_held); an old file that may not be read (macOS
+	reads xattr names only with read permission: a 0200 or 0000 file) is one whose metadata cannot be carried."""
 	base = os.path.dirname(target) if base is None else base
 	name = os.path.basename(target)
 	regular = stat.S_ISREG(st.st_mode)
