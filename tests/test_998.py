@@ -7,6 +7,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 import pytest
@@ -307,8 +308,10 @@ def test_998_a_loop_without_report_that_ends_normally_leaves_the_lines_to_the_wa
 	with hpcp._pool(1) as executor:
 		future = hpcp._submit_task(executor, _a_line_after, 0)
 		for done in hpcp._wait({future}, executor, 60):
-			hpcp._task_result(done, None, 'Remove process exception', report=False)
-	assert 'LINE-OF-A-JOB' not in capsys.readouterr().out
+			assert hpcp._task_result(done, 'crashed', 'Remove process exception', report=False) is None  # the job ran, no crash
+		assert [text for _, text in hpcp._HELD_LINES] == ['LINE-OF-A-JOB\n']  # held, for the walk
+	out = capsys.readouterr()
+	assert 'LINE-OF-A-JOB' not in out.out and not out.err, out
 
 
 @posix_only
@@ -334,14 +337,16 @@ def test_998_a_result_still_in_the_pool_s_thread_when_the_workers_have_ended_is_
 	monkeypatch.setattr(hpcp, '_ABANDONED', False)
 	monkeypatch.setattr(hpcp, '_LEFT', [])
 	real = concurrent.futures.Future.set_result
+	arrived = threading.Event()
 	def slow(future, result):
+		arrived.set()  # the job has run and its result is sent: the worker waits for its next job
 		time.sleep(1)
 		real(future, result)
 	monkeypatch.setattr(concurrent.futures.Future, 'set_result', slow)
 	with pytest.raises(KeyboardInterrupt):
 		with hpcp._pool(1) as executor:
 			hpcp._submit_task(executor, _a_line_after, 0)
-			time.sleep(0.5)  # the job has run and its result is sent: the worker waits for its next job
+			assert arrived.wait(60)
 			raise KeyboardInterrupt
 	assert capsys.readouterr().out == 'LINE-OF-A-JOB\n'
 

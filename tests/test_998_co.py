@@ -113,16 +113,18 @@ def fresh(monkeypatch, reset_hpcp_globals):
 	hpcp.check_path.cache_clear()
 
 
-def _copy(monkeypatch, src, dest, beside=False, content_only=True, named=None):
+def _copy(monkeypatch, src, dest, beside=False, content_only=True, named=None, results=None):
 	'''copy_file of src to the landing dest in a run of its own, -co (content_only) and -wb (beside) as asked; named: the
-	directory the operator named (dest's own by default). The run's errors.'''
+	directory the operator named (dest's own by default). The run's errors; results: a list that gets copy_file's return.'''
 	monkeypatch.setattr(hpcp, 'CONTENT_ONLY', content_only)
 	monkeypatch.setattr(hpcp, 'WRITE_BESIDE', beside)
 	monkeypatch.setattr(hpcp, 'NAMED_DESTS', frozenset([named or os.path.dirname(dest)]))
 	monkeypatch.setattr(hpcp, 'RUN_ID', '998co-%d' % next(_RUNS))
 	monkeypatch.setattr(hpcp, 'NAMED_IDS', hpcp._named_ids(hpcp.NAMED_DESTS))
 	with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-		hpcp.copy_file(src, [dest])
+		result = hpcp.copy_file(src, [dest])
+	if results is not None:
+		results.append(result)
 	return list(hpcp.ERRORS)
 
 
@@ -216,8 +218,15 @@ def test_998_a_plain_rerun_sets_a_resource_fork_whole(root, fresh, monkeypatch):
 	st = os.lstat(src)
 	os.utime(dest, ns=(st.st_atime_ns, st.st_mtime_ns))
 	inode = os.lstat(dest).st_ino
-	assert not _copy(monkeypatch, src, dest, content_only=False)
-	assert os.lstat(dest).st_ino == inode  # settled, not copied again
+	cps, results, real = [], [], hpcp.run_command_in_multicmd_with_path_check
+	def counting(command, *args, **kwargs):
+		if os.path.basename(command[0]) == 'cp':
+			cps.append(command)
+		return real(command, *args, **kwargs)
+	monkeypatch.setattr(hpcp, 'run_command_in_multicmd_with_path_check', counting)
+	assert not _copy(monkeypatch, src, dest, content_only=False, results=results)
+	assert os.lstat(dest).st_ino == inode  # settled in place, not copied again:
+	assert not cps and results[0][0] == 0, (cps, results)  # no cp ran, and no bytes were copied
 	assert _names(dest)[FORK] == b'SOURCE-FORK'
 
 
@@ -281,6 +290,7 @@ def test_998_co_beside_looks_again_where_the_old_file_changed_at_its_open(root, 
 
 
 @mac
+@not_root
 @pytest.mark.parametrize('mode', [0o200, 0o000])
 def test_998_co_beside_keeps_an_old_file_whose_mode_gives_its_owner_no_read(root, fresh, monkeypatch, mode):
 	# macOS reads a file's xattr names only with read permission, through any descriptor: the runner's own 0200 or 0000 file
@@ -322,6 +332,7 @@ def test_998_co_a_fifo_source_replaces_an_old_file_whose_mode_gives_its_owner_no
 
 
 @mac
+@not_root
 def test_998_co_an_unreadable_old_file_with_other_names_gets_a_new_file_of_the_runner_s(root, fresh, monkeypatch):
 	# A 0000 file with another name goes beside by default; its names cannot be read, so its metadata is not carried, and its
 	# other name keeps the old content (the rule for a file whose metadata cannot be carried). 9.97 gave it the old mode.
@@ -631,24 +642,29 @@ def test_998_co_beside_as_a_user_outside_the_set_group_id_directory_s_group():
 def test_998_a_running_program_rewritten_in_place_ends_on_its_old_code(root):
 	# macOS has no ETXTBSY: a running program at a landing opens for writing and is written in place, as cp writes it, and the
 	# running process keeps its pages and ends on its old code; a new launch runs the new program (nine runs of the design,
-	# among them 9 MiB of code not yet paged in, the file shrunk under it, its pages pushed out first: Not an issue).
+	# among them 9 MiB of code not yet paged in, the file shrunk under it, its pages pushed out first: proposed as not an issue).
 	# Guards what 9.97 gets right.
 	programs = {}
 	for name, says in (('a', 'A'), ('b', 'B')):
-		write(os.path.join(root, name + '.c'), '#include <stdio.h>\n#include <unistd.h>\n#include <stdlib.h>\nint main(int argc, '
-			'char **argv) { sleep(argc > 1 ? atoi(argv[1]) : 0); puts("%s"); return 0; }\n' % says)
+		# (with a file's name as its argument it waits until that file is there: it is running while hpcp writes over it, however
+		# long that takes on a loaded Mac)
+		write(os.path.join(root, name + '.c'), '#include <stdio.h>\n#include <unistd.h>\nint main(int argc, '
+			'char **argv) { while (argc > 1 && access(argv[1], F_OK)) usleep(10000); puts("%s"); return 0; }\n' % says)
 		programs[name] = os.path.join(root, 'src' if name == 'b' else 'out', 'exe')
 		os.makedirs(os.path.dirname(programs[name]), exist_ok=True)
 		if subprocess.run(['cc', '-o', programs[name], os.path.join(root, name + '.c')]).returncode:
 			pytest.skip('cc built no program')
 	inode = os.lstat(programs['a']).st_ino
-	running = subprocess.Popen([programs['a'], '2'], stdout=subprocess.PIPE)
+	go = os.path.join(root, 'go')
+	running = subprocess.Popen([programs['a'], go], stdout=subprocess.PIPE)
 	try:
 		time.sleep(0.3)
 		assert running.poll() is None
 		task = subprocess.run([sys.executable, hpcp.__file__, programs['b'], '-d', os.path.dirname(programs['a']) + '/'],
 			stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
 		assert task.returncode == 0 and os.lstat(programs['a']).st_ino == inode, task.stdout[-2000:]
+		assert running.poll() is None  # it ran through the copy: the file was written under a running program
+		write(go, '')
 		assert running.wait(timeout=60) == 0 and running.stdout.read() == b'A\n'
 	finally:
 		if running.poll() is None:
