@@ -370,8 +370,12 @@ def test_998_after_a_loop_s_failure_the_done_jobs_lines_are_printed(stop, capsys
 	with pytest.raises(RuntimeError):
 		with hpcp._pool(2) as executor:
 			ready = hpcp._submit_task(executor, _a_line_after, 0, 'LINE-OF-A-DONE-JOB')
-			hpcp._submit_task(executor, _a_line_after, 0.5, 'LINE-OF-A-RUNNING-JOB')
+			running = hpcp._submit_task(executor, _a_line_after, 0.5, 'LINE-OF-A-RUNNING-JOB')
 			ready.exception(timeout=60)  # done, and not taken by the loop
+			# The second job is the pool's to run, not a call the pool's thread has yet to queue (the exit cancels that one: on a
+			# loaded host the thread was still on the first job's result, and the line never came).
+			while not running.running() and not running.done():
+				time.sleep(0.01)
 			raise RuntimeError('the loop failed')
 	out = capsys.readouterr().out
 	assert 'LINE-OF-A-DONE-JOB\n' in out, out
