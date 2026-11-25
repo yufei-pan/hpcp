@@ -116,3 +116,46 @@ def test_998_a_serial_copy_draws_no_speed_where_the_clock_has_not_moved(tmp_path
 	assert count == 2 and sorted(os.listdir(str(tmp_path / 'dst'))) == ['a', 'b']
 	out = capsys.readouterr().out
 	assert 'Time taken:             0.0000 seconds' in out and 'Average speed' not in out, out[-2000:]
+
+
+# ---- A -pfl listing's line after a worker was killed outright ----
+
+@pytest.fixture
+def forked_workers():
+	'''Pool workers forked from this process, as before Python 3.14 (what a test patches reaches them).'''
+	import multiprocessing
+	method = multiprocessing.get_start_method()
+	multiprocessing.set_start_method('fork', force=True)
+	try:
+		yield
+	finally:
+		multiprocessing.set_start_method(method, force=True)
+
+
+@forks
+def test_998_a_listing_s_line_drops_the_counts_of_a_worker_killed_outright(tmp_path, monkeypatch, forked_workers, reset_hpcp_globals):
+	# A job that raises takes the counts it published off the line (9.97), but a worker killed outright (SIGKILL, the kernel's
+	# out-of-memory kill) never reaches that, and its counts stayed on the line while the run failed. Each job here publishes
+	# 1000 files and is killed; a frame is drawn at each turn of the loop. Four folders for two workers: the loop turns once
+	# more after the jobs fail, draws a frame, and its next submit meets the broken pool.
+	for folder in ('d0', 'd1', 'd2', 'd3'):
+		_write(tmp_path / 'src' / folder / 'f')
+	real = hpcp.get_file_list_serial
+	def listing(path, *args, known_dir=False, **kwargs):
+		if not known_dir:
+			return real(path, *args, **kwargs)  # the parent's listing of the top
+		live, first = hpcp._my_live()
+		live[first] += 1000
+		os.kill(os.getpid(), signal.SIGKILL)
+	listing.__module__, listing.__qualname__ = 'hpcp', 'get_file_list_serial'  # a task is pickled by its name
+	frames = []
+	def show(path, seconds, files, links, folders, size, rate_limiter=None):
+		frames.append((hpcp._POOL_BROKEN, files))
+	for name, value in (('get_file_list_serial', listing), ('_show_listing', show), ('_LINE_INTERVAL', 0), ('_ABANDONED', False),
+			('_LEFT', [])):
+		monkeypatch.setattr(hpcp, name, value)
+	with pytest.raises(concurrent.futures.process.BrokenProcessPool):
+		hpcp.get_file_list_parallel(str(tmp_path / 'src'), max_workers=2)
+	assert any(error.startswith('Listing error:') and 'BrokenProcessPool' in error for error in hpcp.ERRORS), hpcp.ERRORS
+	after = [files for broken, files in frames if broken]
+	assert after and max(after) < 1000, frames

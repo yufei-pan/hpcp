@@ -286,14 +286,6 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Revisit when:** 9.98.
 - **Noted:** 2026-11-23, 9.97's second opinions (code-5); a deferral, not asked.
 
-### A `-pfl` listing's line keeps the counts of a worker killed outright
-- **Kind:** deferred (9.98).
-- **What the operator sees:** from reading only (9.97's second opinion code-3, not run): a listing job that raises takes the counts it published off the line (9.97), but a worker killed without a Python exception (SIGKILL, the kernel's out-of-memory kill) skips that, so what it had counted stays on the line while the run fails (the pool is marked broken). The line is the live display only; the lists and the exit status come from the results.
-- **Why:** the rollback runs in the job's `except`, which a killed process never reaches.
-- **Plan (9.98):** the parent zeroes the dead worker's row when it marks the pool broken (`_POOL_BROKEN`); a test that kills a listing worker.
-- **Revisit when:** 9.98.
-- **Noted:** 2026-11-23, 9.97's second opinions (code-3); a deferral, not asked.
-
 ### On Python 3.6 where pool workers spawn (Windows), a `-pfl` listing's counts reach the line as each job returns
 - **Kind:** known limitation.
 - **What the operator sees:** on Windows with Python 3.6, a `-pfl` listing's progress line shows the counts only as each job returns, not as the workers list; the lists, the exit status and `-F` (since 9.97) are as elsewhere. 9.96 the same.

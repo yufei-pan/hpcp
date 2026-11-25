@@ -4304,9 +4304,11 @@ def get_file_list_parallel(path,max_workers=56,exclude=None,append_hash=False,fu
 				now = time.monotonic()
 				if now >= due:
 					due = now + _LINE_INTERVAL
-					# (The cells are read one by one, so a count can be a little behind a result just taken: never below it.)
+					# (The cells are read one by one, so a count can be a little behind a result just taken: never below it.) Once
+					# the pool is broken (a worker killed outright, which no job's rollback reaches) no running job returns, and the
+					# line counts what the jobs returned.
 					more_files = more_links = more_folders = 0
-					if live is not None:
+					if live is not None and not _POOL_BROKEN:
 						more_files = max(0, _live_sum(live) - taken_files)
 						more_links = max(0, _live_sum(live, 1) - taken_links)
 						more_folders = max(0, _live_sum(live, 2) - taken_folders)
