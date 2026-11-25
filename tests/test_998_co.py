@@ -30,12 +30,13 @@ TAGS = 'com.apple.metadata:_kMDItemUserTags'
 SRC_FINDER = bytes.fromhex('5445585474747874' + '00' * 24)  # type TEXT, creator ttxt
 OLD_FINDER = bytes.fromhex('4f4c44204f4c4420' + '00' * 23 + 'ff')
 # What a -co rewrite of the fixture (_fixture) leaves: the source's names that belong to the content, the old file's others.
+SIGNATURE = 'com.apple.cs.CodeSignature'  # where codesign keeps a script's signature: content, beyond Apple's table
 CONTENT = {FINDER: SRC_FINDER, FORK: b'SOURCE-FORK', ENCODING: b'utf-8;134217984', QUARANTINE: b'0083;6565a000;Safari;SRC',
-	'org.example.sum#C': b'sum-of-NEW'}
+	'org.example.sum#C': b'sum-of-NEW', SIGNATURE: b'signed-NEW'}
 OLD_OWN = {TAGS: b'OLD-TAG', 'org.example.old': b'old-own', 'org.example.both': b'old-both'}
 SRC_OWN = {TAGS: b'SRC-TAG', 'org.example.src': b'src-own', 'org.example.both': b'src-both'}
 OLD_CONTENT = {FINDER: OLD_FINDER, FORK: b'OLD-FORK-LONGER-THAN-SOURCE', ENCODING: b'macintosh;0',
-	QUARANTINE: b'0083;11110000;Mail;OLD', 'org.example.sum#C': b'sum-of-OLD-OLD'}
+	QUARANTINE: b'0083;11110000;Mail;OLD', 'org.example.sum#C': b'sum-of-OLD-OLD', SIGNATURE: b'signed-OLD-OLD'}
 OLD_ACL, SRC_ACL = 'everyone allow readextattr', 'everyone allow readsecurity'
 
 
@@ -174,9 +175,9 @@ def test_998_co_a_first_copy_takes_the_names_of_the_content(root, fresh, monkeyp
 @mac
 @pytest.mark.parametrize('beside', [False, True], ids=['in-place', 'beside'])
 def test_998_co_a_name_of_the_content_the_source_lacks_goes(root, fresh, monkeypatch, beside):
-	# The source has no resource fork, quarantine or TextEncoding: the old file's go with its old content (9.97 in place kept
+	# The source has no resource fork, quarantine, TextEncoding or signature: the old file's go with its old content (9.97 in place kept
 	# the old quarantine mark, as cp -f does, and gave the source's other names), its other names stay.
-	source = dict((name, value) for name, value in dict(CONTENT, **SRC_OWN).items() if name not in (FORK, QUARANTINE, ENCODING))
+	source = dict((name, value) for name, value in dict(CONTENT, **SRC_OWN).items() if name not in (FORK, QUARANTINE, ENCODING, SIGNATURE))
 	src, dest = _fixture(root, source_names=source)
 	errors = _copy(monkeypatch, src, dest, beside=beside)
 	assert not errors, errors
@@ -252,6 +253,31 @@ def test_998_co_beside_reads_the_old_file_through_what_the_door_holds(root, fres
 	assert read(kept) == 'new content' and _names(kept) == {'org.example.tag': b'mine'} and _acl(kept) == []
 	assert stat.S_IMODE(os.lstat(kept).st_mode) == 0o600
 	assert read(evil) == 'evil' and _names(evil) == {'org.example.evil': b'theirs'} and _acl(evil) == ['everyone allow read,write']
+
+
+@mac
+def test_998_co_beside_looks_again_where_the_old_file_changed_at_its_open(root, fresh, monkeypatch):
+	# Another file put at the old file's name between hpcp's look and its open (a user who can write the directory): what
+	# opened is not what the look saw (device, inode, type), so the landing is looked at again and the file there now is the
+	# one whose names and mode the new file gets, never one file's names with another's mode.
+	src = write(os.path.join(root, 'x'), 'NEW')
+	dest = write(os.path.join(root, 'out', 'x'), 'OLD-OLD', 0o600)
+	_setx(dest, 'org.example.tag', b'looked-at')
+	other = write(os.path.join(root, 'out', 'other'), 'OTHER', 0o640)
+	_setx(other, 'org.example.tag', b'put-there')
+	real = hpcp._mac_open_old
+	swapped = []
+
+	def swap_then_open(base, name, st):
+		if not swapped:
+			swapped.append(name)
+			os.rename(other, dest)
+		return real(base, name, st)
+	monkeypatch.setattr(hpcp, '_mac_open_old', swap_then_open)
+	errors = _copy(monkeypatch, src, dest, beside=True)
+	assert swapped and not errors, errors
+	assert read(dest) == 'NEW' and _names(dest) == {'org.example.tag': b'put-there'}
+	assert stat.S_IMODE(os.lstat(dest).st_mode) == 0o640
 
 
 @mac
@@ -425,7 +451,8 @@ def test_998_co_on_a_filesystem_without_xattrs_completes(root, fresh, monkeypatc
 @mac
 def test_998_co_root_installed_that_cannot_be_set_is_skipped_as_copyfile_skips_it(root, fresh, monkeypatch):
 	# com.apple.root.installed belongs to the content (Apple's table) and only root may set it: copyfile, and so cp -f, skips
-	# it where setting it is refused, and so does hpcp's content step; any other name refused fails it.
+	# it where setting it is refused, and so does hpcp's content step; any other name refused fails it. A removal the system
+	# refuses leaves the name, as copyfile ignores every failed removal (copyfile_xattr).
 	src = write(os.path.join(root, 'x'), 'NEW')
 	dest = write(os.path.join(root, 'out', 'x'), '')
 	real_list, real_get, real_set = hpcp._mac_listxattr, hpcp._mac_getxattr, hpcp._mac_setxattr
@@ -450,6 +477,14 @@ def test_998_co_root_installed_that_cannot_be_set_is_skipped_as_copyfile_skips_i
 		hpcp._mac_removexattr(fd, ENCODING)
 		with pytest.raises(PermissionError):
 			hpcp._mac_content_xattrs(src, fd)
+		# a name of the content the source lacks that the system will not let the runner remove stays, as copyfile leaves it
+		del marks[ENCODING]
+		real_set(fd, FINDER, OLD_FINDER)
+		def refuse_removal(target, name, follow_symlinks=True):
+			raise OSError(errno.EPERM, 'Operation not permitted')
+		monkeypatch.setattr(hpcp, '_mac_removexattr', refuse_removal)
+		hpcp._mac_content_xattrs(src, fd)
+		assert _names(dest) == {FINDER: OLD_FINDER}
 	finally:
 		os.close(fd)
 
