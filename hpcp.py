@@ -473,6 +473,26 @@ def _bar_line_start():
 	"""_line_start while stdout's line is open (_BAR_DRAWN); else nothing."""
 	return _line_start() if _BAR_DRAWN else ''
 
+def _task_line_start():
+	"""_line_start for a line a pool task writes itself (the space warning), which cannot see the parent's mark (_BAR_DRAWN):
+	where stdout and stderr are one regular file (> log 2>&1), its last byte says whether a line is open (a frame ends with
+	none), read through a descriptor of its own (the shell's is write-only); a line end only then. Elsewhere _line_start's
+	answer: a terminal's clear-and-start harms no line, and a pipe's line end is an empty line where none is open (9.97 so in a
+	log too). A frame drawn between the look and the write lands the line on it."""
+	start = _line_start()
+	if start == '\n' and sys.platform.startswith('linux'):
+		with contextlib.suppress(Exception):
+			err = sys.stderr.fileno()
+			if stat.S_ISREG(os.fstat(err).st_mode):
+				fd = os.open('/proc/self/fd/%d' % err, os.O_RDONLY | getattr(os, 'O_CLOEXEC', 0))
+				try:
+					size = os.fstat(fd).st_size
+					if size == 0 or os.pread(fd, 1, size - 1) == b'\n':
+						start = ''
+				finally:
+					os.close(fd)
+	return start
+
 def _end_line():
 	"""End stdout's line where a progress frame left it open (_BAR_DRAWN), so what is printed next starts a line of its own."""
 	global _BAR_DRAWN
@@ -5623,11 +5643,11 @@ def _space_warning(target, src_path, free, need, old):
 		text = f'{start}, so it may not fit; if the disk runs out the copy fails, and {lost} (the source is kept). {end}'
 	# Before cp, off the open progress line, in one write. The parent (and -s) knows where its progress line is open: _line. A
 	# pool task does not, and its lines wait for its job to return (_settled), after the copy this one warns about (9.97's first
-	# build): it writes at once, as 9.96 did, from its line start (_line_start).
+	# build): it writes at once, as 9.96 did, from its line start (_task_line_start).
 	if _IN_TASK:
 		with contextlib.suppress(Exception):
 			sys.stdout.flush()
-			sys.stderr.write(_line_start() + text + '\n')
+			sys.stderr.write(_task_line_start() + text + '\n')
 			sys.stderr.flush()
 	else:
 		_line(text + '\n')

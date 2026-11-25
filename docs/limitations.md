@@ -262,14 +262,6 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Revisit when:** 9.98.
 - **Noted:** 2026-11-23, found by the 9.97 macOS test-suite work; a deferral, not asked.
 
-### The space warning starts with a line end where no line is open
-- **Kind:** deferred (9.98).
-- **What the operator sees:** `hpcp big -d /small/out/ > log 2>&1` where the destination is too small (one 3 MiB file to a 1 MiB tmpfs, ran 2026-11-17 on 9.96 and 2026-11-23 on 9.97): an empty line between `Processing 1 files with 32 workers` and `Space warning: ...`, with no frame open. The warning itself, its place before `cp`, the exit status and the files copied are right.
-- **Why:** a pool task writes the warning at once, before `cp` (a warning that waits for its job's result comes after the copy it is about: 9.97's first build), and a worker cannot know whether the parent's line is open, so it takes the line start for an open one (`_line_start`) whatever the mark says.
-- **Plan (9.98):** the parent's mark in a cell of the space share the workers already have (`_SPACE_WARNED`), written where the parent sets or clears `_BAR_DRAWN` and read by the worker under the share's lock before it writes; if that proves more parts than one empty line in a log is worth, ask the user for a known limitation.
-- **Revisit when:** 9.98.
-- **Noted:** 2026-11-17, 9.96's final review; moved back from 9.97 on 2026-11-23 by 9.97's final review (F1); a deferral, not asked.
-
 ### A patch apply or build gives the target of a link where the patch has a directory the directory's mode, owner and xattrs
 - **Kind:** deferred (9.98).
 - **What the operator sees:** from reading, with the first step run (9.97's second opinion code-5, C5-3; the same in 9.96): in a patch apply or build, where the destination holds a link to a directory at a name the patch has a directory for, `_make_dest_directory` returns the link's path (ran: the link stays a link, nothing is reported), and `_start_directory` then sets the source directory's mode, owner, group and xattrs on the link's target before the `Directory sync error` that follows (a root run changes the owner). `hpcp SRC -d DST` is not affected: it replaces such a link by a directory.

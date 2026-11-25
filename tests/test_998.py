@@ -360,3 +360,37 @@ def test_998_a_stop_while_a_worker_fetches_its_next_job_ends_it(monkeypatch, res
 	with pytest.raises(_Ended):
 		hpcp._stop(signal.SIGINT, fetching)
 	assert ended == [signal.SIGTERM], ended
+
+
+# ---- The space warning in a pool task, where stdout and stderr are one file ----
+
+_SPACE_IN_A_TASK = r'''
+import os, sys
+sys.path.insert(0, sys.argv[1])
+import hpcp
+root = sys.argv[2]
+hpcp._IN_TASK = True  # a pool task: it cannot see the parent's mark
+hpcp._mount_type = lambda dev: 'tmpfs'
+hpcp._claim_space = lambda dev: True
+sys.stdout.write('Processing 1 files with 32 workers\n')
+sys.stdout.flush()
+hpcp._space_warning(os.path.join(root, 'out'), os.path.join(root, 'f'), 1, 2, 0)
+sys.stdout.write('\r[a frame]')  # the parent's frame, its line left open
+sys.stdout.flush()
+hpcp._space_warning(os.path.join(root, 'out'), os.path.join(root, 'f'), 1, 2, 0)
+'''
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='the space warning is Linux only (_mount_type)')
+def test_998_a_task_s_space_warning_in_a_combined_log_starts_a_line_only_where_one_is_open(tmp_path):
+	# hpcp big -d /small/out/ > log 2>&1: an empty line between 'Processing ...' and 'Space warning: ...' where no frame was
+	# open (9.96 and 9.97: a task took the line start for an open line whatever the parent's mark said). The log's last byte
+	# says it; after a frame the warning still ends the frame's line first.
+	_write(tmp_path / 'f')
+	log = tmp_path / 'log'
+	with open(str(log), 'w') as out:  # > log 2>&1: one write-only description for both
+		subprocess.run([sys.executable, '-c', _SPACE_IN_A_TASK, os.path.dirname(HPCP), str(tmp_path)], stdout=out, stderr=out,
+			stdin=subprocess.DEVNULL, timeout=120, check=True)
+	text = log.read_bytes().decode()  # (read_text would turn the frame's carriage return into a line end)
+	assert text.startswith('Processing 1 files with 32 workers\nSpace warning: '), text
+	assert text.count('\r[a frame]\nSpace warning: ') == 1 and '\n\n' not in text, text
