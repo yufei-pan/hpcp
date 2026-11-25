@@ -342,6 +342,27 @@ def test_998_co_beside_carries_the_old_file_s_names(root, fresh, monkeypatch, ca
 
 
 @mac
+def test_998_co_beside_skips_a_mark_of_the_system_s_that_cannot_be_set(root, fresh, monkeypatch):
+	# A mark macOS keeps on a file by itself (_MAC_OWN_XATTRS: provenance, last use, the sandbox's list) that the new file
+	# cannot be given (forced: EPERM) is skipped, as a rerun skips one; the file's other names still come. Any other name
+	# refused keeps the old copy (the refused-name test above).
+	src = write(os.path.join(root, 'x'), 'NEW')
+	dest = write(os.path.join(root, 'out', 'x'), 'OLD-OLD')
+	_setx(dest, 'com.apple.provenance', b'0123456789a')
+	_setx(dest, 'org.example.tag', b'mine')
+	real = hpcp._mac_setxattr
+
+	def refuse_provenance(target, name, value, follow_symlinks=True):
+		if name == 'com.apple.provenance':
+			raise OSError(errno.EPERM, 'Operation not permitted')
+		return real(target, name, value, follow_symlinks)
+	monkeypatch.setattr(hpcp, '_mac_setxattr', refuse_provenance)
+	errors = _copy(monkeypatch, src, dest, beside=True)
+	assert not errors and read(dest) == 'NEW', errors
+	assert _names(dest) == {'org.example.tag': b'mine'}
+
+
+@mac
 def test_998_co_in_place_on_a_0200_file_gives_it_the_content_s_names(root, fresh, monkeypatch):
 	# The runner's own 0200 landing opens for writing and is written in place; its xattrs can be listed only with read, which
 	# it gets for the step, its mode put back: the old fork goes with the old content (the source has none), the tag stays.
