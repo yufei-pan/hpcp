@@ -230,37 +230,13 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Revisit when:** an operator misses a line that a stopped or killed run held, or the jobs get such a channel for another reason.
 - **Approved:** 2026-11-17, the user's pick "Known limitation (Recommended)" (relayed by chief). The user asked, 2026-11-16, "It NEEDS to print interm outputs when it is removing in command line": the progress line does; only the error lines wait for their job. Widened on 2026-11-24 to a job's notes and warnings, chief's decision C230 (the user made the chief session their desk on 2026-11-14 and let it decide where it judges they would pick the option nine times in ten; not the user's words, and the user may reverse it; the question as asked is in docs/progress.md's history): "(a) widen the approved limitation to these lines"; the user's 2026-11-17 pick covered error lines only.
 
-### macOS: a `-co` rewrite in place gives the old file the source's xattrs
-- **Kind:** deferred (9.98).
-- **What the operator sees:** on macOS, `hpcp x -d out/ -co` over an existing `out/x` (written in place, the default) leaves `out/x` with the source's xattrs in place of its own (a Finder tag of the old file goes, one of the source comes), where Linux keeps the old file's (ran on macOS 26.6.2, 2026-11-23, 9.96 and 9.97 alike). The ACL, owner, mode and times stay, as `-co` promises; a rewrite beside (`-wb`) carries none either (the next entry).
-- **Why:** macOS's `cp` copies a file's xattrs by default and replaces the destination's (`cp -f x out/x` ran so; `cp -fX` keeps them), where GNU `cp -f` touches none.
-- **Plan (9.98):** decide what `-co` keeps on macOS: `cp -X` under `-co` keeps the old file's names in place and gives a first copy none of the source's, as Linux does, but would also drop `com.apple.quarantine` from a first copy of a downloaded file (Gatekeeper then does not check it): keep that mark (copy it after `cp -X`, or leave `-X` out of a first copy), and test both on the Mac.
-- **Revisit when:** 9.98.
-- **Noted:** 2026-11-23, found by the 9.97 builder while checking the `-co` beside carry on the Mac; a deferral, not asked.
-
-### macOS: a `-co` rewrite beside carries no xattrs or ACL
-- **Kind:** deferred (9.98).
-- **What the operator sees:** on macOS, `hpcp x -d out/ -co -wb` over an existing `out/x` (and a `-co` rewrite that goes beside for another reason) gives the new file none of the old file's xattrs or ACL, and leaves it the xattrs the source had that macOS's `cp` copied; Linux carries the old file's (ran on macOS 26.6.2, 2026-11-23, 9.96 and 9.97 alike: the new file's xattrs `[]`, ACL `[]`). Owner, group, mode and times are carried, as `-co` promises.
-- **Why:** Python has no `os.listxattr` on macOS, so `_co_carry` carries nothing there. 9.97's first build carried them through libc (7da83e6) and its final review took it out again for two wrong results, each run on the Mac: the old file was read by its full path, so a directory on the way swapped for a link at that moment gave the new file another file's xattrs and an ACL "everyone allow read,write" (9.96: none); and the resource fork (`com.apple.ResourceFork`, a stream of the content) was mixed with the source's (`OLD-FORKORK`: the old fork written over the source's at position 0) or removed where the old file had none.
-- **Plan (9.98):** one design for this entry and the one above (what `-co` keeps on macOS): decide which names belong to the content (the resource fork, `com.apple.quarantine`, probably `com.apple.TextEncoding`) and which to the file (Finder tags, the ACL); read the old file through a descriptor, never by its full path (opened by name in the held directory with `O_NOFOLLOW|O_NONBLOCK`, its identity checked against the look; `_mac_listxattr`, `_mac_getxattr` and `_mac_acl_text` already take one); the resource fork follows the content, written truncated (`_mac_setxattr` writes at position 0 without truncating, so a rerun's settle, `_sync_xattrs` since 9.90, that sets a differing fork value may leave an old tail too: from reading, not run); a name that cannot be read is a refusal, as on Linux (the first build stopped at it with a partial set), and an ACL call that answers ENOTSUP, EPERM or EINVAL (SMB, NFS) is skipped as the copy path skips it. The two Mac runs above are the tests.
-- **Revisit when:** 9.98.
-- **Noted:** 2026-11-23, 9.97's final review (F2, F3) and its second opinions (code-4); a deferral, not asked.
-
-### macOS: a running program at a landing is written in place
-- **Kind:** deferred (9.98).
-- **What the operator sees:** on macOS, `hpcp a/ -d out/` where `out/exe` is a program that is running rewrites it in place (its inode kept, the new content written under the running process), where Linux refuses the open (ETXTBSY) and goes beside, so the running process keeps its old file. Ran on macOS 26.6.2 (2026-11-23, 9.97's test-suite work): rc 0, the inode the same, and the two test programs ran on to exit 0; macOS can kill a process whose code pages change under it. Plain `cp` on macOS writes it in place too.
-- **Why:** macOS has no ETXTBSY: a running program's file opens for writing, so hpcp's rule (a file with one name that opens for writing is written in place) takes it.
-- **Plan (9.98):** measure what going beside costs for every landing with an execute bit on macOS (the only sign hpcp has without asking each process); take it where the cost is small, else ask the user whether this is a known limitation, as plain `cp`.
-- **Revisit when:** 9.98.
-- **Noted:** 2026-11-23, found by the 9.97 macOS test-suite work (`test_a_running_executable_at_the_landing_goes_beside`, marked an expected failure on macOS, strict); a deferral, not asked.
-
-### `-co` with a new file beside refuses a file of the directory's group where the runner is not in it (macOS, BSD)
-- **Kind:** deferred (9.98).
-- **What the operator sees:** on macOS, a `-co` rewrite beside (`-wb`, or a file with other names) of a file whose group is its directory's but not one of the runner's (macOS's `/tmp` is `wheel`'s) keeps the old copy: exit 190, `its owner, group or an xattr cannot be given to a new file`, although a new file there takes the directory's group anyway (BSD rule). Seen on macOS 26.6.2, 2026-11-23, a test run under `/tmp` (`test_safe_content_only_keeps_a_plain_destination_s_mode[write-beside]`); under the home it passes.
-- **Why:** `_co_carry` asks only whether the runner can give the new file that group (its own group or one of its groups), not whether the new file would take it by itself.
-- **Plan (9.98):** accept the directory's own group where a new file takes it: on macOS and the BSDs always, on Linux in a set-group-ID directory; test it on the Mac under `/tmp`.
-- **Revisit when:** 9.98.
-- **Noted:** 2026-11-23, found by the 9.97 macOS test-suite work; a deferral, not asked.
+### macOS: a `-co` rerun skips a file whose resource fork or another name of its content alone changed
+- **Kind:** deferred (9.99).
+- **What the operator sees:** on macOS, a `-co` rerun compares a file's data only (its size, then its hash), as on Linux: a source whose data is the landing's but whose resource fork, FinderInfo, TextEncoding, quarantine mark or another name that belongs to the content (since 9.98, `-co` gives a landing the source's such names) has changed since is skipped, and the landing keeps the names it had. A rerun that copies the data gives the source's. A plain rerun (no `-co`) settles every name.
+- **Why:** 9.98's step that gives a file the source's names of the content runs where the data is copied (inside `cp`'s step); under `-co` the skip check settles nothing (`_settle_identical` is a plain rerun's).
+- **Plan (9.99):** under `-co` on macOS, give a file the skip check found identical the same step, through a descriptor checked against the look (as the settle opens its landing), only where a name differs; measure first what the extra listing costs a rerun of many files without xattrs (the settle's reads cost about 3.5 us a file).
+- **Revisit when:** 9.99.
+- **Noted:** 2026-11-25, the 9.98 design (dc998m, its call 14); a deferral, not asked.
 
 ### A patch apply or build gives the target of a link where the patch has a directory the directory's mode, owner and xattrs
 - **Kind:** deferred (9.98).

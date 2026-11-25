@@ -19,12 +19,17 @@ hpcp.bat available on github: simple old tk based GUI intended for basic windows
 
 ## Upgrading to 9.98 from 9.97
 
-Nothing needs doing to upgrade, unless a script relies on a pooled run ending when its stdout cannot be written (the first bullet). What changed:
+Nothing needs doing to upgrade, unless a script relies on a pooled run ending when its stdout cannot be written, or, on macOS, on a `-co` copy taking the source's Finder tags or other names of the file (the first bullet of each). What changed:
 
 - **A stdout that cannot be written ends nothing:** with stdout on a full disk (`> log`), a pooled run ended at its first pool's start with exit 70 and a traceback, nothing copied; now the output is dropped from there, as for a reader that left (9.96), said once on stderr, and the run finishes with its own exit status. A pool job's lines that fail to print are no longer taken for the job's crash.
 - **At a stop, and after a pool loop's failure, the lines of every result hpcp holds or still gets are printed:** those a removal's loop keeps for the walk after it (`-rm -pfl`, `-rwloff`), a finished job's crash, a result still on its way when the workers end, and a job a stop meets after its result is made (the worker sends its result, then ends).
 - **The space warning a pool job writes into a combined log** (`> log 2>&1`) starts with a line end only after a progress frame: the log's last byte says whether a line is open (9.96 and 9.97 put an empty line before it where none was).
 - A `-pfl` listing's line drops what a worker killed outright had counted. On Windows before Python 3.13 (a clock of 15.6 ms ticks) the link bar's first links and a serial copy's bar and summary no longer divide by zero (`Create symlink general error`; the copy ended with `division by zero`).
+- **macOS `-co`: the names of the content follow it, the file's stay.** A rewrite gives the file the source's xattrs that Apple ties to the content (the resource fork, FinderInfo, `com.apple.quarantine`, `com.apple.TextEncoding`, a name whose `#` flags hold `C`, and a script's code signature, `com.apple.cs.*`; such a name the source lacks goes, an old quarantine mark too) and keeps its own others (Finder tags and the other `com.apple.metadata:*` names, any name a program set) and its ACL, in place and beside (`-wb`, a file with other names, one that does not open for writing) alike; a first copy takes the content's names only, as Linux gives a first copy no `user.*` xattr. 9.97 gave a rewrite in place and a first copy every name of the source's, and a rewrite beside none of the old file's names or ACL. Where `cp` makes the file by name (it fails hpcp's held-file question) a first copy still takes every name of the source's.
+- **A resource fork is set whole:** a plain rerun of an identical file whose landing had a longer fork left it the source's fork with the landing's tail (9.90 to 9.97).
+- **`-co` beside keeps a file of its directory's group** where a new file there takes that group by itself (macOS and the BSDs: every directory; Linux: a set-group-ID one), whether the runner is in the group or not (9.97: exit 190, the old copy kept; macOS's `/tmp` is `wheel`'s).
+- **On macOS a `-co` rewrite beside of the runner's own file without owner read** (mode 0200, 0000) keeps the old copy: exit 190, `its xattrs cannot be read without read permission` (macOS reads xattr names only with read permission); `chmod u+r` first completes it. 9.97 completed it without the file's xattrs and ACL.
+- **A running program at a landing on macOS** is written in place, as `cp` writes it: it ends on its old code, and a new launch runs the new program (nine runs on macOS 26.6.2, a 9 MiB program and a loaded library among them). The entry closes without a change.
 - **Known** (see [docs/limitations.md](docs/limitations.md); decided on 2026-11-24):
   - a root `-siff` apply writes below its target by path: a user who can write a directory below it can swap it for a link mid-apply, and a file the patch names is written where the link leads;
   - a move's directory fsyncs go by path: such a swap during them, then a power cut, can lose moved names where a file's fsync does not commit its name (ext4 and XFS do);
@@ -32,6 +37,7 @@ Nothing needs doing to upgrade, unless a script relies on a pooled run ending wh
   - on macOS (and Linux without /proc), a non-root run goes by path below a directory it may search but not read;
   - on Windows with Python 3.6, a `-pfl` listing's counts reach its line as each job returns;
   - a pool job's notes and warnings show when its job returns, as its error lines do.
+- **Still open** (see [docs/limitations.md](docs/limitations.md)): a `-co` rerun on macOS compares the data only, so a source whose resource fork or another name of its content alone changed is skipped (planned for 9.99).
 
 ## Upgrading to 9.97 from 9.96
 
