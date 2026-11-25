@@ -8294,8 +8294,9 @@ _PORTABLE_SYSTEM_XATTRS = frozenset(('system.posix_acl_access', 'system.posix_ac
 
 # The xattrs macOS puts on a file by itself: Gatekeeper's quarantine, the Launch Services' last-use date, the provenance tag of
 # the app that made it, and the sandbox's access list (com.apple.macl, which SIP guards). A rerun carries the source's, and never
-# removes a landing's. A -co rewrite beside carries the old file's (quarantine is content: _mac_xattr_kind) where they can be
-# set, and never removes one the system put on the new file (_carry_over).
+# removes a landing's. A -co rewrite beside carries the old file's lastuseddate, provenance and macl where they can be set (not
+# its quarantine mark, which belongs to the content and comes from the source: _mac_xattr_kind), and never removes one the
+# system put on the new file (_carry_over).
 _MAC_OWN_XATTRS = frozenset(('com.apple.quarantine', 'com.apple.lastuseddate#PS', 'com.apple.provenance', 'com.apple.macl'))
 
 def _is_portable_xattr(name):
