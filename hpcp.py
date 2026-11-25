@@ -1785,8 +1785,9 @@ class _pool:
 	file), and one in a task, or without a slot, is waited for with no bound, its cleanup never cut, with one line naming
 	Ctrl-\\. After any other exception the futures not started are cancelled and the running ones end as they would, then
 	the same wait. Either way the pool is then left without a join (_ABANDONED): its manager thread may be stuck for good; and
-	the lines of what the loop held (_HELD_LINES) and of the jobs done that no loop took are printed (_print_unread), as the
-	pool begins to end and again once its workers have.
+	the lines of what the loop held (_HELD_LINES, where the loop ended by a stop or a failure: one that ended by itself, on a
+	broken pool, leaves them to its next step, which reports them again) and of the jobs done that no loop took are printed
+	(_print_unread), as the pool begins to end and again once its workers have.
 	space: the workers share the run's space-warning slots (_SPACE_WARNED); rate: the -pfl rate share under -F."""
 	def __init__(self, max_workers, space=False, rate=None):
 		self.max_workers = max_workers
@@ -1932,6 +1933,11 @@ class _pool:
 			# Every way out but the normal one: the lines of what the loop held and of the jobs done that no loop took, before
 			# the workers are told to end (one finishing a big file can take long). Then a stop ends each worker: idle ones at
 			# once, busy ones (after a stop or a broken pool) by their cleanup. SIGTERM for a broken pool or a failure.
+			if kind is None:
+				# The loop ended by itself (its pool broke after its last submit): its next step runs, and reports again what its
+				# jobs could not do (printed here, each line would show twice). A job done that no loop took is none: a loop that
+				# ended by itself took them all.
+				del _HELD_LINES[:]
 			self._print_unread()
 			_pass_stop_on(_STOPPED or signal.SIGTERM)
 			self._wait_for_workers()
@@ -6174,14 +6180,17 @@ def _cp_beside(command, src_path, target, st, why, space, src_st=None, base=None
 	(213). Under -co the new file gets the old one's owner, group, mode, carried xattrs and FAT bits (where they cannot be
 	carried: one name keeps its old copy, 190; other names get a file the runner owns, and keep the old content). base: the
 	door's result for target's directory (None: its path): the new name is made, looked at and renamed in it, and a call
-	with no dir_fd form goes below it (_io). On macOS under -co (_mac_co) the old file is read through a descriptor
-	(_mac_open_old), never its path: the names that stay with the file and its ACL go to the new file (_co_carry, _carry_over),
-	and the new file takes the source's names that belong to the content (_cp_held); an old file that may not be read (macOS
-	reads xattr names only with read permission: a 0200 or 0000 file) is one whose metadata cannot be carried."""
+	with no dir_fd form goes below it (_io). On macOS under -co (_mac_co), for a regular source, the old file is read through a
+	descriptor (_mac_open_old), never its path: the names that stay with the file and its ACL go to the new file (_co_carry,
+	_carry_over), and the new file takes the source's names that belong to the content (_cp_held); an old file that may not be
+	read (macOS reads xattr names only with read permission: a 0200 or 0000 file) is one whose metadata cannot be carried. A
+	node source (FIFO, device) is made anew by cp -a: none of the old file's names or ACL go to it (_co_carry by path)."""
 	base = os.path.dirname(target) if base is None else base
 	name = os.path.basename(target)
 	regular = stat.S_ISREG(st.st_mode)
-	mac = CONTENT_ONLY and regular and _mac_co()
+	# (A node source is made anew by cp -a and given nothing of the old file's names: no reason to open the old file, or to refuse
+	# one that may not be read.)
+	mac = CONTENT_ONLY and regular and _mac_co() and _regular_source(src_path, src_st)
 	old = _mac_open_old(base, name, st) if mac else None
 	try:
 		carried = _co_carry(old if mac else _io(base, name, target), st, base) if CONTENT_ONLY and regular else None

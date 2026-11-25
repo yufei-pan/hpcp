@@ -224,6 +224,80 @@ def test_998_a_job_its_loop_took_without_report_has_its_lines_printed_at_a_stop(
 	assert first and all(out.count(line) == 1 for line in first), (first, out)
 
 
+def _die():
+	'''A job whose worker is killed outright (SIGKILL), as the kernel's out-of-memory kill does.'''
+	os.kill(os.getpid(), signal.SIGKILL)
+
+
+@forks
+def test_998_a_pool_that_broke_after_the_last_submit_leaves_the_held_lines_to_the_walk(capsys, monkeypatch, forked_workers, reset_hpcp_globals):
+	# A removal loop's jobs are taken without report (-rm -pfl, -rwloff), their lines held for the walk after the loop, which
+	# meets again what they could not remove. The second job's worker is killed after the last submit: the pool breaks, the
+	# loop takes the crash and ends by itself, and the pool's exit printed the held lines too (every unremovable file's line
+	# twice: 9.98's first build; 9.97 held nothing). A loop that ended by itself leaves them to the walk.
+	monkeypatch.setattr(hpcp, '_ABANDONED', False)
+	monkeypatch.setattr(hpcp, '_LEFT', [])
+	with hpcp._pool(2) as executor:
+		first = hpcp._submit_task(executor, _a_line_after, 0)
+		for done in hpcp._wait({first}, executor, 60):
+			hpcp._task_result(done, None, 'Remove process exception', report=False)
+		assert [text for _, text in hpcp._HELD_LINES] == ['LINE-OF-A-JOB\n']  # held: what the exit must not print
+		second = hpcp._submit_task(executor, _die)
+		for done in hpcp._wait({second}, executor, 60):
+			assert hpcp._task_result(done, 'crashed', 'Remove process exception', report=False) == 'crashed'
+		assert hpcp._POOL_BROKEN
+	out = capsys.readouterr()
+	assert 'LINE-OF-A-JOB' not in out.out, out
+	assert 'Remove process exception: BrokenProcessPool' in out.err, out
+
+
+@pytest.fixture
+def a_worker_killed_once_the_loop_holds_a_line(tmp_path, monkeypatch, forked_workers, reset_hpcp_globals):
+	'''Each task a pool runs hands back one line of its own (LINE-OF-A-JOB), except one whose arguments name KILL: its worker
+	waits until the parent holds a line (the loop took a job without report: _HELD_LINES) and is then killed outright, after the
+	last job was submitted. Returns the file the parent makes once it holds one.'''
+	marker = str(tmp_path / 'held')
+	real_run_task, real_settled = hpcp._run_task, hpcp._settled
+	def run_task(settings, func, *args, **kwargs):
+		if 'KILL' in repr(args):
+			deadline = time.monotonic() + 120
+			while not os.path.exists(marker) and time.monotonic() < deadline:
+				time.sleep(0.05)
+			os.kill(os.getpid(), signal.SIGKILL)
+		result, errors, crash, lines = real_run_task(settings, func, *args, **kwargs)
+		return result, errors, crash, lines + [('out', 'LINE-OF-A-JOB\n')]
+	run_task.__module__, run_task.__qualname__ = 'hpcp', '_run_task'  # a task is pickled by its name
+	def settled(future, report=True):
+		result = real_settled(future, report)
+		if hpcp._HELD_LINES:
+			open(marker, 'w').close()
+		return result
+	for name, value in (('_ABANDONED', False), ('_LEFT', []), ('_run_task', run_task), ('_settled', settled)):
+		monkeypatch.setattr(hpcp, name, value)
+	return marker
+
+
+@forks
+@pytest.mark.parametrize('kind', ['removal-no-report', 'pfl-removal'])
+def test_998_a_removal_whose_pool_broke_after_the_last_submit_leaves_its_lines_to_the_walk(kind, tmp_path, capsys, a_worker_killed_once_the_loop_holds_a_line):
+	# The same in the two removals that hold their jobs' lines (-rwloff's job phase, -pfl's loops): the loop ends by itself on
+	# the broken pool and returns to the walk, which reports what the jobs could not remove. The jobs' lines show nowhere here.
+	root = _tree(tmp_path / 'src', folders=2, files=2)
+	_write(os.path.join(root, 'KILL', 'f'))
+	if kind == 'removal-no-report':
+		# (the job that is killed is the last one submitted: nothing is submitted to a broken pool)
+		files = sorted(os.path.join(root, d, f) for d in os.listdir(root) if d != 'KILL' for f in os.listdir(os.path.join(root, d)))
+		hpcp.delete_file_list_parallel(files + [os.path.join(root, 'KILL', 'f')], 2, files_per_job=1, report=False)
+	else:
+		info = os.lstat(root)
+		hpcp._remove_trees_parallel([(root, (info.st_dev, info.st_ino))], 2)
+	assert os.path.exists(a_worker_killed_once_the_loop_holds_a_line)  # the loop did hold a line
+	assert hpcp._POOL_BROKEN
+	out = capsys.readouterr()
+	assert 'LINE-OF-A-JOB' not in out.out, out
+	assert 'BrokenProcessPool' in out.err, out
+
+
 @forks
 def test_998_a_loop_without_report_that_ends_normally_leaves_the_lines_to_the_walk(tmp_path, capsys, monkeypatch, forked_workers, reset_hpcp_globals):
 	# Guards what 9.97 gets right: without a stop the walk after the loop reports what the jobs could not do, once (9.95
