@@ -305,6 +305,23 @@ def test_998_co_beside_keeps_an_old_file_whose_mode_gives_its_owner_no_read(root
 
 
 @mac
+@pytest.mark.parametrize('mode', [0o200, 0o000], ids=['0200', '0000'])
+def test_998_co_a_fifo_source_replaces_an_old_file_whose_mode_gives_its_owner_no_read(root, fresh, monkeypatch, mode):
+	# A FIFO (or device) source is made anew by cp -a and is given none of the old file's names or ACL, so an old file that may
+	# not be read has nothing to lose: it is replaced and the copy completes, as in 9.97. (The first 9.98 build refused it, 190:
+	# "no regular file, which cp makes anew; its xattrs cannot be read without read permission".)
+	src = os.path.join(root, 'x')
+	os.mkfifo(src)
+	dest = write(os.path.join(root, 'out', 'x'), 'OLD-OLD')
+	_setx(dest, 'org.example.tag', b'mine')
+	os.chmod(dest, mode)
+	errors = _copy(monkeypatch, src, dest)
+	assert not errors, errors
+	st = os.lstat(dest)
+	assert stat.S_ISFIFO(st.st_mode) and stat.S_IMODE(st.st_mode) == mode and _temporaries(os.path.dirname(dest)) == []
+
+
+@mac
 def test_998_co_an_unreadable_old_file_with_other_names_gets_a_new_file_of_the_runner_s(root, fresh, monkeypatch):
 	# A 0000 file with another name goes beside by default; its names cannot be read, so its metadata is not carried, and its
 	# other name keeps the old content (the rule for a file whose metadata cannot be carried). 9.97 gave it the old mode.
