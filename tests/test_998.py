@@ -375,8 +375,10 @@ def test_998_after_a_loop_s_failure_the_done_jobs_lines_are_printed(stop, capsys
 			ready.exception(timeout=60)  # done, and not taken by the loop
 			# The second job is the pool's to run, not a call the pool's thread has yet to queue (the exit cancels that one: on a
 			# loaded host the thread was still on the first job's result, and the line never came).
-			while not running.running() and not running.done():
+			deadline = time.monotonic() + 60
+			while not running.running() and not running.done() and time.monotonic() < deadline:
 				time.sleep(0.01)
+			assert running.running() or running.done()
 			raise RuntimeError('the loop failed')
 	out = capsys.readouterr().out
 	assert 'LINE-OF-A-DONE-JOB\n' in out, out
