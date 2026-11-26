@@ -217,6 +217,19 @@ def test_1000_a_stderr_that_cannot_be_written_with_no_stdout_descriptor_goes_to_
 		assert out.getvalue() == 'hpcp: cannot write to stderr (Broken pipe): its lines are dropped from here on\n', out.getvalue()
 
 
+def test_1000_a_line_for_a_stderr_that_is_not_hpcp_s_goes_to_stdout_behind_error_cannot_print(monkeypatch):
+	# _error_line's fallback is still reached where stderr is not hpcp's stream (_Stderr raises nothing): stderr closed (2>&-,
+	# Python's sys.stderr None), or something put in its place that fails. As 9.99: the line on stdout behind 'Error: Cannot print to
+	# stderr'.
+	out = io.StringIO()
+	monkeypatch.setattr(hpcp, '_BAR_DRAWN', False)
+	monkeypatch.setattr(sys, 'stderr', None)
+	monkeypatch.setattr(sys, 'stdout', out)
+	hpcp._error_line('Copy failed: cannot open f1\n')
+	got = out.getvalue()
+	assert got.startswith('Error: Cannot print to stderr: ') and got.endswith('\nCopy failed: cannot open f1\n'), got
+
+
 @posix_only
 @pytest.mark.parametrize('how', ['write', 'flush'])
 def test_1000_a_stderr_whose_reader_leaves_while_it_waits_for_room_goes_on_at_stdout_s_file(tmp_path, monkeypatch, how):
