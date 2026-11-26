@@ -291,12 +291,14 @@ def test_999_co_a_rerun_whose_names_of_the_content_agree_opens_nothing_more(root
 
 
 @mac
-@pytest.mark.parametrize('put', ['link', 'other-file'])
+@pytest.mark.parametrize('put', ['link', 'other-file', 'one-name'])
 def test_999_co_a_rerun_looks_again_where_the_landing_changed_before_its_names_are_given(root, fresh, monkeypatch, put):
 	# Between the skip check's look and the open that gives the names, a user who can write the directory puts a link to
 	# another file, or another file, at the landing's name. The open goes by the door's directory without following a link,
 	# and is checked against the look: the landing is looked at and judged again, and the file a link leads to keeps its
 	# names. Without the check, the other file would have been given the source's names and taken for the source's copy.
+	# [other-file] a file with another name: also copied beside for that, whatever the check against the look says; [one-name]
+	# a file of its own, which only that check keeps from the source's names.
 	src = write(os.path.join(root, 'x'), 'NEW')
 	_setx(src, FORK, b'SOURCE-FORK')
 	dest = write(os.path.join(root, 'out', 'x'), 'NEW')
@@ -310,8 +312,11 @@ def test_999_co_a_rerun_looks_again_where_the_landing_changed_before_its_names_a
 			swapped.append(put)
 			if put == 'link':
 				os.symlink(other, dest + '.new')
-			else:
+			elif put == 'other-file':
 				os.link(other, dest + '.new')
+			else:
+				write(dest + '.new', 'OTHER')
+				_setx(dest + '.new', 'org.example.tag', b'theirs')
 			os.rename(dest + '.new', dest)
 		return names
 	monkeypatch.setattr(hpcp, '_mac_listxattr', swap_after_the_landing_s_listing)
