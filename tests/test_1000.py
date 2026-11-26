@@ -123,6 +123,32 @@ def test_1000_a_stderr_that_cannot_be_written_goes_on_at_stdout_s_file(tmp_path,
 
 
 @posix_only
+def test_1000_the_note_comes_after_what_stdout_holds(tmp_path, monkeypatch):
+	# A warning's print (unlike _error_line, which flushes stdout first) is the first write to fail, with stdout holding a part of
+	# a line: the note is written after it, not before.
+	r, w = os.pipe()
+	os.close(r)
+	err = hpcp._Stderr(io.BufferedWriter(io.FileIO(w, 'w', closefd=False)), 'line', encoding='utf-8', errors='backslashreplace')
+	out = _stdout_file(tmp_path / 'stdout.log')
+	monkeypatch.setattr(hpcp, '_BAR_DRAWN', False)
+	monkeypatch.setattr(sys, 'stderr', err)
+	monkeypatch.setattr(sys, 'stdout', out)
+	try:
+		out.write('what stdout holds')
+		print('a warning', file=err)
+		out.flush()
+		got = (tmp_path / 'stdout.log').read_text()
+	finally:
+		monkeypatch.undo()
+		try:
+			err.close()
+		finally:
+			os.close(w)
+			out.close()
+	assert got == 'what stdout holds' + NOTE + 'a warning\n', got
+
+
+@posix_only
 def test_1000_a_stderr_that_cannot_be_written_beside_a_stdout_that_cannot_be_written_goes_where_stdout_goes(monkeypatch):
 	# The note cannot be written to stdout either (its reader left too): descriptor 2 goes to os.devnull, the line is dropped, and
 	# nothing is raised; stdout's own rule (its descriptor to os.devnull) is met by its next write, which then raises nothing
@@ -530,8 +556,8 @@ def test_1000_a_library_caller_whose_stdout_is_a_stand_in_ends_with_its_own_stat
 		os.close(w)
 		for number in range(5):
 			os.chmod('%s/src/f%d' % (root, number), 0o600)
+	assert proc.returncode == (190 if run == 'errors' else 0), (proc.returncode, proc.stdout[-2000:])
 	stand_in = open(root + '/stand-in.txt').read()
-	assert proc.returncode == (190 if run == 'errors' else 0), (proc.returncode, proc.stdout[-2000:], stand_in[-2000:])
 	assert proc.stdout == b'', proc.stdout[-2000:]
 	assert stand_in.count('hpcp: cannot write to stderr (') == 1 and 'Cannot print to stderr' not in stand_in, stand_in[-2000:]
 	if run == 'warning':
