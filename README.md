@@ -22,7 +22,7 @@ hpcp.bat available on github: simple old tk based GUI intended for basic windows
 Nothing needs doing to upgrade, unless a program that shares hpcp's stderr relies on it staying non-blocking. What changed:
 
 - **A non-blocking stderr that is full for a moment waits for its reader,** as stdout does since 9.99: with stderr a pipe set non-blocking (`O_NONBLOCK`, by a program that shares it) and a reader that is late, 9.99 put each error line written while the pipe was full on stdout, behind `Error: Cannot print to stderr`, and ended the run 120 (with `2>&1`, a line could show twice); under `python -u` or `PYTHONUNBUFFERED` those lines were lost without a word. Now each line goes to stderr once and the run ends with its own exit status. The program that shares the descriptor finds it blocking afterwards. A stderr that cannot be written (its reader gone) still puts the line on stdout.
-- **Still open** (see [docs/limitations.md](docs/limitations.md)): a patch build called by a program into a tree that holds a link where the patch has a directory (not reached from the command line; waits on a decision).
+- **Still open** (see [docs/limitations.md](docs/limitations.md)): a stderr whose reader has left ends the run 120, and a warning written to it can end the run (as 9.99; planned for 10.01); a patch build called by a program into a tree that holds a link where the patch has a directory (not reached from the command line; waits on a decision).
 
 ## Upgrading to 9.99 from 9.98
 
