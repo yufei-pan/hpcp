@@ -17016,12 +17016,12 @@ class _Stdout(io.TextIOWrapper):
 	120 (the interpreter's last flush failed), and a copy 70 with a traceback (a pool's start flushes stdout); 9.97 still so on a
 	full disk. A non-blocking stdout that is full for a moment (EAGAIN: O_NONBLOCK set by a program that shares the open file,
 	and a reader that is late) is no failure: the descriptor is made blocking, as a stdout is by default (bash does so for a
-	non-blocking stdin), and the write goes on where the buffer stopped taking it (9.98 dropped the output there). lines: a
-	terminal's flush at each line end, made here and not by the wrapper, whose flush failing after its write took the whole
-	text would read as a write that took none of it."""
-	def __init__(self, buffer, lines=False, **options):
+	non-blocking stdin), and the write goes on where the buffer stopped taking it (9.98 dropped the output there). flush:
+	'line', a terminal's flush at each line end, made here and not by the wrapper, whose flush failing after its write took the
+	whole text would read as a write that took none of it; 'write', after every write (an unbuffered stdout, -u)."""
+	def __init__(self, buffer, flush=None, **options):
 		super().__init__(buffer, line_buffering=False, write_through=True, **options)
-		self._lines = lines
+		self._flush = flush
 
 	def write(self, text):
 		try:
@@ -17034,7 +17034,7 @@ class _Stdout(io.TextIOWrapper):
 		except OSError as e:
 			self._reader_gone(e)
 			return super().write(text)
-		if self._lines and ('\n' in text or '\r' in text):
+		if self._flush == 'write' or (self._flush == 'line' and ('\n' in text or '\r' in text)):
 			self.flush()
 		return count
 
@@ -17092,7 +17092,14 @@ def _escape_unencodable_stdout():
 		return
 	try:
 		stdout.flush()
-		sys.stdout = _Stdout(stdout.buffer, stdout.line_buffering, encoding=stdout.encoding, errors='backslashreplace')
+		buffer = stdout.buffer
+		raw = isinstance(buffer, io.RawIOBase)
+		if raw:
+			# Unbuffered (python -u, PYTHONUNBUFFERED): a raw file, whose short count or None for a pipe that is full the wrapper
+			# ignores, losing the rest without a word (9.98 too). Through a buffer here, flushed after every write.
+			buffer = io.BufferedWriter(buffer)
+		sys.stdout = _Stdout(buffer, 'write' if raw else 'line' if stdout.line_buffering else None, encoding=stdout.encoding,
+			errors='backslashreplace')
 	except (AttributeError, ValueError, OSError):
 		return
 	_STRICT_STDOUT = stdout

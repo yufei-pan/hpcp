@@ -32,9 +32,12 @@ def _write(path, text='x'):
 
 # ---- A non-blocking stdout that is full for a moment ----
 
-def _read_once_full(r, w, running=lambda: True):
+def _read_once_full(r, w, running=lambda: True, made=None):
 	'''Start a thread that reads the pipe (r) to its end, but only once the pipe has been full (its write end, w, not writable)
-	for a moment, so that the writer meets EAGAIN. (thread, chunks read, [whether the pipe was full]).'''
+	for a moment, so that the writer meets EAGAIN: 0.3 s; with made (a count of what the writer has done since, the files a
+	copy made), until it has done 100 more things while the pipe was full (each file is a line of the log, more than a
+	buffer's 8 KiB of them) or has stopped for a second (blocked on the pipe), or ended. (thread, chunks read, [whether the
+	pipe was full]).'''
 	chunks, full = [], []
 	def read():
 		deadline = time.monotonic() + 120
@@ -42,7 +45,16 @@ def _read_once_full(r, w, running=lambda: True):
 			time.sleep(0.01)
 		if not select.select([], [w], [], 0)[1]:
 			full.append(True)
-		time.sleep(0.3)  # the writer goes on meeting the full pipe
+		if made is None:
+			time.sleep(0.3)  # the writer goes on meeting the full pipe
+		else:
+			start = last = made()
+			still = time.monotonic()
+			while running() and last < start + 100 and time.monotonic() - still < 1 and time.monotonic() < deadline:
+				time.sleep(0.02)
+				now = made()
+				if now != last:
+					last, still = now, time.monotonic()
 		with io.FileIO(r, 'r') as source:
 			for chunk in iter(lambda: source.read(1 << 16), b''):
 				chunks.append(chunk)
@@ -61,7 +73,8 @@ def test_999_a_non_blocking_stdout_that_is_full_waits_for_room(lines):
 	# the whole line (a retry of the whole line would write it twice).
 	r, w = os.pipe()
 	os.set_blocking(w, False)
-	out = hpcp._Stdout(io.BufferedWriter(io.FileIO(w, 'w', closefd=False)), lines, encoding='utf-8', errors='backslashreplace')
+	out = hpcp._Stdout(io.BufferedWriter(io.FileIO(w, 'w', closefd=False)), 'line' if lines else None, encoding='utf-8',
+		errors='backslashreplace')
 	reader, chunks, full = _read_once_full(r, w)
 	want = ''.join('line %d of the log ▂\n' % number for number in range(20000))
 	try:
@@ -78,18 +91,23 @@ def test_999_a_non_blocking_stdout_that_is_full_waits_for_room(lines):
 
 
 @posix_only
-def test_999_a_copy_whose_non_blocking_stdout_fills_writes_its_whole_log(tmp_path):
+@pytest.mark.parametrize('unbuffered', [False, True], ids=['buffered', 'PYTHONUNBUFFERED'])
+def test_999_a_copy_whose_non_blocking_stdout_fills_writes_its_whole_log(tmp_path, unbuffered):
 	# The run of 9.98's final review: -v into a pipe set non-blocking, whose reader starts late. 9.98 copied every file but
 	# dropped the log part way, with 'hpcp: cannot write to stdout (write could not complete without blocking)' on stderr.
+	# [PYTHONUNBUFFERED] (python -u, as many container images set): stdout is a raw file, whose short count or None for a full
+	# pipe Python's text layer ignores, and 9.98 lost lines without a word (about 3 % in a run).
 	root = os.path.realpath(str(tmp_path))  # as hpcp names it (macOS: /var is a link to /private/var)
-	files = ['%s/src/d%d/f%04d' % (root, number % 20, number) for number in range(2000)]
+	files = ['%s/src/d%d/f%04d' % (root, number % 20, number) for number in range(1000)]
 	for path in files:
 		_write(path)
 	r, w = os.pipe()
 	os.set_blocking(w, False)
+	env = dict(os.environ, PYTHONUNBUFFERED='1') if unbuffered else {k: v for k, v in os.environ.items() if k != 'PYTHONUNBUFFERED'}
 	proc = subprocess.Popen([sys.executable, HPCP, 'src/', '-d', 'dst/', '-s', '-v'], cwd=root, stdout=w,
-		stderr=subprocess.PIPE, stdin=subprocess.DEVNULL)
-	reader, chunks, full = _read_once_full(r, w, lambda: proc.poll() is None)
+		stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, env=env)
+	made = lambda: sum(len(names) for _, _, names in os.walk(root + '/dst'))
+	reader, chunks, full = _read_once_full(r, w, lambda: proc.poll() is None, made)
 	try:
 		err = proc.stderr.read().decode('utf-8', 'replace')
 		proc.wait(300)
@@ -103,6 +121,27 @@ def test_999_a_copy_whose_non_blocking_stdout_fills_writes_its_whole_log(tmp_pat
 	assert out.endswith('Done.\n'), out[-500:]
 	missing = [path for path in files if out.count('\nCopied %s to %s\n' % (path, path.replace(root + '/src/', root + '/dst/', 1))) != 1]
 	assert not missing, (len(missing), missing[:3], out[-500:])
+
+
+@posix_only
+def test_999_an_unbuffered_stdout_still_writes_each_write_at_once(monkeypatch):
+	# python -u (PYTHONUNBUFFERED): stdout's text layer writes to a raw file, which hpcp now puts a buffer in front of (the
+	# raw file's short counts are lost by the text layer); that buffer is flushed after every write, so what is printed is
+	# written at once, as -u promises. Guards what 9.98 gets right.
+	r, w = os.pipe()
+	try:
+		raw = io.FileIO(w, 'w', closefd=False)
+		monkeypatch.setattr(sys, 'stdout', io.TextIOWrapper(raw, encoding='utf-8', write_through=True))
+		monkeypatch.setattr(hpcp, '_STRICT_STDOUT', None)
+		hpcp._escape_unencodable_stdout()
+		assert type(sys.stdout) is hpcp._Stdout
+		sys.stdout.write('a frame without a line end')
+		os.set_blocking(r, False)
+		assert os.read(r, 1 << 16) == b'a frame without a line end'
+	finally:
+		monkeypatch.undo()
+		os.close(r)
+		os.close(w)
 
 
 # ---- A pooled read of entries' states that meets a crash ----
