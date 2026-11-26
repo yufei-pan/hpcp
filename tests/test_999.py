@@ -91,12 +91,40 @@ def test_999_a_non_blocking_stdout_that_is_full_waits_for_room(lines):
 
 
 @posix_only
+def test_999_a_terminal_stdout_writes_at_each_line_end_and_each_frame():
+	# A terminal's flush at each line end is made by _Stdout (9.98: by Python's wrapper, line_buffering): a partial line stays
+	# in the buffer, and a line end ('\n') or a frame's ('\r') writes what is held at once, with no flush called. Without
+	# the flush, lines reach a terminal 8 KiB at a time. (A blocking pipe: nothing here meets EAGAIN.)
+	r, w = os.pipe()
+	os.set_blocking(r, False)
+	def read():
+		try:
+			return os.read(r, 1 << 16)
+		except BlockingIOError:
+			return b''  # nothing written yet
+	out = hpcp._Stdout(io.BufferedWriter(io.FileIO(w, 'w', closefd=False)), 'line', encoding='utf-8', errors='backslashreplace')
+	try:
+		out.write('partial')
+		assert read() == b'', 'a line not ended is written before its end'
+		out.write(' line\n')
+		assert read() == b'partial line\n', 'a line is not written at its end'
+		out.write('a frame ▂\r')
+		assert read() == 'a frame ▂\r'.encode('utf-8'), 'a frame is not written at its end'
+		out.write('the next')
+		assert read() == b''
+	finally:
+		out.close()
+		os.close(w)
+		os.close(r)
+
+
+@posix_only
 @pytest.mark.parametrize('unbuffered', [False, True], ids=['buffered', 'PYTHONUNBUFFERED'])
 def test_999_a_copy_whose_non_blocking_stdout_fills_writes_its_whole_log(tmp_path, unbuffered):
 	# The run of 9.98's final review: -v into a pipe set non-blocking, whose reader starts late. 9.98 copied every file but
 	# dropped the log part way, with 'hpcp: cannot write to stdout (write could not complete without blocking)' on stderr.
 	# [PYTHONUNBUFFERED] (python -u, as many container images set): stdout is a raw file, whose short count or None for a full
-	# pipe Python's text layer ignores, and 9.98 lost lines without a word (about 3 % in a run).
+	# pipe Python's text layer ignores, and 9.98 lost lines without a word (2 to 15 % in the runs).
 	root = os.path.realpath(str(tmp_path))  # as hpcp names it (macOS: /var is a link to /private/var)
 	files = ['%s/src/d%d/f%04d' % (root, number % 20, number) for number in range(1000)]
 	for path in files:
@@ -229,9 +257,10 @@ def test_999_co_a_rerun_gives_an_identical_file_the_source_s_names_of_the_conten
 			_setx(path, name, value)
 		if case == 'read-only':
 			os.chmod(path, 0o444)
-	inode, mode = os.lstat(dest).st_ino, stat.S_IMODE(os.lstat(dest).st_mode)
+	inode = os.lstat(dest).st_ino
 	try:
 		errors, copied, size = _rerun(monkeypatch, src, dest)
+		mode = stat.S_IMODE(os.lstat(dest).st_mode)  # after the rerun: the mode the step gave back
 	finally:
 		os.chmod(dest, 0o644)
 	assert not errors, errors
@@ -297,6 +326,29 @@ def test_999_co_a_rerun_looks_again_where_the_landing_changed_before_its_names_a
 
 
 @mac
+def test_999_co_a_rerun_replaces_a_landing_with_other_names_instead_of_writing_through_it(root, fresh, monkeypatch):
+	# -co's help: "A destination file with other hard links is replaced, not written through". A snapshot tree that holds the
+	# landing's other name must keep that name's fork: the rerun that finds the data the same but the source's fork changed
+	# gives the landing a new file beside (a data change does), the landing's own names carried, and writes nothing into the
+	# inode both names share. Without that, its other name lost its old fork too.
+	src = write(os.path.join(root, 'x'), 'NEW')
+	_setx(src, FORK, b'FORK-2')
+	dest = write(os.path.join(root, 'out', 'x'), 'NEW')
+	_setx(dest, FORK, b'FORK-1')
+	_setx(dest, TAGS, b'OLD-TAG')
+	snap = os.path.join(root, 'snap', 'x')
+	os.makedirs(os.path.dirname(snap))
+	os.link(dest, snap)
+	inode = os.lstat(snap).st_ino
+	errors, copied, _ = _rerun(monkeypatch, src, dest)
+	assert not errors, errors
+	assert copied, 'a landing with other names is copied beside, not settled in place'
+	assert read(dest) == 'NEW' and _names(dest) == {FORK: b'FORK-2', TAGS: b'OLD-TAG'}
+	assert os.lstat(dest).st_ino != inode and os.lstat(dest).st_nlink == 1
+	assert os.lstat(snap).st_ino == inode and read(snap) == 'NEW' and _names(snap) == {FORK: b'FORK-1', TAGS: b'OLD-TAG'}
+
+
+@mac
 def test_999_co_a_rerun_fails_a_file_whose_name_of_the_content_cannot_be_given(root, fresh, monkeypatch):
 	# As a copy of the data fails where a name of the content cannot be given (an SMB share without named streams answers
 	# EINVAL to a resource fork, 9.98), so does a rerun that finds the data the same: a failed copy that names the landing,
@@ -312,5 +364,5 @@ def test_999_co_a_rerun_fails_a_file_whose_name_of_the_content_cannot_be_given(r
 	monkeypatch.setattr(hpcp, '_mac_setxattr', refuse_a_fork)
 	errors, copied, _ = _rerun(monkeypatch, src, dest)
 	assert not copied and read(dest) == 'NEW' and _names(dest) == {}
-	assert any(error.startswith('Copy failed') and dest in error and 'xattrs cannot be set (Invalid argument)' in error
+	assert any(error.startswith('Copy failed') and dest in error and 'cannot be given to it (Invalid argument)' in error
 		for error in errors), errors

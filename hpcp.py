@@ -6659,11 +6659,13 @@ def _settle_content_names(src_path, dest, look, base=None):
 	"""-co on macOS (_mac_co): give dest, a regular landing the skip check found identical to src_path (look: its lstat then),
 	the source's names that belong to the content (_mac_content_xattrs), as a copy of the data gives them: 9.98 gave them only
 	there, so a rerun skipped a source whose resource fork or quarantine mark alone had changed. The names are compared by
-	path first (two listings a file, beside the skip check's read of both files' data); only where one differs is dest opened
-	in base (the door's result for its directory, None: its path) without following a link, checked against the look, and
-	given them through that descriptor; a name that cannot be given raises, as in a copy. False, with nothing set, where dest
-	is no longer the file looked at, for the caller to look again. True at once elsewhere (Linux keeps no xattr with the
-	content) and for a node."""
+	path first (two listings a file, and a read of each such name's value on both sides, beside the skip check's read of both
+	files' data); only where one differs is dest opened in base (the door's result for its directory, None: its path) without
+	following a link, checked against the look, and given them through that descriptor; a name that cannot be given raises, as
+	in a copy. False, with nothing set, where dest is no longer the file looked at, for the caller to look again. None, with
+	nothing set, where they differ and dest has other names (st_nlink above 1 on the descriptor): they would be given to those
+	names too, and -co writes through none (its help), so the caller copies, which puts a new file beside it, as for a change
+	of the data. True at once elsewhere (Linux keeps no xattr with the content) and for a node."""
 	if not (_mac_co() and stat.S_ISREG(look.st_mode)):
 		return True
 	def content(path):
@@ -6691,6 +6693,8 @@ def _settle_content_names(src_path, dest, look, base=None):
 		now = os.fstat(fd)
 		if (now.st_dev, now.st_ino, stat.S_IFMT(now.st_mode)) != (look.st_dev, look.st_ino, stat.S_IFMT(look.st_mode)):
 			return False
+		if now.st_nlink > 1:
+			return None
 		# macOS sets and removes an xattr only with write permission, through a descriptor too: the runner's own read-only file
 		# (0444, a read-only source's copy) has owner write for the step, as a new file beside has (_cp_made).
 		mode = stat.S_IMODE(now.st_mode)
@@ -6851,9 +6855,14 @@ def _copy_file(src_path, dest_paths, full_hash, verbose, concurrent_processes, b
 						_settle_identical(src_path, src_st, target, dest_st, base))
 				except OSError as e:
 					# Identical, but what the skip gives it cannot be set (a read-only mount, another user's file): a failed
-					# copy that names the landing.
-					_copy_failed(src_path, f'Copy failed: ERROR copying {src_path} to {target}: it holds the source\'s content, but its owner, mode, times or xattrs cannot be set ({_why(e)})')
+					# copy that names the landing. Under -co only the source's names of the content are given (no owner, mode or
+					# time), and the text is the copy route's (_cp_held).
+					_copy_failed(src_path, f'Copy failed: ERROR copying {src_path} to {target}: it holds the source\'s ' + (
+						f'data, but the source\'s xattrs that belong to its content cannot be given to it ({_why(e)})' if CONTENT_ONLY else
+						f'content, but its owner, mode, times or xattrs cannot be set ({_why(e)})'))
 					return 0, time.monotonic() - start_time, symLinks
+				if settled is None:
+					break  # a landing with other names is replaced, not written through: the copy takes it beside (_settle_content_names)
 				if not settled:
 					looks[dest] = _look(dest, bases, landings[dest])
 					continue
@@ -17083,9 +17092,9 @@ def _escape_unencodable_stdout():
 	"""Paths with bytes that are not UTF-8 arrive surrogate-escaped; under a UTF-8 locale stdout is strict, and one
 	print of such a name would end the run partway. Show them escaped instead (stderr already does). The same for
 	anything else the encoding cannot show: Python 3.6's stdout in the C locale is ASCII with surrogateescape, and the
-	progress bar's first block character ended the copy. The same buffer through a new wrapper (_Stdout), which holds no text
-	of its own, and outlives a reader that leaves. Only a genuine TextIOWrapper (a tee or logging proxy in its place is left
-	alone: it would be bypassed)."""
+	progress bar's first block character ended the copy. The same buffer (an unbuffered stdout's raw file behind a buffer of its
+	own) through a new wrapper (_Stdout), which holds no text of its own, and outlives a reader that leaves. Only a genuine
+	TextIOWrapper (a tee or logging proxy in its place is left alone: it would be bypassed)."""
 	global _STRICT_STDOUT
 	stdout = sys.stdout
 	if type(stdout) is not io.TextIOWrapper:
