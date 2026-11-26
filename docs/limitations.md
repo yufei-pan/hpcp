@@ -377,13 +377,13 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Kind:** deferred (10.01).
 - **What the operator sees:** from reading (10.00's second opinions): `_say` writes a stop's or a wait's line straight to descriptor 2 after flushing stdout but not stderr, so on Python 3.6 to 3.8 with stderr a pipe or file, lines a plain `print(..., file=sys.stderr)` left in the buffer show after `Stopping: ...` (on 3.9 and later only the part of a line not yet ended). 9.99 the same.
 - **Why:** `_say` runs in a signal handler and writes raw, so as not to enter a buffer the interrupted code may be inside.
-- **Plan:** flush `sys.stderr` first, under a `suppress` that also takes the reentrant-call error a signal handler can meet there.
+- **Plan:** flush `sys.stderr` first, under the `suppress` `_say` already has. Where the signal lands inside a write to stderr itself, that flush is refused as a reentrant call and the order stays as now.
 - **Revisit when:** 10.01.
 - **Noted:** 2026-11-26, 10.00's second opinions; a deferral, not asked.
 
 ### At the descriptor limit, a stderr that cannot be written can still raise
 - **Kind:** deferred (10.01).
-- **What the operator sees:** from reading (10.00's second opinions): where stderr cannot be written and stdout has no descriptor or cannot take the note, hpcp points descriptor 2 at `os.devnull`; if that open fails (the process at its descriptor limit), descriptor 2 keeps the dead descriptor and the stream's retried write raises (a run's last flush then ends it 120; a stop's line is dropped, as its write is under a `suppress`). It needs three failures at once. 9.99 raised in that case too.
+- **What the operator sees:** from reading (10.00's second opinions): where stderr cannot be written and stdout has no descriptor or cannot take the note, hpcp points descriptor 2 at `os.devnull`; if that open fails (the process at its descriptor limit), descriptor 2 keeps the dead descriptor and the stream's retried write raises (a run's last flush then ends it 120; a stop's line is dropped, as its write is under a `suppress`). It needs three failures at once. 9.99 ended such a run 120 too, buffered (its last flush of stderr failed).
 - **Why:** `os.devnull` is opened only when it is needed.
 - **Plan:** open `os.devnull` once, when the streams are wrapped, and keep that descriptor for the run, so pointing descriptor 2 at it needs no new descriptor at the limit.
 - **Revisit when:** 10.01.
