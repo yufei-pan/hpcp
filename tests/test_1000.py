@@ -123,6 +123,33 @@ def test_1000_a_stderr_that_cannot_be_written_goes_on_at_stdout_s_file(tmp_path,
 
 
 @posix_only
+def test_1000_a_stderr_that_cannot_be_written_beside_a_stdout_that_cannot_be_written_goes_where_stdout_goes(monkeypatch):
+	# The note meets stdout's rule where stdout cannot be written either (its reader left too, and nothing written to it since
+	# has failed yet): stdout's descriptor goes to os.devnull, stderr's follows it, and the run goes on (the line is dropped).
+	r, w = os.pipe()
+	os.close(r)
+	r2, w2 = os.pipe()
+	os.close(r2)
+	err = hpcp._Stderr(io.BufferedWriter(io.FileIO(w, 'w', closefd=False)), 'line', encoding='utf-8', errors='backslashreplace')
+	out = hpcp._Stdout(io.BufferedWriter(io.FileIO(w2, 'w', closefd=False)), 'line', encoding='utf-8', errors='backslashreplace')
+	monkeypatch.setattr(hpcp, '_BAR_DRAWN', False)
+	monkeypatch.setattr(sys, 'stderr', err)
+	monkeypatch.setattr(sys, 'stdout', out)
+	try:
+		hpcp._error_line('Copy failed: cannot open f1\n')
+		devnull = os.stat(os.devnull).st_rdev
+		where = [os.fstat(fd).st_rdev for fd in (w, w2)]
+	finally:
+		monkeypatch.undo()
+		for stream in (err, out):
+			with contextlib.suppress(OSError):
+				stream.close()
+		os.close(w)
+		os.close(w2)
+	assert where == [devnull, devnull], where
+
+
+@posix_only
 def test_1000_a_stderr_that_cannot_be_written_with_no_stdout_descriptor_leaves_the_line_to_error_line(monkeypatch):
 	# A stdout with no descriptor (a stand-in) leaves nothing to point descriptor 2 at, and is no reason to drop the line (os.devnull
 	# would): the failure is raised, and _error_line puts the line on stdout behind 'Error: Cannot print to stderr', as 9.99 did.
@@ -297,9 +324,9 @@ def test_1000_a_copy_whose_stderr_cannot_be_written_ends_with_its_own_status(tmp
 	# sources that cannot be read: each line on stdout behind 'Error: Cannot print to stderr' and exit 120 where the status is 190
 	# (under -u 9.99 ended 190, and 10.00's first build 120); [warning] the CP_PATH warning, a plain print written before the
 	# copy: the run ended there, nothing copied (exit 120; under -u 9.99 ended 1). Now one note on stdout, the lines there, the
-	# copy made, and the run's own status: 190 for the errors, 0 with the warning. [2>&1-reader-gone] stdout is the broken pipe too,
-	# which drops it (stdout's rule): nothing to read, the same exit status; these shapes the earlier builds had right apart from
-	# the buffered warning run (exit 1), so they guard stdout's rule, which the note's write meets there.
+	# copy made, and the run's own status: 190 for the errors, 0 with the warning. [2>&1-reader-gone] stdout is the broken pipe too:
+	# its first write has dropped both (stdout's rule), so nothing is left to read and the status is the same; the earlier builds
+	# had these shapes right apart from the buffered warning run (exit 1), so the others guard that the redirect leaves it so.
 	if shape == 'disk-full' and not os.path.exists('/dev/full'):
 		pytest.skip('needs /dev/full (a disk that is full)')
 	root = os.path.realpath(str(tmp_path))  # as hpcp names it (macOS: /var is a link to /private/var)
