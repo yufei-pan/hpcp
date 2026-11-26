@@ -582,8 +582,10 @@ def _task_lines():
 
 def _error_line(text, out=None):
 	"""Write text (a line, its end included) to out (stderr), off stdout's open progress line (_bar_line_start), and clear the
-	mark where that start ended stdout's line too (one file, or one terminal). A stderr that cannot be written puts the line
-	on stdout; one that is full for a moment waits for room (_Stderr)."""
+	mark where that start ended stdout's line too (one file, or one terminal). A stderr that is full for a moment waits for
+	room, and one that cannot be written has its descriptor pointed at stdout's file, where the line is written (_Stderr). Where
+	stdout has no descriptor for that (a stand-in for it), the failure is raised, and the line goes to stdout behind 'Error:
+	Cannot print to stderr'."""
 	global _BAR_DRAWN
 	if out is None:
 		out = sys.stderr
@@ -17072,14 +17074,16 @@ class _Stdout(io.TextIOWrapper):
 
 	def _when_blocking(self, error, then):
 		"""After error (EAGAIN): the descriptor made blocking, and then() run, which waits for room. Where either fails (no
-		os.set_blocking: Windows before Python 3.12), the output is dropped from here (_reader_gone)."""
+		os.set_blocking: Windows before Python 3.12; the reader leaves while it waits), _reader_gone answers: stdout's output is
+		dropped from here, stderr's goes to stdout's file, where then() is run again (_reader_gone returns true)."""
 		try:
 			if not hasattr(os, 'set_blocking'):
 				raise error
 			os.set_blocking(self.fileno(), True)
 			then()
 		except OSError as e:
-			self._reader_gone(e)
+			if self._reader_gone(e):
+				then()
 
 	def _reader_gone(self, error):
 		if not isinstance(error, BrokenPipeError):
@@ -17104,9 +17108,27 @@ class _Stdout(io.TextIOWrapper):
 class _Stderr(_Stdout):
 	"""hpcp's stderr (_escape_unencodable_stdout): a non-blocking stderr that is full for a moment waits for room, as _Stdout
 	(9.99 took its EAGAIN for a stderr that cannot be written: the line went to stdout, the run ended 120, and under -u the line
-	was lost); any other failure raises, as Python's stderr does, and _error_line puts the line on stdout."""
+	was lost). A stderr that cannot be written (a reader that left; a full disk under 2> log) ends nothing either, and has its
+	own answer: one note on stdout, and descriptor 2 pointed at stdout's file, where what failed is written again, and whatever
+	writes to stderr after it (an error line, a warning, a traceback, the last flush, _say). 9.99 and 10.00 left each line to
+	_error_line, which put it on stdout behind 'Error: Cannot print to stderr', while the interpreter's last flush failed on
+	what the stream's buffer still held (the run ended 120, 9.99 under -u 190), and a warning's print raised, ending a run before
+	its copy. Where stdout is the same file, or cannot be written either, the note meets stdout's rule (_Stdout._reader_gone:
+	both at os.devnull). A stdout with no descriptor (a stand-in for it) leaves nothing to point at: the failure is raised, and
+	_error_line puts the line on stdout."""
 	def _reader_gone(self, error):
-		raise error
+		try:
+			out, fd = sys.stdout, self.fileno()
+			out.fileno()
+		except (AttributeError, OSError, ValueError):
+			raise error
+		_end_line()
+		out.write(f'hpcp: cannot write to stderr ({error.strerror or error}): its lines go to stdout from here on\n')
+		out.flush()
+		os.dup2(out.fileno(), fd)
+		# Stdout and stderr are one file now, which _line_start answered (once per process) for two.
+		_LINE_START[0] = None
+		return True
 
 def _rewrapped(stream, kind):
 	"""stream through a new wrapper of kind (_Stdout, _Stderr) over the same buffer (an unbuffered stream's raw file behind a
@@ -17132,9 +17154,9 @@ def _escape_unencodable_stdout():
 	print of such a name would end the run partway. Show them escaped instead (stderr already does). The same for
 	anything else the encoding cannot show: Python 3.6's stdout in the C locale is ASCII with surrogateescape, and the
 	progress bar's first block character ended the copy. The same buffer through a new wrapper (_Stdout, _rewrapped), which holds
-	no text of its own, and outlives a reader that leaves; stderr's through one too (_Stderr), so that a non-blocking stdout or
-	stderr that is full for a moment waits for room, whoever writes to it: error lines, warnings, a traceback, the interpreter's
-	last flush."""
+	no text of its own, and outlives a reader that leaves (its output is dropped from there); stderr's through one too
+	(_Stderr), so that a non-blocking stdout or stderr that is full for a moment waits for room, and a stderr that cannot be
+	written goes on at stdout's file, whoever writes to it: error lines, warnings, a traceback, the interpreter's last flush."""
 	global _STRICT_STDOUT, _STRICT_STDERR
 	stdout = _rewrapped(sys.stdout, _Stdout)
 	if stdout is not None:
