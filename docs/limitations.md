@@ -383,9 +383,9 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 
 ### At the descriptor limit, a stderr that cannot be written can still raise
 - **Kind:** deferred (10.01).
-- **What the operator sees:** from reading (10.00's second opinions): where stderr cannot be written and stdout has no descriptor or cannot take the note, hpcp points descriptor 2 at `os.devnull`; if that open fails (the process at its descriptor limit), descriptor 2 keeps the dead descriptor and the retried write raises (a run's last flush then ends it 120). It needs three failures at once. 9.99 raised in that case too.
+- **What the operator sees:** from reading (10.00's second opinions): where stderr cannot be written and stdout has no descriptor or cannot take the note, hpcp points descriptor 2 at `os.devnull`; if that open fails (the process at its descriptor limit), descriptor 2 keeps the dead descriptor and the stream's retried write raises (a run's last flush then ends it 120; a stop's line is dropped, as its write is under a `suppress`). It needs three failures at once. 9.99 raised in that case too.
 - **Why:** `os.devnull` is opened only when it is needed.
-- **Plan:** weigh opening `os.devnull` once, when the streams are wrapped, and keeping it for the run (one more held descriptor) against a case that needs three failures at once.
+- **Plan:** open `os.devnull` once, when the streams are wrapped, and keep that descriptor for the run, so pointing descriptor 2 at it needs no new descriptor at the limit.
 - **Revisit when:** 10.01.
 - **Noted:** 2026-11-26, 10.00's second opinions; a deferral, not asked.
 

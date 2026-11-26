@@ -17153,8 +17153,8 @@ class _Stdout(io.TextIOWrapper):
 
 class _Stderr(_Stdout):
 	"""hpcp's stderr (_escape_unencodable_stdout): a non-blocking stderr that is full for a moment waits for room, as _Stdout
-	(9.99 took its EAGAIN for a stderr that cannot be written: the line went to stdout, the run ended 120, and under -u the line
-	was lost). A stderr that cannot be written (a reader that left; a full disk under 2> log) ends nothing either, and has its
+	(9.99 took its EAGAIN for a stderr that cannot be written: the line went to stdout, a run that ended before its
+	reader caught up ended 120, and under -u the line was lost). A stderr that cannot be written (a reader that left; a full disk under 2> log) ends nothing either, and has its
 	own answer (_stderr_gone, which _say meets too): one note on stdout, and descriptor 2 pointed at stdout's file, where what
 	failed is written again, and whatever writes to stderr after it (an error line, a warning, a traceback, the last flush).
 	Where stdout is the same file, or cannot be written either, descriptor 2 goes to os.devnull; with no stdout at all (>&-) or
