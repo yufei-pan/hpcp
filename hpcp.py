@@ -17025,7 +17025,7 @@ class _Stdout(io.TextIOWrapper):
 	120 (the interpreter's last flush failed), and a copy 70 with a traceback (a pool's start flushes stdout); 9.97 still so on a
 	full disk. A non-blocking stdout that is full for a moment (EAGAIN: O_NONBLOCK set by a program that shares the open file,
 	and a reader that is late) is no failure: the descriptor is made blocking, as a stdout is by default (bash does so for a
-	non-blocking stdin), and the write goes on where the buffer stopped taking it (9.98 dropped the output there). flush:
+	non-blocking stdin it reads its commands from), and the write goes on where the buffer stopped taking it (9.98 dropped the output there). flush:
 	'line', a terminal's flush at each line end, made here and not by the wrapper, whose flush failing after its write took the
 	whole text would read as a write that took none of it; 'write', after every write (an unbuffered stdout, -u)."""
 	def __init__(self, buffer, flush=None, **options):
