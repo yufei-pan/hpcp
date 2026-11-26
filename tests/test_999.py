@@ -1,6 +1,7 @@
 '''hpcp 9.99: the three entries 9.98 deferred (docs/limitations.md): a non-blocking stdout that is full for a moment, a pooled
 read of entries' states that meets a crash, and a macOS -co rerun of a file whose names of the content alone changed. Each
 test fails on 9.98 unless it says it guards what 9.98 already gets right.'''
+import concurrent.futures
 import io
 import os
 import select
@@ -99,3 +100,49 @@ def test_999_a_copy_whose_non_blocking_stdout_fills_writes_its_whole_log(tmp_pat
 	assert out.endswith('Done.\n'), out[-500:]
 	missing = [path for path in files if out.count('\nCopied %s to %s\n' % (path, path.replace(root + '/src/', root + '/dst/', 1))) != 1]
 	assert not missing, (len(missing), missing[:3], out[-500:])
+
+
+# ---- A pooled read of entries' states that meets a crash ----
+
+@pytest.fixture
+def forked_workers():
+	'''Pool workers forked from this process, as before Python 3.14 (what a test patches reaches them).'''
+	import multiprocessing
+	method = multiprocessing.get_start_method()
+	multiprocessing.set_start_method('fork', force=True)
+	try:
+		yield
+	finally:
+		multiprocessing.set_start_method(method, force=True)
+
+
+@forks
+def test_999_a_pooled_read_of_states_that_meets_a_crash_prints_the_lines_of_the_jobs_it_got_with_it(tmp_path, capsys, monkeypatch, forked_workers, reset_hpcp_globals):
+	# A patch build, check or apply, or a file-list compare, reads entries' states in pool jobs: a job that crashed made the
+	# loop raise at once, and the other jobs its wait had handed it were read by no one, so their lines were lost ('Entry
+	# state error: cannot read ...' of another chunk; 9.98). The loop reads every job of the batch, then raises the crash. Here
+	# every job is done before the wait returns, and the crashed one comes first.
+	monkeypatch.setattr(hpcp, '_ABANDONED', False)
+	monkeypatch.setattr(hpcp, '_LEFT', [])
+	paths = [str(tmp_path / ('f%03d' % number)) for number in range(256)]
+	for path in paths:
+		_write(path)
+	crash, unreadable = paths[0], paths[-1]  # in the first chunk and the last
+	real = hpcp.get_entry_state
+	def get_entry_state(path, *args, **kwargs):
+		if path == crash:
+			raise RuntimeError('a job that crashed')
+		if path == unreadable:
+			hpcp.eprint(f'Entry state error: cannot read {path}: [Errno 5] Input/output error')
+			return '?'
+		return real(path, *args, **kwargs)
+	monkeypatch.setattr(hpcp, 'get_entry_state', get_entry_state)
+	real_wait = hpcp._wait
+	def wait(futures, pool, timeout=1):
+		concurrent.futures.wait(futures, timeout=120)  # every job done: one batch
+		return sorted(real_wait(futures, pool, timeout), key=lambda future: future.result()[2] is None)  # the crash first
+	monkeypatch.setattr(hpcp, '_wait', wait)
+	with pytest.raises(RuntimeError, match="the entries' states could not be read: RuntimeError: a job that crashed"):
+		hpcp._states_for_paths(paths, max_workers=2)
+	err = capsys.readouterr().err
+	assert err.count(f'Entry state error: cannot read {unreadable}: [Errno 5] Input/output error\n') == 1, err[-2000:]

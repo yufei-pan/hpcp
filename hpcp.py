@@ -8790,16 +8790,23 @@ def _states_for_paths(paths, full_hash=False, read_xattrs=True, max_workers=1, m
 				frozenset(path for path in chunk if path in marked),
 				frozenset(path for path in chunk if path in stat_paths) if stats is not None else None))
 		while futures:
+			# A crash is raised once every job the wait handed over is read: their lines, which only this loop prints, are not lost
+			# (9.98 lost those of the jobs after the crash in the same batch).
+			crashed = None
 			for future in _wait(futures, executor):
 				futures.discard(future)
 				result, _, crash = _settled(future)
 				if crash is not None:
-					raise RuntimeError(f"General Exception: the entries' states could not be read: {crash}")
+					if crashed is None:
+						crashed = crash
+					continue
 				chunk_states, chunk_errors, chunk_stats = result
 				states.update(chunk_states)
 				ERRORS.extend(chunk_errors)
 				if stats is not None:
 					stats.update(chunk_stats)
+			if crashed is not None:
+				raise RuntimeError(f"General Exception: the entries' states could not be read: {crashed}")
 	return states
 
 def compute_changes(new_map, base_map, full_hash=False, max_workers=multiprocessing.cpu_count(), read_xattrs=True, metadata=True,
