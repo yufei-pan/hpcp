@@ -364,6 +364,30 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Why:** the check that stops a move from removing its own source judges by identity, and there `X` and `x` are one file. Treating a case-only rename as a rename would be a route of its own for a rare ask.
 - **Revisit when:** an operator needs a case-only rename by `hpcp -rf` on macOS.
 - **Approved:** 2026-11-12, the user chose "Keep the refusal (Recommended)". The user did not ask for it explicitly; the 9.90 Mac health check found it.
+### A stopped run with stdout closed can drop the end of stderr's buffer
+- **Kind:** deferred (10.01).
+- **What the operator sees:** from reading (10.00's second opinions): with stdout closed (`>&-`) and a run that is stopped or abandoned, `_end_now` flushes stdout and stderr under one `suppress`, so stdout's failed flush skips stderr's and `os._exit` drops what stderr's buffer held: on Python 3.9 and later at most a part of the last line (stderr is line-buffered there), on 3.6 to 3.8 with stderr a pipe or file any lines not yet flushed. 9.99 the same.
+- **Why:** two flushes share one `suppress` block.
+- **Plan:** one `suppress` for each flush.
+- **Revisit when:** 10.01.
+- **Noted:** 2026-11-26, 10.00's second opinions; a deferral, not asked.
+
+### A stop's line can come before stderr lines still in the buffer
+- **Kind:** deferred (10.01).
+- **What the operator sees:** from reading (10.00's second opinions): `_say` writes a stop's or a wait's line straight to descriptor 2 after flushing stdout but not stderr, so on Python 3.6 to 3.8 with stderr a pipe or file, lines a plain `print(..., file=sys.stderr)` left in the buffer show after `Stopping: ...` (on 3.9 and later only the part of a line not yet ended). 9.99 the same.
+- **Why:** `_say` runs in a signal handler and writes raw, so as not to enter a buffer the interrupted code may be inside.
+- **Plan:** flush `sys.stderr` first, under a `suppress` that also takes the reentrant-call error a signal handler can meet there.
+- **Revisit when:** 10.01.
+- **Noted:** 2026-11-26, 10.00's second opinions; a deferral, not asked.
+
+### At the descriptor limit, a stderr that cannot be written can still raise
+- **Kind:** deferred (10.01).
+- **What the operator sees:** from reading (10.00's second opinions): where stderr cannot be written and stdout has no descriptor or cannot take the note, hpcp points descriptor 2 at `os.devnull`; if that open fails (the process at its descriptor limit), descriptor 2 keeps the dead descriptor and the retried write raises (a run's last flush then ends it 120). It needs three failures at once. 9.99 raised in that case too.
+- **Why:** `os.devnull` is opened only when it is needed.
+- **Plan:** weigh opening `os.devnull` once, when the streams are wrapped, and keeping it for the run (one more held descriptor) against a case that needs three failures at once.
+- **Revisit when:** 10.01.
+- **Noted:** 2026-11-26, 10.00's second opinions; a deferral, not asked.
+
 
 ### `hpcp a/x ldir/ -d a/x`: exit 213 on Linux, 202 on macOS
 - **Kind:** known limitation.

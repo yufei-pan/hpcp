@@ -191,8 +191,8 @@ def test_1000_a_stderr_that_cannot_be_written_with_no_stdout_descriptor_goes_to_
 	# the line on the stand-in behind 'Error: Cannot print to stderr', while the stream's buffer kept the line: with python -u the
 	# interpreter's last flush failed (the run ended 120, and the lines showed again on the real stdout); 9.99 the same
 	# buffered. Now descriptor 2 goes to os.devnull, the stand-in gets the note, and nothing is raised or left in the buffer
-	# (close() raises nothing): the run ends with its own exit status. (The failed line is not written to the stand-in: the
-	# bytes sit in the stream's buffer, and the run's error list at its end names every error.)
+	# (close() raises nothing): the run ends with its own exit status. (The failed line is not written to the stand-in: it
+	# goes to os.devnull with the lines after it, and the run's error list at its end names every error.)
 	r, w = os.pipe()
 	os.close(r)
 	err = hpcp._Stderr(io.BufferedWriter(io.FileIO(w, 'w', closefd=False)), 'line', encoding='utf-8', errors='backslashreplace')
