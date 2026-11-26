@@ -16955,20 +16955,50 @@ class _Stdout(io.TextIOWrapper):
 	stdout's descriptor (and stderr's, where it is the same file) at os.devnull, and the run goes on to its end and its own exit
 	status, its output dropped from there; a failure other than a closed pipe says so first, on stderr. 9.95's -rm then exited
 	120 (the interpreter's last flush failed), and a copy 70 with a traceback (a pool's start flushes stdout); 9.97 still so on a
-	full disk."""
+	full disk. A non-blocking stdout that is full for a moment (EAGAIN: O_NONBLOCK set by a program that shares the open file,
+	and a reader that is late) is no failure: the descriptor is made blocking, as a stdout is by default (bash does so for a
+	non-blocking stdin), and the write goes on where the buffer stopped taking it (9.98 dropped the output there). lines: a
+	terminal's flush at each line end, made here and not by the wrapper, whose flush failing after its write took the whole
+	text would read as a write that took none of it."""
+	def __init__(self, buffer, lines=False, **options):
+		super().__init__(buffer, line_buffering=False, write_through=True, **options)
+		self._lines = lines
+
 	def write(self, text):
 		try:
-			return super().write(text)
+			count = super().write(text)
+		except BlockingIOError as e:
+			# The wrapper has let go of the text, and the buffer holds its first characters_written bytes: the rest follows them.
+			rest = text.replace('\n', os.linesep).encode(self.encoding, self.errors)[e.characters_written:]
+			self._when_blocking(e, functools.partial(self.buffer.write, rest))
+			count = len(text)
 		except OSError as e:
 			self._reader_gone(e)
 			return super().write(text)
+		if self._lines and ('\n' in text or '\r' in text):
+			self.flush()
+		return count
 
 	def flush(self):
 		try:
 			super().flush()
+		except BlockingIOError as e:
+			# The buffer keeps what it could not write.
+			self._when_blocking(e, super().flush)
 		except OSError as e:
 			self._reader_gone(e)
 			super().flush()
+
+	def _when_blocking(self, error, then):
+		"""After error (EAGAIN): the descriptor made blocking, and then() run, which waits for room. Where either fails (no
+		os.set_blocking: Windows before Python 3.12), the output is dropped from here (_reader_gone)."""
+		try:
+			if not hasattr(os, 'set_blocking'):
+				raise error
+			os.set_blocking(self.fileno(), True)
+			then()
+		except OSError as e:
+			self._reader_gone(e)
 
 	def _reader_gone(self, error):
 		if not isinstance(error, BrokenPipeError):
@@ -17003,8 +17033,7 @@ def _escape_unencodable_stdout():
 		return
 	try:
 		stdout.flush()
-		sys.stdout = _Stdout(stdout.buffer, encoding=stdout.encoding, errors='backslashreplace',
-			line_buffering=stdout.line_buffering, write_through=True)
+		sys.stdout = _Stdout(stdout.buffer, stdout.line_buffering, encoding=stdout.encoding, errors='backslashreplace')
 	except (AttributeError, ValueError, OSError):
 		return
 	_STRICT_STDOUT = stdout
