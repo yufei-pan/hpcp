@@ -582,7 +582,8 @@ def _task_lines():
 
 def _error_line(text, out=None):
 	"""Write text (a line, its end included) to out (stderr), off stdout's open progress line (_bar_line_start), and clear the
-	mark where that start ended stdout's line too (one file, or one terminal)."""
+	mark where that start ended stdout's line too (one file, or one terminal). A stderr that cannot be written puts the line
+	on stdout; one that is full for a moment waits for room (_Stderr)."""
 	global _BAR_DRAWN
 	if out is None:
 		out = sys.stderr
@@ -1328,7 +1329,18 @@ def _say(text):
 	with contextlib.suppress(Exception):
 		sys.stdout.flush()
 	with contextlib.suppress(OSError):
-		os.write(2, ('\n' + text + '\n').encode(errors='backslashreplace'))
+		_write_whole(2, ('\n' + text + '\n').encode(errors='backslashreplace'))
+
+def _write_whole(fd, data):
+	"""data written to descriptor fd whole, as _Stdout writes: a non-blocking fd that is full for a moment (EAGAIN) is made
+	blocking, and a short count goes on with the rest. Another failure raises."""
+	while data:
+		try:
+			data = data[os.write(fd, data):]
+		except BlockingIOError:
+			if not hasattr(os, 'set_blocking'):
+				raise
+			os.set_blocking(fd, True)
 
 def _check_stop():
 	"""In the process that runs main(): raise the KeyboardInterrupt of a stop _stop recorded and has not been acted on, once.
@@ -17014,8 +17026,9 @@ def hpcp_gui():
 	root.mainloop()
 
 #%% ---- CLI ----
-# The stdout _escape_unencodable_stdout replaced: kept, since collected it would close the buffer.
+# The stdout and stderr _escape_unencodable_stdout replaced: kept, since collected they would close their buffers.
 _STRICT_STDOUT = None
+_STRICT_STDERR = None
 
 class _Stdout(io.TextIOWrapper):
 	"""hpcp's stdout (_escape_unencodable_stdout): what the encoding cannot show is escaped, and a stdout that cannot be written
@@ -17071,7 +17084,7 @@ class _Stdout(io.TextIOWrapper):
 	def _reader_gone(self, error):
 		if not isinstance(error, BrokenPipeError):
 			with contextlib.suppress(OSError):
-				os.write(2, f'hpcp: cannot write to stdout ({error.strerror or error}): its output is dropped from here on\n'.encode(
+				_write_whole(2, f'hpcp: cannot write to stdout ({error.strerror or error}): its output is dropped from here on\n'.encode(
 					errors='backslashreplace'))
 		try:
 			fd = self.fileno()
@@ -17088,30 +17101,47 @@ class _Stdout(io.TextIOWrapper):
 		finally:
 			os.close(devnull)
 
-def _escape_unencodable_stdout():
-	"""Paths with bytes that are not UTF-8 arrive surrogate-escaped; under a UTF-8 locale stdout is strict, and one
-	print of such a name would end the run partway. Show them escaped instead (stderr already does). The same for
-	anything else the encoding cannot show: Python 3.6's stdout in the C locale is ASCII with surrogateescape, and the
-	progress bar's first block character ended the copy. The same buffer (an unbuffered stdout's raw file behind a buffer of its
-	own) through a new wrapper (_Stdout), which holds no text of its own, and outlives a reader that leaves. Only a genuine
-	TextIOWrapper (a tee or logging proxy in its place is left alone: it would be bypassed)."""
-	global _STRICT_STDOUT
-	stdout = sys.stdout
-	if type(stdout) is not io.TextIOWrapper:
-		return
+class _Stderr(_Stdout):
+	"""hpcp's stderr (_escape_unencodable_stdout): a non-blocking stderr that is full for a moment waits for room, as _Stdout
+	(9.99 took its EAGAIN for a stderr that cannot be written: the line went to stdout, the run ended 120, and under -u the line
+	was lost); any other failure raises, as Python's stderr does, and _error_line puts the line on stdout."""
+	def _reader_gone(self, error):
+		raise error
+
+def _rewrapped(stream, kind):
+	"""stream through a new wrapper of kind (_Stdout, _Stderr) over the same buffer (an unbuffered stream's raw file behind a
+	buffer of its own), with its flushes; None where stream is no genuine TextIOWrapper (a tee or logging proxy in its place
+	is left alone: it would be bypassed) or cannot be wrapped."""
+	if type(stream) is not io.TextIOWrapper:
+		return None
 	try:
-		stdout.flush()
-		buffer = stdout.buffer
+		stream.flush()
+		buffer = stream.buffer
 		raw = isinstance(buffer, io.RawIOBase)
 		if raw:
 			# Unbuffered (python -u, PYTHONUNBUFFERED): a raw file, whose short count or None for a pipe that is full the wrapper
 			# ignores, losing the rest without a word (9.98 too). Through a buffer here, flushed after every write.
 			buffer = io.BufferedWriter(buffer)
-		sys.stdout = _Stdout(buffer, 'write' if raw else 'line' if stdout.line_buffering else None, encoding=stdout.encoding,
+		return kind(buffer, 'write' if raw else 'line' if stream.line_buffering else None, encoding=stream.encoding,
 			errors='backslashreplace')
 	except (AttributeError, ValueError, OSError):
-		return
-	_STRICT_STDOUT = stdout
+		return None
+
+def _escape_unencodable_stdout():
+	"""Paths with bytes that are not UTF-8 arrive surrogate-escaped; under a UTF-8 locale stdout is strict, and one
+	print of such a name would end the run partway. Show them escaped instead (stderr already does). The same for
+	anything else the encoding cannot show: Python 3.6's stdout in the C locale is ASCII with surrogateescape, and the
+	progress bar's first block character ended the copy. The same buffer through a new wrapper (_Stdout, _rewrapped), which holds
+	no text of its own, and outlives a reader that leaves; stderr's through one too (_Stderr), so that a non-blocking stdout or
+	stderr that is full for a moment waits for room, whoever writes to it: error lines, warnings, a traceback, the interpreter's
+	last flush."""
+	global _STRICT_STDOUT, _STRICT_STDERR
+	stdout = _rewrapped(sys.stdout, _Stdout)
+	if stdout is not None:
+		_STRICT_STDOUT, sys.stdout = sys.stdout, stdout
+	stderr = _rewrapped(sys.stderr, _Stderr)
+	if stderr is not None:
+		_STRICT_STDERR, sys.stderr = sys.stderr, stderr
 
 def _end_now(rc):
 	"""End a run that was stopped, or that left a pool behind (_ABANDONED), without the interpreter's exit: that joins Python's
