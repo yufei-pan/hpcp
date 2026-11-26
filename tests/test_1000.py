@@ -124,8 +124,9 @@ def test_1000_a_stderr_that_cannot_be_written_goes_on_at_stdout_s_file(tmp_path,
 
 @posix_only
 def test_1000_a_stderr_that_cannot_be_written_beside_a_stdout_that_cannot_be_written_goes_where_stdout_goes(monkeypatch):
-	# The note meets stdout's rule where stdout cannot be written either (its reader left too, and nothing written to it since
-	# has failed yet): stdout's descriptor goes to os.devnull, stderr's follows it, and the run goes on (the line is dropped).
+	# The note cannot be written to stdout either (its reader left too): descriptor 2 goes to os.devnull, the line is dropped, and
+	# nothing is raised; stdout's own rule (its descriptor to os.devnull) is met by its next write, which then raises nothing
+	# either. Nothing is left in either stream's buffer for the last flush to fail on (close() raises nothing).
 	r, w = os.pipe()
 	os.close(r)
 	r2, w2 = os.pipe()
@@ -135,10 +136,16 @@ def test_1000_a_stderr_that_cannot_be_written_beside_a_stdout_that_cannot_be_wri
 	monkeypatch.setattr(hpcp, '_BAR_DRAWN', False)
 	monkeypatch.setattr(sys, 'stderr', err)
 	monkeypatch.setattr(sys, 'stdout', out)
+	devnull = os.stat(os.devnull).st_rdev
 	try:
 		hpcp._error_line('Copy failed: cannot open f1\n')
-		devnull = os.stat(os.devnull).st_rdev
+		stderr_at = os.fstat(w).st_rdev
+		out.write('a line of stdout\n')
+		out.flush()
 		where = [os.fstat(fd).st_rdev for fd in (w, w2)]
+		monkeypatch.undo()
+		err.close()
+		out.close()
 	finally:
 		monkeypatch.undo()
 		for stream in (err, out):
@@ -146,30 +153,42 @@ def test_1000_a_stderr_that_cannot_be_written_beside_a_stdout_that_cannot_be_wri
 				stream.close()
 		os.close(w)
 		os.close(w2)
+	assert stderr_at == devnull, stderr_at
 	assert where == [devnull, devnull], where
 
 
 @posix_only
-def test_1000_a_stderr_that_cannot_be_written_with_no_stdout_descriptor_leaves_the_line_to_error_line(monkeypatch):
-	# A stdout with no descriptor (a stand-in) leaves nothing to point descriptor 2 at, and is no reason to drop the line (os.devnull
-	# would): the failure is raised, and _error_line puts the line on stdout behind 'Error: Cannot print to stderr', as 9.99 did.
-	# Guards what 9.99 gets right.
+@pytest.mark.parametrize('stdout', [io.StringIO, lambda: None], ids=['stand-in', 'closed'])
+def test_1000_a_stderr_that_cannot_be_written_with_no_stdout_descriptor_goes_to_devnull_and_raises_nothing(monkeypatch, stdout):
+	# Stdout with no descriptor to point descriptor 2 at: a stand-in for it (redirect_stdout's StringIO), or none at all (None:
+	# Python's sys.stdout when the program was started with >&-). 577ca41 raised the failure from the stream, and _error_line put
+	# the line on the stand-in behind 'Error: Cannot print to stderr', while the stream's buffer kept the line: with python -u the
+	# interpreter's last flush failed (the run ended 120, and the lines showed again on the real stdout); 9.99 the same
+	# buffered. Now descriptor 2 goes to os.devnull, the stand-in gets the note, and nothing is raised or left in the buffer
+	# (close() raises nothing): the run ends with its own exit status. (The failed line is not written to the stand-in: the
+	# bytes sit in the stream's buffer, and the run's error list at its end names every error.)
 	r, w = os.pipe()
 	os.close(r)
 	err = hpcp._Stderr(io.BufferedWriter(io.FileIO(w, 'w', closefd=False)), 'line', encoding='utf-8', errors='backslashreplace')
-	out = io.StringIO()
+	out = stdout()
 	monkeypatch.setattr(hpcp, '_BAR_DRAWN', False)
 	monkeypatch.setattr(sys, 'stderr', err)
 	monkeypatch.setattr(sys, 'stdout', out)
 	try:
 		hpcp._error_line('Copy failed: cannot open f1\n')
+		hpcp._error_line('Copy failed: cannot open f2\n')
+		print('a warning', file=err, flush=True)
+		at_devnull = os.fstat(w).st_rdev == os.stat(os.devnull).st_rdev
+		monkeypatch.undo()
+		err.close()
 	finally:
 		monkeypatch.undo()
 		with contextlib.suppress(OSError):
 			err.close()
 		os.close(w)
-	assert out.getvalue().startswith('Error: Cannot print to stderr: ') and out.getvalue().endswith(
-		'\nCopy failed: cannot open f1\n'), out.getvalue()
+	assert at_devnull, 'descriptor 2 is still the broken pipe'
+	if out is not None:
+		assert out.getvalue() == 'hpcp: cannot write to stderr (Broken pipe): its lines are dropped from here on\n', out.getvalue()
 
 
 @posix_only
@@ -256,6 +275,95 @@ def test_1000_the_note_that_stdout_cannot_be_written_waits_for_a_full_non_blocki
 	assert got.startswith(b'hpcp: cannot write to stdout (No space left on device)') and got.endswith(b'\n'), got[-200:]
 
 
+@posix_only
+def test_1000_a_stop_s_line_that_is_the_first_write_to_fail_goes_to_stdout_behind_the_note(tmp_path, monkeypatch):
+	# _say writes descriptor 2 itself (a stop's line, from a signal handler too). Where its write is the first to meet a stderr that
+	# cannot be written (nothing written to it before: a stop that comes early), 9.99 and 577ca41 dropped the line with no note, and
+	# only the lines after it took the redirect. Now _say takes the failure as _Stderr does (_stderr_gone): the note, descriptor 2
+	# pointed at stdout's file, the line written again there, and the next stop line straight to it, with no second note.
+	r, w = os.pipe()
+	os.close(r)
+	saved = os.dup(2)
+	os.dup2(w, 2)
+	err = hpcp._Stderr(io.BufferedWriter(io.FileIO(2, 'w', closefd=False)), 'line', encoding='utf-8', errors='backslashreplace')
+	out = _stdout_file(tmp_path / 'stdout.log')
+	monkeypatch.setattr(hpcp, '_BAR_DRAWN', False)
+	monkeypatch.setattr(sys, 'stderr', err)
+	monkeypatch.setattr(sys, 'stdout', out)
+	try:
+		hpcp._say('Stopping: a stop line')
+		hpcp._say('Waiting for 1 worker(s)')
+		one_file = (os.fstat(2).st_dev, os.fstat(2).st_ino) == (os.fstat(out.fileno()).st_dev, os.fstat(out.fileno()).st_ino)
+		out.flush()
+		got = (tmp_path / 'stdout.log').read_text()
+	finally:
+		monkeypatch.undo()
+		os.dup2(saved, 2)
+		os.close(saved)
+		os.close(w)
+		err.close()
+		out.close()
+	assert got == NOTE + '\nStopping: a stop line\n\nWaiting for 1 worker(s)\n', got
+	assert one_file, 'descriptor 2 is not pointed at stdout'
+
+
+@posix_only
+def test_1000_a_stop_s_line_leaves_descriptor_2_alone_where_stderr_is_not_hpcp_s(tmp_path, monkeypatch):
+	# With stderr closed (2>&-, Python's sys.stderr None) descriptor 2 is free, and an open() may have taken it: _say's write
+	# fails (EBADF, here EPIPE) and the line is dropped, as 9.99 did; a redirect would replace that file.
+	r, w = os.pipe()
+	os.close(r)
+	saved = os.dup(2)
+	os.dup2(w, 2)
+	out = _stdout_file(tmp_path / 'stdout.log')
+	monkeypatch.setattr(sys, 'stderr', None)
+	monkeypatch.setattr(sys, 'stdout', out)
+	try:
+		hpcp._say('Stopping: a stop line')
+		still = (os.fstat(2).st_dev, os.fstat(2).st_ino) == (os.fstat(w).st_dev, os.fstat(w).st_ino)
+		out.flush()
+		got = (tmp_path / 'stdout.log').read_text()
+	finally:
+		monkeypatch.undo()
+		os.dup2(saved, 2)
+		os.close(saved)
+		os.close(w)
+		out.close()
+	assert still, 'descriptor 2 was replaced'
+	assert got == '', got
+
+
+@posix_only
+@pytest.mark.parametrize('same', [True, False], ids=['one-file', 'two-files'])
+def test_1000_a_stdout_that_cannot_be_written_takes_stderr_with_it_where_both_are_one_file(monkeypatch, same):
+	# `> log 2>&1` into a pipe whose reader has left: stdout's descriptor goes to os.devnull (stdout's rule, 9.95), and descriptor 2
+	# with it, where it is the same file (what is written there later would meet the broken pipe at each line). A stderr that is
+	# another file is left alone.
+	r, w = os.pipe()
+	os.close(r)
+	saved = os.dup(2)
+	other = (os.fstat(2).st_dev, os.fstat(2).st_ino)
+	if same:
+		os.dup2(w, 2)
+	out = hpcp._Stdout(io.BufferedWriter(io.FileIO(w, 'w', closefd=False)), 'line', encoding='utf-8', errors='backslashreplace')
+	try:
+		out.write('a line\n')
+		out.flush()
+		devnull = os.stat(os.devnull).st_rdev
+		got = os.fstat(w).st_rdev, os.fstat(2).st_rdev
+		kept = (os.fstat(2).st_dev, os.fstat(2).st_ino) == other
+		out.close()
+	finally:
+		os.dup2(saved, 2)
+		os.close(saved)
+		os.close(w)
+	assert got[0] == devnull, got
+	if same:
+		assert got[1] == devnull, got
+	else:
+		assert kept, 'descriptor 2 was replaced'
+
+
 # ---- A copy whose stderr fills ----
 
 @posix_only
@@ -315,10 +423,35 @@ def test_1000_a_copy_whose_non_blocking_stderr_fills_writes_every_error_line_the
 
 # ---- A copy whose stderr cannot be written ----
 
+def _five_sources(tmp_path, run):
+	'''(root, env) of five sources in root/src, which cannot be read for run 'errors'; run 'warning' sets CP_PATH to a program that
+	is not there (a warning written before the copy).'''
+	root = os.path.realpath(str(tmp_path))  # as hpcp names it (macOS: /var is a link to /private/var)
+	os.makedirs(root + '/src')
+	for number in range(5):
+		path = '%s/src/f%d' % (root, number)
+		with open(path, 'w') as handle:
+			handle.write('x')
+		os.chmod(path, 0 if run == 'errors' else 0o600)
+	env = {k: v for k, v in os.environ.items() if k not in ('PYTHONUNBUFFERED', 'CP_PATH')}
+	if run == 'warning':
+		env['CP_PATH'] = root + '/no-such-cp'
+	return root, env
+
+
+def _stderr_that_cannot_be_written(kind):
+	'''A descriptor whose write fails: a pipe whose reader has left ('reader-gone'), or /dev/full ('disk-full').'''
+	if kind == 'disk-full':
+		return os.open('/dev/full', os.O_WRONLY)
+	r, w = os.pipe()
+	os.close(r)
+	return w
+
+
 @posix_only
 @pytest.mark.parametrize('unbuffered', [False, True], ids=['buffered', 'u'])
 @pytest.mark.parametrize('run', [pytest.param('errors', marks=not_root), 'warning'])
-@pytest.mark.parametrize('shape', ['reader-gone', 'disk-full', '2>&1-reader-gone'])
+@pytest.mark.parametrize('shape', ['reader-gone', 'disk-full', '2>&1-reader-gone', 'closed-stdout+reader-gone', 'closed-stdout+disk-full'])
 def test_1000_a_copy_whose_stderr_cannot_be_written_ends_with_its_own_status(tmp_path, shape, run, unbuffered):
 	# 9.99 and 10.00's first build, stderr a pipe whose reader has left, or /dev/full (a full disk under 2> log): [errors] five
 	# sources that cannot be read: each line on stdout behind 'Error: Cannot print to stderr' and exit 120 where the status is 190
@@ -327,37 +460,31 @@ def test_1000_a_copy_whose_stderr_cannot_be_written_ends_with_its_own_status(tmp
 	# copy made, and the run's own status: 190 for the errors, 0 with the warning. [2>&1-reader-gone] stdout is the broken pipe too:
 	# its first write has dropped both (stdout's rule), so nothing is left to read and the status is the same; the earlier builds
 	# had these shapes right apart from the buffered warning run (exit 1), so the others guard that the redirect leaves it so.
-	if shape == 'disk-full' and not os.path.exists('/dev/full'):
+	# [closed-stdout] stdout closed (>&-, Python's sys.stdout None): no descriptor to point stderr at, so descriptor 2 goes to
+	# os.devnull (577ca41 raised the failure, the -u buffer kept the line, the last flush failed: exit 120 where 9.99 under -u ended
+	# 190 and 1, and the warning run ended before its copy); nothing is left to read.
+	kind = shape.split('+')[-1].replace('2>&1-', '')
+	closed = shape.startswith('closed-stdout')
+	if kind == 'disk-full' and not os.path.exists('/dev/full'):
 		pytest.skip('needs /dev/full (a disk that is full)')
-	root = os.path.realpath(str(tmp_path))  # as hpcp names it (macOS: /var is a link to /private/var)
-	os.makedirs(root + '/src')
+	root, env = _five_sources(tmp_path, run)
 	sources = ['%s/src/f%d' % (root, number) for number in range(5)]
-	for path in sources:
-		with open(path, 'w') as handle:
-			handle.write('x')
-		os.chmod(path, 0 if run == 'errors' else 0o600)
-	env = {k: v for k, v in os.environ.items() if k not in ('PYTHONUNBUFFERED', 'CP_PATH')}
-	if run == 'warning':
-		env['CP_PATH'] = root + '/no-such-cp'
-	if shape == 'disk-full':
-		w = os.open('/dev/full', os.O_WRONLY)
-	else:
-		r, w = os.pipe()
-		os.close(r)
+	w = _stderr_that_cannot_be_written(kind)
 	try:
 		proc = subprocess.run([sys.executable] + ['-u'] * unbuffered + [HPCP, 'src/', '-d', 'dst/', '-s'], cwd=root,
-			stdout=w if shape.startswith('2>&1') else subprocess.PIPE, stderr=w, stdin=subprocess.DEVNULL, env=env, timeout=300)
+			stdout=w if shape.startswith('2>&1') else None if closed else subprocess.PIPE, stderr=w, stdin=subprocess.DEVNULL, env=env,
+			timeout=300, preexec_fn=(lambda: os.close(1)) if closed else None)
 	finally:
 		os.close(w)
 		for path in sources:
 			os.chmod(path, 0o600)
 	out = (proc.stdout or b'').decode('utf-8', 'replace')
 	assert proc.returncode == (190 if run == 'errors' else 0), (proc.returncode, out[-2000:])
-	assert 'Cannot print to stderr' not in out, out[-2000:]
 	if run == 'warning':
 		assert os.path.exists(root + '/dst/f4'), 'the run ended before its copy'
-	if shape.startswith('2>&1'):
-		return
+	if shape.startswith('2>&1') or closed:
+		return  # stdout is the broken pipe, or there is none: nothing to read
+	assert 'Cannot print to stderr' not in out, out[-2000:]
 	assert out.count('hpcp: cannot write to stderr (') == 1, out[-2000:]
 	if run == 'errors':
 		line = '\nCopy failed: cannot open %s, leaving'
@@ -365,3 +492,47 @@ def test_1000_a_copy_whose_stderr_cannot_be_written_ends_with_its_own_status(tmp
 		assert not named, (named, out[-2000:])
 	else:
 		assert out.count('Warning: CP_PATH=') == 1, out[-2000:]
+
+
+# A library caller: hpcp's main() inside redirect_stdout(io.StringIO()), stderr a pipe whose reader has left.
+LIBRARY_CALLER = '''
+import contextlib, io, sys
+sys.path.insert(0, sys.argv[1])
+import hpcp
+sys.argv = ['hpcp', 'src/', '-d', 'dst/', '-s']
+stand_in, code = io.StringIO(), 0
+try:
+	with contextlib.redirect_stdout(stand_in):
+		hpcp.main()
+except SystemExit as e:
+	code = e.code
+with open('stand-in.txt', 'w') as handle:
+	handle.write(stand_in.getvalue())
+sys.exit(code)
+'''
+
+
+@posix_only
+@pytest.mark.parametrize('unbuffered', [False, True], ids=['buffered', 'u'])
+@pytest.mark.parametrize('run', [pytest.param('errors', marks=not_root), 'warning'])
+def test_1000_a_library_caller_whose_stdout_is_a_stand_in_ends_with_its_own_status_when_stderr_cannot_be_written(tmp_path, run, unbuffered):
+	# A program that calls hpcp's main() with sys.stdout a stand-in (redirect_stdout(io.StringIO())), stderr a pipe whose reader has
+	# left: no descriptor to point stderr at. 9.99 put each line on the stand-in behind 'Error: Cannot print to stderr' and ended
+	# 120 (buffered); 577ca41 the same, and then wrote the note and the lines again on the real stdout at the interpreter's exit
+	# (the stream's buffer kept them; exit 120 where the status is 190). Now the stand-in gets one note, the real stdout nothing,
+	# the copy is made, and the run ends with its own status.
+	root, env = _five_sources(tmp_path, run)
+	w = _stderr_that_cannot_be_written('reader-gone')
+	try:
+		proc = subprocess.run([sys.executable] + ['-u'] * unbuffered + ['-c', LIBRARY_CALLER, os.path.dirname(HPCP)], cwd=root,
+			stdout=subprocess.PIPE, stderr=w, stdin=subprocess.DEVNULL, env=env, timeout=300)
+	finally:
+		os.close(w)
+		for number in range(5):
+			os.chmod('%s/src/f%d' % (root, number), 0o600)
+	stand_in = open(root + '/stand-in.txt').read()
+	assert proc.returncode == (190 if run == 'errors' else 0), (proc.returncode, proc.stdout[-2000:], stand_in[-2000:])
+	assert proc.stdout == b'', proc.stdout[-2000:]
+	assert stand_in.count('hpcp: cannot write to stderr (') == 1 and 'Cannot print to stderr' not in stand_in, stand_in[-2000:]
+	if run == 'warning':
+		assert os.path.exists(root + '/dst/f4'), 'the run ended before its copy'

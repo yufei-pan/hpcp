@@ -582,10 +582,10 @@ def _task_lines():
 
 def _error_line(text, out=None):
 	"""Write text (a line, its end included) to out (stderr), off stdout's open progress line (_bar_line_start), and clear the
-	mark where that start ended stdout's line too (one file, or one terminal). A stderr that is full for a moment waits for
-	room, and one that cannot be written has its descriptor pointed at stdout's file, where the line is written (_Stderr). Where
-	stdout has no descriptor for that (a stand-in for it), the failure is raised, and the line goes to stdout behind 'Error:
-	Cannot print to stderr'."""
+	mark where that start ended stdout's line too (one file, or one terminal). hpcp's own stderr (_Stderr) raises nothing: a
+	stderr that is full for a moment waits for room, and one that cannot be written has its descriptor pointed at stdout's file,
+	where the line is written (_stderr_gone). Where stderr is not that stream (closed, 2>&-; or something put in its place) and
+	its write fails, the line goes to stdout behind 'Error: Cannot print to stderr'."""
 	global _BAR_DRAWN
 	if out is None:
 		out = sys.stderr
@@ -1327,11 +1327,57 @@ def _in_message_read(frame):
 	return False
 
 def _say(text):
-	"""text as a line of its own on stderr, in one write, after what stdout holds (a progress bar's line ends first)."""
+	"""text as a line of its own on stderr, in one write, after what stdout holds (a progress bar's line ends first). On hpcp's
+	own stderr (_Stderr) that cannot be written, _stderr_gone answers as it does for the stream, and the line is written again."""
 	with contextlib.suppress(Exception):
 		sys.stdout.flush()
+	data = ('\n' + text + '\n').encode(errors='backslashreplace')
+	try:
+		_write_whole(2, data)
+	except OSError as e:
+		# Only hpcp's own stderr: where stderr is closed, descriptor 2 may be a file an open() took, which a redirect must not
+		# replace.
+		if isinstance(sys.stderr, _Stderr):
+			_stderr_gone(2, e)
+			with contextlib.suppress(OSError):
+				_write_whole(2, data)
+
+def _stderr_gone(fd, error):
+	"""Stderr (descriptor fd) cannot be written, error (a reader that left, a full disk under 2> log): its answer, for every
+	writer of it (_Stderr, _say). Where stdout has a descriptor: one note on it, and fd pointed at stdout's file, where the
+	caller writes again what failed; where the note cannot be written there either, fd goes to os.devnull (stdout's own rule,
+	which its next write meets). No descriptor (stdout closed, >&-: None; or a stand-in for it, redirect_stdout's): fd at
+	os.devnull, and the note written to the stand-in where there is one. Nothing is left for the last flush of stderr to fail
+	on, and nothing is raised: the run ends with its own exit status. Raw (os.write, os.dup2): _say runs in a signal handler,
+	where a print raises 'reentrant call'."""
+	global _BAR_DRAWN
+	out = sys.stdout
+	with contextlib.suppress(Exception):
+		out.flush()
+	line_end, _BAR_DRAWN = '\n' if _BAR_DRAWN else '', False
+	reason = error.strerror or error
+	target = None
+	try:
+		out_fd = out.fileno()
+	except Exception:
+		with contextlib.suppress(Exception):
+			out.write(f'{line_end}hpcp: cannot write to stderr ({reason}): its lines are dropped from here on\n')
+	else:
+		with contextlib.suppress(OSError):
+			_write_whole(out_fd, f'{line_end}hpcp: cannot write to stderr ({reason}): its lines go to stdout from here on\n'.encode(
+				errors='backslashreplace'))
+			target = out_fd
+	# Stdout and stderr may be one file now, which _line_start answered (once per process) for two.
+	_LINE_START[0] = None
 	with contextlib.suppress(OSError):
-		_write_whole(2, ('\n' + text + '\n').encode(errors='backslashreplace'))
+		if target is None:
+			target = os.open(os.devnull, os.O_WRONLY)
+			try:
+				os.dup2(target, fd)
+			finally:
+				os.close(target)
+		else:
+			os.dup2(target, fd)
 
 def _write_whole(fd, data):
 	"""data written to descriptor fd whole, as _Stdout writes: a non-blocking fd that is full for a moment (EAGAIN) is made
@@ -17075,7 +17121,7 @@ class _Stdout(io.TextIOWrapper):
 	def _when_blocking(self, error, then):
 		"""After error (EAGAIN): the descriptor made blocking, and then() run, which waits for room. Where either fails (no
 		os.set_blocking: Windows before Python 3.12; the reader leaves while it waits), _reader_gone answers: stdout's output is
-		dropped from here, stderr's goes to stdout's file, where then() is run again (_reader_gone returns true)."""
+		dropped from here, stderr's goes to stdout's file (or os.devnull), where then() is run again (_reader_gone returns true)."""
 		try:
 			if not hasattr(os, 'set_blocking'):
 				raise error
@@ -17109,25 +17155,15 @@ class _Stderr(_Stdout):
 	"""hpcp's stderr (_escape_unencodable_stdout): a non-blocking stderr that is full for a moment waits for room, as _Stdout
 	(9.99 took its EAGAIN for a stderr that cannot be written: the line went to stdout, the run ended 120, and under -u the line
 	was lost). A stderr that cannot be written (a reader that left; a full disk under 2> log) ends nothing either, and has its
-	own answer: one note on stdout, and descriptor 2 pointed at stdout's file, where what failed is written again, and whatever
-	writes to stderr after it (an error line, a warning, a traceback, the last flush, _say). 9.99 and 10.00 left each line to
-	_error_line, which put it on stdout behind 'Error: Cannot print to stderr', while the interpreter's last flush failed on
-	what the stream's buffer still held (the run ended 120, 9.99 under -u 190), and a warning's print raised, ending a run before
-	its copy. Where stdout is the same file, or cannot be written either, the note meets stdout's rule (_Stdout._reader_gone:
-	both at os.devnull). A stdout with no descriptor (a stand-in for it) leaves nothing to point at: the failure is raised, and
-	_error_line puts the line on stdout."""
+	own answer (_stderr_gone, which _say meets too): one note on stdout, and descriptor 2 pointed at stdout's file, where what
+	failed is written again, and whatever writes to stderr after it (an error line, a warning, a traceback, the last flush).
+	Where stdout is the same file, or cannot be written either, descriptor 2 goes to os.devnull; with no stdout at all (>&-) or
+	a stand-in for it (no descriptor), too, and the note goes to the stand-in where there is one. Nothing is raised, and the
+	stream keeps nothing that the last flush could fail on. 9.99 and this version's first build left each line to _error_line,
+	which put it on stdout behind 'Error: Cannot print to stderr', while the interpreter's last flush failed on what the stream's
+	buffer still held (the run ended 120, 9.99 under -u 190), and a warning's print raised, ending a run before its copy."""
 	def _reader_gone(self, error):
-		try:
-			out, fd = sys.stdout, self.fileno()
-			out.fileno()
-		except (AttributeError, OSError, ValueError):
-			raise error
-		_end_line()
-		out.write(f'hpcp: cannot write to stderr ({error.strerror or error}): its lines go to stdout from here on\n')
-		out.flush()
-		os.dup2(out.fileno(), fd)
-		# Stdout and stderr are one file now, which _line_start answered (once per process) for two.
-		_LINE_START[0] = None
+		_stderr_gone(self.fileno(), error)
 		return True
 
 def _rewrapped(stream, kind):
@@ -17156,7 +17192,8 @@ def _escape_unencodable_stdout():
 	progress bar's first block character ended the copy. The same buffer through a new wrapper (_Stdout, _rewrapped), which holds
 	no text of its own, and outlives a reader that leaves (its output is dropped from there); stderr's through one too
 	(_Stderr), so that a non-blocking stdout or stderr that is full for a moment waits for room, and a stderr that cannot be
-	written goes on at stdout's file, whoever writes to it: error lines, warnings, a traceback, the interpreter's last flush."""
+	written goes on at stdout's file (_stderr_gone), whoever writes to it: error lines, warnings, a traceback, the interpreter's
+	last flush; _say, which writes descriptor 2 itself, meets it with the same function."""
 	global _STRICT_STDOUT, _STRICT_STDERR
 	stdout = _rewrapped(sys.stdout, _Stdout)
 	if stdout is not None:
