@@ -571,7 +571,15 @@ def test_1000_a_library_caller_whose_stdout_is_a_stand_in_ends_with_its_own_stat
 			os.chmod('%s/src/f%d' % (root, number), 0o600)
 	assert proc.returncode == (190 if run == 'errors' else 0), (proc.returncode, proc.stdout[-2000:])
 	stand_in = open(root + '/stand-in.txt').read()
-	assert proc.stdout == b'', proc.stdout[-2000:]
-	assert stand_in.count('hpcp: cannot write to stderr (') == 1 and 'Cannot print to stderr' not in stand_in, stand_in[-2000:]
+	assert 'Cannot print to stderr' not in stand_in, stand_in[-2000:]
+	if run == 'warning' and not unbuffered and sys.version_info < (3, 9):
+		# Python 3.6 to 3.8 do not flush a redirected stderr at each line: the warning waits in the stream's buffer and meets the
+		# failure at the interpreter's exit flush, when the program has put its stdout back: the note and the warning go to the real
+		# stdout, which is where stderr's lines go "from here on"; the stand-in has not seen the note.
+		assert proc.stdout.count(b'hpcp: cannot write to stderr (') == 1 and proc.stdout.count(b'Warning: CP_PATH=') == 1, proc.stdout
+		assert 'hpcp: cannot write to stderr' not in stand_in, stand_in[-2000:]
+	else:
+		assert proc.stdout == b'', proc.stdout[-2000:]
+		assert stand_in.count('hpcp: cannot write to stderr (') == 1, stand_in[-2000:]
 	if run == 'warning':
 		assert os.path.exists(root + '/dst/f4'), 'the run ended before its copy'
