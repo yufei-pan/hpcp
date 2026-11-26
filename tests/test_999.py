@@ -2,9 +2,11 @@
 read of entries' states that meets a crash, and a macOS -co rerun of a file whose names of the content alone changed. Each
 test fails on 9.98 unless it says it guards what 9.98 already gets right.'''
 import concurrent.futures
+import errno
 import io
 import os
 import select
+import stat
 import subprocess
 import sys
 import threading
@@ -13,6 +15,7 @@ import time
 import pytest
 
 import hpcp
+from test_998_co import FINDER, FORK, QUARANTINE, TAGS, _copy, _names, _setx, fresh, mac, read, root, write  # noqa: F401 (fixtures)
 
 posix_only = pytest.mark.skipif(os.name != 'posix', reason='POSIX: a non-blocking pipe')
 forks = pytest.mark.skipif(sys.platform == 'darwin' or os.name != 'posix',
@@ -146,3 +149,129 @@ def test_999_a_pooled_read_of_states_that_meets_a_crash_prints_the_lines_of_the_
 		hpcp._states_for_paths(paths, max_workers=2)
 	err = capsys.readouterr().err
 	assert err.count(f'Entry state error: cannot read {unreadable}: [Errno 5] Input/output error\n') == 1, err[-2000:]
+
+
+# ---- macOS: a -co rerun of a file whose names of the content alone changed ----
+
+
+
+def _rerun(monkeypatch, src, dest, **options):
+	'''A -co copy_file of src onto dest, a landing that holds src's data: (its errors, whether a cp ran, the bytes it copied).'''
+	cps, results, real = [], [], hpcp.run_command_in_multicmd_with_path_check
+	def counting(command, *args, **kwargs):
+		if os.path.basename(command[0]) == 'cp':
+			cps.append(command)
+		return real(command, *args, **kwargs)
+	monkeypatch.setattr(hpcp, 'run_command_in_multicmd_with_path_check', counting)
+	errors = _copy(monkeypatch, src, dest, results=results, **options)
+	return errors, bool(cps), results[0][0]
+
+
+@mac
+@pytest.mark.parametrize('case', ['fork-gained', 'quarantine-changed', 'finder-info-gone', 'read-only'])
+def test_999_co_a_rerun_gives_an_identical_file_the_source_s_names_of_the_content(root, fresh, monkeypatch, case):
+	# The skip check compares the data only: a source whose resource fork, quarantine mark or FinderInfo alone changed was
+	# skipped, and the landing kept the names of the content it had (9.98). They are the source's now, as a copy of the data
+	# gives them, in place (no cp, no bytes copied, the inode kept), and the file's own names (a Finder tag) stay. [read-only]
+	# the runner's own 0444 landing (a read-only source's copy): macOS sets an xattr only with write permission, given for
+	# the step and taken back.
+	src = write(os.path.join(root, 'x'), 'NEW', 0o644)
+	dest = write(os.path.join(root, 'out', 'x'), 'NEW', 0o640)
+	_setx(dest, TAGS, b'OLD-TAG')
+	source, landing = {}, {}
+	if case in ('fork-gained', 'read-only'):
+		source[FORK] = b'SOURCE-FORK'
+	elif case == 'quarantine-changed':
+		source[QUARANTINE], landing[QUARANTINE] = b'0083;6565a000;Safari;NEW', b'0083;11110000;Mail;OLD'
+	else:
+		landing[FINDER] = bytes.fromhex('4f4c44204f4c4420' + '00' * 24)
+	for path, names in ((src, source), (dest, landing)):
+		for name, value in names.items():
+			_setx(path, name, value)
+		if case == 'read-only':
+			os.chmod(path, 0o444)
+	inode, mode = os.lstat(dest).st_ino, stat.S_IMODE(os.lstat(dest).st_mode)
+	try:
+		errors, copied, size = _rerun(monkeypatch, src, dest)
+	finally:
+		os.chmod(dest, 0o644)
+	assert not errors, errors
+	assert not copied and size == 0 and os.lstat(dest).st_ino == inode and read(dest) == 'NEW'
+	assert _names(dest) == dict(source, **{TAGS: b'OLD-TAG'})
+	assert mode == (0o444 if case == 'read-only' else 0o640)
+
+
+@mac
+@pytest.mark.parametrize('case', ['same-fork', 'no-xattrs-filesystem'])
+def test_999_co_a_rerun_whose_names_of_the_content_agree_opens_nothing_more(root, fresh, monkeypatch, case):
+	# The names are compared by path first: where they agree, as for nearly every file, the landing is not opened again
+	# (an open and close is about 10 us on APFS; the two listings about 3). Guards the cost: 9.98 opened nothing either.
+	# [no-xattrs-filesystem] every listing answers ENOTSUP (forced: the test Mac has no such filesystem): no names either side.
+	src = write(os.path.join(root, 'x'), 'NEW')
+	dest = write(os.path.join(root, 'out', 'x'), 'NEW')
+	for path in (src, dest):
+		_setx(path, FORK, b'THE-SAME-FORK' if case == 'same-fork' else b'FORK-OF-' + path.encode())
+	_setx(dest, TAGS, b'OLD-TAG')
+	if case == 'no-xattrs-filesystem':
+		def no_xattrs(target, follow_symlinks=True):
+			raise OSError(errno.ENOTSUP, 'Operation not supported')
+		monkeypatch.setattr(hpcp, '_mac_listxattr', no_xattrs)
+	given = []
+	monkeypatch.setattr(hpcp, '_mac_content_xattrs', lambda *args: given.append(args))
+	errors, copied, _ = _rerun(monkeypatch, src, dest)
+	assert not errors and not copied and not given, (errors, given)
+
+
+@mac
+@pytest.mark.parametrize('put', ['link', 'other-file'])
+def test_999_co_a_rerun_looks_again_where_the_landing_changed_before_its_names_are_given(root, fresh, monkeypatch, put):
+	# Between the skip check's look and the open that gives the names, a user who can write the directory puts a link to
+	# another file, or another file, at the landing's name. The open goes by the door's directory without following a link,
+	# and is checked against the look: the landing is looked at and judged again, and the file a link leads to keeps its
+	# names. Without the check, the other file would have been given the source's names and taken for the source's copy.
+	src = write(os.path.join(root, 'x'), 'NEW')
+	_setx(src, FORK, b'SOURCE-FORK')
+	dest = write(os.path.join(root, 'out', 'x'), 'NEW')
+	other = write(os.path.join(root, 'other'), 'OTHER')
+	_setx(other, 'org.example.tag', b'theirs')
+	real = hpcp._mac_listxattr
+	swapped = []
+	def swap_after_the_landing_s_listing(target, follow_symlinks=True):
+		names = real(target, follow_symlinks)
+		if target == dest and not swapped:
+			swapped.append(put)
+			if put == 'link':
+				os.symlink(other, dest + '.new')
+			else:
+				os.link(other, dest + '.new')
+			os.rename(dest + '.new', dest)
+		return names
+	monkeypatch.setattr(hpcp, '_mac_listxattr', swap_after_the_landing_s_listing)
+	errors, copied, _ = _rerun(monkeypatch, src, dest)
+	monkeypatch.undo()
+	assert swapped and not errors, (swapped, errors)
+	assert copied and not os.path.islink(dest) and read(dest) == 'NEW'
+	# A link is replaced, nothing of what it leads to carried; the other file, a file with other names, gets a new file beside
+	# that keeps its own names (9.98's rule for the file at the landing), and its other name keeps its content and names.
+	assert _names(dest) == dict({FORK: b'SOURCE-FORK'}, **({} if put == 'link' else {'org.example.tag': b'theirs'}))
+	assert read(other) == 'OTHER' and _names(other) == {'org.example.tag': b'theirs'}
+
+
+@mac
+def test_999_co_a_rerun_fails_a_file_whose_name_of_the_content_cannot_be_given(root, fresh, monkeypatch):
+	# As a copy of the data fails where a name of the content cannot be given (an SMB share without named streams answers
+	# EINVAL to a resource fork, 9.98), so does a rerun that finds the data the same: a failed copy that names the landing,
+	# which is left as it is. 9.98 skipped it, without the fork.
+	src = write(os.path.join(root, 'x'), 'NEW')
+	_setx(src, FORK, b'SOURCE-FORK')
+	dest = write(os.path.join(root, 'out', 'x'), 'NEW')
+	real = hpcp._mac_setxattr
+	def refuse_a_fork(target, name, value, follow_symlinks=True):
+		if name == FORK:
+			raise OSError(errno.EINVAL, 'Invalid argument')
+		return real(target, name, value, follow_symlinks)
+	monkeypatch.setattr(hpcp, '_mac_setxattr', refuse_a_fork)
+	errors, copied, _ = _rerun(monkeypatch, src, dest)
+	assert not copied and read(dest) == 'NEW' and _names(dest) == {}
+	assert any(error.startswith('Copy failed') and dest in error and 'xattrs cannot be set (Invalid argument)' in error
+		for error in errors), errors

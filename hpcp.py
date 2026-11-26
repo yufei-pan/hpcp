@@ -6655,6 +6655,57 @@ def _settle_identical(src_path, src_st, dest, look, base=None):
 		if fd is not None:
 			os.close(fd)
 
+def _settle_content_names(src_path, dest, look, base=None):
+	"""-co on macOS (_mac_co): give dest, a regular landing the skip check found identical to src_path (look: its lstat then),
+	the source's names that belong to the content (_mac_content_xattrs), as a copy of the data gives them: 9.98 gave them only
+	there, so a rerun skipped a source whose resource fork or quarantine mark alone had changed. The names are compared by
+	path first (two listings a file, beside the skip check's read of both files' data); only where one differs is dest opened
+	in base (the door's result for its directory, None: its path) without following a link, checked against the look, and
+	given them through that descriptor; a name that cannot be given raises, as in a copy. False, with nothing set, where dest
+	is no longer the file looked at, for the caller to look again. True at once elsewhere (Linux keeps no xattr with the
+	content) and for a node."""
+	if not (_mac_co() and stat.S_ISREG(look.st_mode)):
+		return True
+	def content(path):
+		try:
+			names = _mac_listxattr(path, follow_symlinks=False)
+		except OSError as e:
+			if e.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
+				raise
+			return {}  # a filesystem without xattrs: none, as _mac_content_xattrs takes it
+		return {name: _mac_getxattr(path, name, follow_symlinks=False) for name in names if _mac_xattr_kind(name) == 'c'}
+	try:
+		if content(src_path) == content(dest):
+			return True
+	except OSError:
+		pass  # asked again through the descriptor, which says what fails
+	base = os.path.dirname(dest) if base is None else base
+	leaf = os.path.basename(dest)
+	try:
+		fd = os.open(leaf, _SETTLE_READ_FLAGS, dir_fd=base) if base.__class__ is int else os.open(os.path.join(base, leaf), _SETTLE_READ_FLAGS)
+	except OSError as e:
+		if e.errno in (errno.ENOENT, errno.ELOOP):
+			return False  # gone, or a link put there (O_NOFOLLOW)
+		raise
+	try:
+		now = os.fstat(fd)
+		if (now.st_dev, now.st_ino, stat.S_IFMT(now.st_mode)) != (look.st_dev, look.st_ino, stat.S_IFMT(look.st_mode)):
+			return False
+		# macOS sets and removes an xattr only with write permission, through a descriptor too: the runner's own read-only file
+		# (0444, a read-only source's copy) has owner write for the step, as a new file beside has (_cp_made).
+		mode = stat.S_IMODE(now.st_mode)
+		narrow = now.st_uid == os.geteuid() != 0 and not mode & stat.S_IWUSR
+		if narrow:
+			os.fchmod(fd, mode | stat.S_IWUSR)
+		try:
+			_mac_content_xattrs(src_path, fd)
+		finally:
+			if narrow:
+				os.fchmod(fd, mode)
+		return True
+	finally:
+		os.close(fd)
+
 class _CopyFailure(str):
 	"""A 'Copy failed' error in ERRORS that names its source (.source): the copy's check (_not_held) asks which sources
 	failed. It goes back from a worker with the task's errors, as text does."""
@@ -6796,7 +6847,8 @@ def _copy_file(src_path, dest_paths, full_hash, verbose, concurrent_processes, b
 				if not _known_identical(src_path, target, src_st.st_size, full_hash, src_st=src_st, dest_st=dest_st, base=base):
 					break
 				try:
-					settled = CONTENT_ONLY or _settle_identical(src_path, src_st, target, dest_st, base)
+					settled = (_settle_content_names(src_path, target, dest_st, base) if CONTENT_ONLY else
+						_settle_identical(src_path, src_st, target, dest_st, base))
 				except OSError as e:
 					# Identical, but what the skip gives it cannot be set (a read-only mount, another user's file): a failed
 					# copy that names the landing.
