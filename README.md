@@ -17,6 +17,15 @@ Block-image functionality is in **beta**. Only available on Linux. Possible use 
 
 hpcp.bat available on github: simple old tk based GUI intended for basic windows functionality.
 
+## Upgrading to 10.01 from 10.00
+
+Nothing needs doing to upgrade. What changed:
+
+- **With stdout closed (`>&-`), stderr gets the lines 10.00 lost there:** a stopped run writes what stderr still held (10.00 dropped it: on Python 3.6 to 3.8, which flush a redirected stderr only when its buffer fills, whole lines such as the space warnings' repeat; on 3.9 and later a part of a line), a pool job's space warning and a stopped pool job's lines are written (10.00 wrote none of them), and the space warnings' repeat at a run's end is written and the run ends with its own exit status (10.00 raised there: exit 1, with a traceback).
+- **A stop's `Stopping: ...` and `Waiting for N worker(s) ...` lines come after what stderr already held** (10.00 wrote them ahead of the lines a print had left in stderr's buffer: Python 3.6 to 3.8 with stderr a pipe or a file).
+- **A stdout or stderr that cannot be written raises nothing at the descriptor limit either:** hpcp opens `os.devnull` once, as it starts, and keeps it (one descriptor in each of its processes), so pointing a stream that cannot be written there needs no new descriptor. 10.00 opened it only then: a process with no descriptor left raised there, and the run ended 1 with a traceback.
+- **Still open** (see [docs/limitations.md](docs/limitations.md)): a patch build called by a program into a tree that holds a link where the patch has a directory (not reached from the command line; waits on a decision).
+
 ## Upgrading to 10.00 from 9.99
 
 Nothing needs doing to upgrade, unless a program that shares hpcp's stderr relies on it staying non-blocking, or a script looks for `Error: Cannot print to stderr` on stdout. What changed:
