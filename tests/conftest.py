@@ -24,6 +24,11 @@ try:
 except ImportError:  # a Python built without _ctypes
 	pass
 
+# hpcp keeps one descriptor of os.devnull for the process's life (_devnull: where a stream cannot be written its descriptor is
+# pointed there, with no new descriptor needed at the limit); opened before any test, or the first test to wrap a stream or
+# have one fail would fail _a_test_closes_what_it_opens.
+hpcp._devnull()
+
 if sys.version_info < (3, 7):
 	# The tests' own subprocess calls use capture_output and text (Python 3.7). Translated for calls from the tests
 	# only, so one in hpcp would still fail here, as it would for a user.
