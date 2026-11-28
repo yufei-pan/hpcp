@@ -580,6 +580,13 @@ def _task_lines():
 			'every error)\n'))
 	return lines
 
+def _flush(*streams):
+	"""Flush each of streams on its own: one that fails, or is None (stdout closed, >&-: Python's sys.stdout), does not skip the
+	flush of the next, or a write after them (10.00 lost what stderr's buffer held where stdout's flush failed first)."""
+	for stream in streams:
+		with contextlib.suppress(Exception):
+			stream.flush()
+
 def _error_line(text, out=None):
 	"""Write text (a line, its end included) to out (stderr), off stdout's open progress line (_bar_line_start), and clear the
 	mark where that start ended stdout's line too (one file, or one terminal). hpcp's own stderr (_Stderr) raises nothing: a
@@ -592,10 +599,7 @@ def _error_line(text, out=None):
 	start = _bar_line_start() if out is sys.stderr else ''
 	# What stdout holds goes first: a redirected stdout is buffered, and an error printed past it lands mid-line (after a
 	# progress bar's carriage return).
-	try:
-		sys.stdout.flush()
-	except Exception:
-		pass
+	_flush(sys.stdout)
 	try:
 		# One write, flushed: the line start and the line land together, and at once. 3.6 to 3.8 buffer a redirected stderr,
 		# and a line left in its buffer lands later, after the bar frames drawn meanwhile and on the last one's line.
@@ -1163,11 +1167,7 @@ def _end_by(signum):
 	(_stop), and the pool's worker loop would keep it (a Ctrl-C, its pass-on and the pool's own SIGTERM come close together)."""
 	global _ENDING
 	_ENDING = True
-	try:
-		sys.stdout.flush()
-		sys.stderr.flush()
-	except Exception:
-		pass
+	_flush(sys.stdout, sys.stderr)
 	# Blocked here while the action changes: a stop landing inside signal.signal, between Python's check for pending ones and
 	# the switch (a worker gets a Ctrl-C twice, from the terminal and passed on by the pool), would find the default action
 	# already Python's, which prints 'Signal 2 ignored due to race condition' with a traceback (3.10+; 3.6 to 3.9 raise
@@ -1327,10 +1327,12 @@ def _in_message_read(frame):
 	return False
 
 def _say(text):
-	"""text as a line of its own on stderr, in one write, after what stdout holds (a progress bar's line ends first). On hpcp's
-	own stderr (_Stderr) that cannot be written, _stderr_gone answers as it does for the stream, and the line is written again."""
-	with contextlib.suppress(Exception):
-		sys.stdout.flush()
+	"""text as a line of its own on stderr, in one write, after what stdout and stderr hold (a progress bar's line ends first; a
+	print's lines that wait in stderr's buffer, as 3.6 to 3.8 keep them for a pipe or a file, come before it: 10.00 wrote it ahead
+	of them). Where the signal that says it landed inside a write to stderr, that flush is refused (a reentrant call) and the
+	line comes first, as in 10.00. On hpcp's own stderr (_Stderr) that cannot be written, _stderr_gone answers as it does for
+	the stream, and the line is written again."""
+	_flush(sys.stdout, sys.stderr)
 	data = ('\n' + text + '\n').encode(errors='backslashreplace')
 	try:
 		_write_whole(2, data)
@@ -1347,13 +1349,13 @@ def _stderr_gone(fd, error):
 	writer of it (_Stderr, _say). Where stdout has a descriptor: one note on it, and fd pointed at stdout's file, where the
 	caller writes again what failed; where the note cannot be written there either, fd goes to os.devnull (stdout's own rule,
 	which its next write meets). No descriptor (stdout closed, >&-: None; or a stand-in for it, redirect_stdout's): fd at
-	os.devnull, and the note written to the stand-in where there is one. Nothing is left for the last flush of stderr to fail
+	os.devnull, and the note written to the stand-in where there is one. os.devnull is the descriptor the process keeps
+	(_devnull), so a process at its descriptor limit points fd there too. Nothing is left for the last flush of stderr to fail
 	on, and nothing is raised: the run ends with its own exit status. Raw (os.write, os.dup2): _say runs in a signal handler,
 	where a print raises 'reentrant call'."""
 	global _BAR_DRAWN
 	out = sys.stdout
-	with contextlib.suppress(Exception):
-		out.flush()
+	_flush(out)
 	line_end, _BAR_DRAWN = '\n' if _BAR_DRAWN else '', False
 	reason = error.strerror or error
 	target = None
@@ -1370,14 +1372,22 @@ def _stderr_gone(fd, error):
 	# Stdout and stderr may be one file now, which _line_start answered (once per process) for two.
 	_LINE_START[0] = None
 	with contextlib.suppress(OSError):
-		if target is None:
-			target = os.open(os.devnull, os.O_WRONLY)
-			try:
-				os.dup2(target, fd)
-			finally:
-				os.close(target)
-		else:
-			os.dup2(target, fd)
+		os.dup2(_devnull() if target is None else target, fd)
+
+# This process's descriptor of os.devnull (_devnull), kept for its life; None until it is opened. A forked worker has its
+# parent's, open in it as in the parent.
+_DEVNULL = None
+
+def _devnull():
+	"""The descriptor of os.devnull this process keeps (_DEVNULL), opened at the first call: where a stream cannot be written
+	its descriptor is pointed here (_stderr_gone, _Stdout._reader_gone), by dup2, which needs no new descriptor. Opened as the
+	streams are wrapped (_escape_unencodable_stdout), when one is free: 10.00 opened it at that need, and a process at its
+	descriptor limit kept the dead descriptor, where the stream's retried write raised. One descriptor a process that wraps its
+	streams. OSError where it cannot be opened."""
+	global _DEVNULL
+	if _DEVNULL is None:
+		_DEVNULL = os.open(os.devnull, os.O_WRONLY)
+	return _DEVNULL
 
 def _write_whole(fd, data):
 	"""data written to descriptor fd whole, as _Stdout writes: a non-blocking fd that is full for a moment (EAGAIN) is made
@@ -1662,12 +1672,13 @@ def _run_task(settings, func, *args, **kwargs):
 
 def _write_task_lines():
 	"""A stopped pool worker's lines (_task_lines), written where they would have been: stderr ones, the first from the line start
-	(as the space warning's), and stdout ones as they are. Never raises: the worker is on its way out."""
+	(as the space warning's), and stdout ones as they are, stdout flushed first on its own (with stdout closed, >&-, 10.00 wrote
+	none of the stderr ones). Never raises: the worker is on its way out."""
 	start = _line_start()
 	for stream, text in _task_lines():
+		_flush(sys.stdout)
 		with contextlib.suppress(Exception):
 			if stream == 'err':
-				sys.stdout.flush()
 				sys.stderr.write(start + text)
 				sys.stderr.flush()
 				start = ''
@@ -5900,10 +5911,11 @@ def _space_warning(target, src_path, free, need, old):
 		text = f'{start}, so it may not fit; if the disk runs out the copy fails, and {lost} (the source is kept). {end}'
 	# Before cp, off the open progress line, in one write. The parent (and -s) knows where its progress line is open: _line. A
 	# pool task does not, and its lines wait for its job to return (_settled), after the copy this one warns about (9.97's first
-	# build): it writes at once, as 9.96 did, from its line start (_task_line_start).
+	# build): it writes at once, as 9.96 did, from its line start (_task_line_start). Stdout is flushed on its own: with stdout
+	# closed (>&-) 10.00 skipped the warning with it.
 	if _IN_TASK:
+		_flush(sys.stdout)
 		with contextlib.suppress(Exception):
-			sys.stdout.flush()
 			sys.stderr.write(_task_line_start() + text + '\n')
 			sys.stderr.flush()
 	else:
@@ -5911,11 +5923,12 @@ def _space_warning(target, src_path, free, need, old):
 	ERRORS.append(text)
 
 def _repeat_space_warnings():
-	"""At a run's end: its space warnings again, each once, then out of ERRORS, so a run with nothing else ends 'Done.'."""
+	"""At a run's end: its space warnings again, each once, then out of ERRORS, so a run with nothing else ends 'Done.'. With stdout
+	closed (>&-) 10.00's flush of it raised here: the run ended 1 with a traceback."""
 	warnings = list(dict.fromkeys(error for error in ERRORS if error.startswith('Space warning:')))
 	if warnings:
 		ERRORS[:] = [error for error in ERRORS if not error.startswith('Space warning:')]
-		sys.stdout.flush()
+		_flush(sys.stdout)
 		print('\n'.join(['', 'Space warnings in this run (repeated from above):'] + warnings), file=sys.stderr)
 
 def _cp_to(command, src_path, target, space=None, base=None):
@@ -17081,10 +17094,11 @@ _STRICT_STDERR = None
 class _Stdout(io.TextIOWrapper):
 	"""hpcp's stdout (_escape_unencodable_stdout): what the encoding cannot show is escaped, and a stdout that cannot be written
 	ends nothing: the first write or flush that fails (a reader that left, hpcp ... | head -1; a full disk under > log) points
-	stdout's descriptor (and stderr's, where it is the same file) at os.devnull, and the run goes on to its end and its own exit
-	status, its output dropped from there; a failure other than a closed pipe says so first, on stderr. 9.95's -rm then exited
-	120 (the interpreter's last flush failed), and a copy 70 with a traceback (a pool's start flushes stdout); 9.97 still so on a
-	full disk. A non-blocking stdout that is full for a moment (EAGAIN: O_NONBLOCK set by a program that shares the open file,
+	stdout's descriptor (and stderr's, where it is the same file) at os.devnull (the descriptor the process keeps, _devnull: 10.00
+	opened one there, and a process at its descriptor limit could not, so the write raised), and the run goes on to its end and
+	its own exit status, its output dropped from there; a failure other than a closed pipe says so first, on stderr. 9.95's -rm
+	then exited 120 (the interpreter's last flush failed), and a copy 70 with a traceback (a pool's start flushes stdout); 9.97
+	still so on a full disk. A non-blocking stdout that is full for a moment (EAGAIN: O_NONBLOCK set by a program that shares the open file,
 	and a reader that is late) is no failure: the descriptor is made blocking, as a stdout is by default (bash does so for a
 	non-blocking stdin it reads its commands from), and the write goes on where the buffer stopped taking it (9.98 dropped the output there). flush:
 	'line', a terminal's flush at each line end, made here and not by the wrapper, whose flush failing after its write took the
@@ -17137,19 +17151,15 @@ class _Stdout(io.TextIOWrapper):
 				_write_whole(2, f'hpcp: cannot write to stdout ({error.strerror or error}): its output is dropped from here on\n'.encode(
 					errors='backslashreplace'))
 		try:
-			fd = self.fileno()
-			devnull = os.open(os.devnull, os.O_WRONLY)
+			fd, devnull = self.fileno(), _devnull()
 		except (OSError, ValueError):
 			return
-		try:
-			with contextlib.suppress(OSError):
-				out, err = os.fstat(fd), os.fstat(2)
-				if (out.st_dev, out.st_ino) == (err.st_dev, err.st_ino):
-					os.dup2(devnull, 2)
-			with contextlib.suppress(OSError):
-				os.dup2(devnull, fd)
-		finally:
-			os.close(devnull)
+		with contextlib.suppress(OSError):
+			out, err = os.fstat(fd), os.fstat(2)
+			if (out.st_dev, out.st_ino) == (err.st_dev, err.st_ino):
+				os.dup2(devnull, 2)
+		with contextlib.suppress(OSError):
+			os.dup2(devnull, fd)
 
 class _Stderr(_Stdout):
 	"""hpcp's stderr (_escape_unencodable_stdout): a non-blocking stderr that is full for a moment waits for room, as _Stdout
@@ -17193,7 +17203,8 @@ def _escape_unencodable_stdout():
 	no text of its own, and outlives a reader that leaves (its output is dropped from there); stderr's through one too
 	(_Stderr), so that a non-blocking stdout or stderr that is full for a moment waits for room, and a stderr that cannot be
 	written goes on at stdout's file (_stderr_gone), whoever writes to it: error lines, warnings, a traceback, the interpreter's
-	last flush; _say, which writes descriptor 2 itself, meets it with the same function."""
+	last flush; _say, which writes descriptor 2 itself, meets it with the same function. Where a stream is hpcp's, the
+	os.devnull a stream that cannot be written is pointed at is opened now, while a descriptor is free (_devnull)."""
 	global _STRICT_STDOUT, _STRICT_STDERR
 	stdout = _rewrapped(sys.stdout, _Stdout)
 	if stdout is not None:
@@ -17201,6 +17212,9 @@ def _escape_unencodable_stdout():
 	stderr = _rewrapped(sys.stderr, _Stderr)
 	if stderr is not None:
 		_STRICT_STDERR, sys.stderr = sys.stderr, stderr
+	if isinstance(sys.stdout, _Stdout) or isinstance(sys.stderr, _Stdout):
+		with contextlib.suppress(OSError):
+			_devnull()
 
 def _end_now(rc):
 	"""End a run that was stopped, or that left a pool behind (_ABANDONED), without the interpreter's exit: that joins Python's
@@ -17209,9 +17223,8 @@ def _end_now(rc):
 	behind is done here: its named semaphores (forkserver and spawn; else the resource tracker removes them and warns about
 	each) and its temporary directory (a fork server's socket). SIGTERM and SIGHUP end by their signal, Ctrl-C with 130, a
 	pool left without a stop with rc."""
-	with contextlib.suppress(Exception):
-		sys.stdout.flush()
-		sys.stderr.flush()
+	# Each on its own (_flush): with stdout closed (>&-) 10.00 skipped stderr's, and os._exit dropped what its buffer held.
+	_flush(sys.stdout, sys.stderr)
 	with contextlib.suppress(Exception):
 		# multiCMD's exit hook, which os._exit skips: a command of this process still running is stopped, as at exit (its
 		# approved limitations leave one 'running until kill_all() or the program's exit stops it').
