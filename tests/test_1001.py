@@ -28,8 +28,9 @@ def _closed_stdout():
 
 # ---- A stopped run with stdout closed ----
 
-# A process with hpcp's streams that ends as a stopped run does (_end_now), or as a pool worker a stop ends (_end_by), with
-# lines in stderr's buffer: a whole line and a part of one (Python 3.6 to 3.8 keep both for a pipe; 3.9 and later the part).
+# A process with hpcp's streams that ends as a stopped run or one that left a pool behind does (_end_now), or as a pool worker
+# a stop ends (_end_by), with lines in stderr's buffer: a whole line and a part of one (Python 3.6 to 3.8 keep both for a pipe;
+# 3.9 and later the part).
 END = r'''
 import signal, sys
 sys.path.insert(0, sys.argv[1])
@@ -40,21 +41,21 @@ sys.stderr.write('a part of a line')
 how = sys.argv[2]
 if how == 'worker':
 	hpcp._end_by(signal.SIGTERM)
-if how == 'SIGTERM':
-	hpcp._STOPPED = signal.SIGTERM
+hpcp._STOPPED = {'Ctrl-C': signal.SIGINT, 'SIGTERM': signal.SIGTERM}.get(how)
 hpcp._end_now(0)
 '''
 
 
 @posix_only
-@pytest.mark.parametrize('how', ['Ctrl-C', 'SIGTERM', 'worker'])
+@pytest.mark.parametrize('how', ['Ctrl-C', 'SIGTERM', 'pool-left', 'worker'])
 def test_1001_a_stopped_run_with_stdout_closed_writes_what_stderr_s_buffer_holds(how):
 	# Stdout closed (>&-: Python's sys.stdout is None), stderr a pipe. 10.00 flushed stdout and stderr under one suppress, so
 	# stdout's flush (an AttributeError) skipped stderr's, and os._exit (or the signal's default action) dropped what its buffer
-	# held: on 3.9 and later the part of a line, on 3.6 to 3.8 every line not yet flushed. [Ctrl-C] _end_now's own exit;
-	# [SIGTERM] _end_now ending by the signal (_end_by); [worker] a pool worker a stop ends (_end_by, which had the same pair).
+	# held: on 3.9 and later the part of a line, on 3.6 to 3.8 every line not yet flushed. [Ctrl-C] _end_now's exit with 130;
+	# [SIGTERM] _end_now ending by the signal (_end_by); [pool-left] a run that left a pool behind, its own status; [worker] a
+	# pool worker a stop ends (_end_by, which had the same pair).
 	proc = _run(END, [how], stdout=None, stderr=subprocess.PIPE, preexec_fn=_closed_stdout)
-	assert proc.returncode == (0 if how == 'Ctrl-C' else -15), (proc.returncode, proc.stderr)
+	assert proc.returncode == {'Ctrl-C': 130, 'pool-left': 0}.get(how, -15), (proc.returncode, proc.stderr)
 	assert proc.stderr == b'Warning: a whole line\na part of a line', proc.stderr
 
 
