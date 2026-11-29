@@ -365,6 +365,14 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Revisit when:** an operator needs a case-only rename by `hpcp -rf` on macOS.
 - **Approved:** 2026-11-12, the user chose "Keep the refusal (Recommended)". The user did not ask for it explicitly; the 9.90 Mac health check found it.
 
+### With stdout and stderr both closed at the start, a stop's line can go into a file hpcp opened
+- **Kind:** deferred (10.02).
+- **What the operator sees:** from the 10.01 final review (run, Docker, Python 3.6 and 3.12): with stdout and stderr both closed at the start (`>&- 2>&-`) no stream is hpcp's, so it holds no `os.devnull` and descriptor 2 is free: the first files it opens take descriptors 1 and 2 (the destination file with `-s`, a pool's pipe), and a second stop's line or the pool's wait message, which `_say` writes straight to descriptor 2, goes into that file. No harm seen: the file is discarded on the stop, and the runs ended 130. 10.00 the same; with one standard descriptor closed (`<&-`, `>&-` or `2>&-`) 10.01 holds `os.devnull` at it and nothing is written into a file.
+- **Why:** hpcp opens `os.devnull` as it wraps its streams, and wraps none where both are closed.
+- **Plan:** `main()` points each of descriptors 0 to 2 that is closed at the start at `os.devnull`, before anything else opens.
+- **Revisit when:** 10.02.
+- **Noted:** 2026-11-28, the 10.01 final review (F3) and its tests' second opinion; a deferral, not asked.
+
 ### `hpcp a/x ldir/ -d a/x`: exit 213 on Linux, 202 on macOS
 - **Kind:** known limitation.
 - **What the operator sees:** with `ldir` a link to `a`, `hpcp a/x ldir/ -d a/x` (a source is also the destination, and `ldir/` holds it again through the link): Linux exits 213 (`Destination clash`) at the landing check; macOS exits 202 at the destination check. Nothing is written in either.
