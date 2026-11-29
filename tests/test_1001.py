@@ -347,8 +347,8 @@ def test_1001_the_space_warnings_repeat_raises_nothing_with_stdout_closed(monkey
 
 # hpcp's main() with its arguments read by a stand-in that does what a run's first files do (opens two, which take the lowest
 # free descriptors) and writes a stop's line (_say, straight to descriptor 2); the report says which of descriptors 0 to 2 are
-# open and inheritable, which descriptors the files took, what they hold, and which of 0 to 2 a child that inherits its parent's
-# descriptors finds open (bits 0 to 2 of its exit status) and as os.devnull (bits 3 to 5).
+# open and inheritable, what each is (kind), which descriptors the files took, what they hold, and which of 0 to 2 a child that
+# inherits its parent's descriptors finds open (bits 0 to 2 of its exit status) and as os.devnull (bits 3 to 5).
 START = r"""
 import json, os, subprocess, sys
 sys.path.insert(0, sys.argv[1])
@@ -360,6 +360,14 @@ def is_open(fd):
 		return True
 	except OSError:
 		return False
+def kind(fd):
+	for name, path in (('null', os.devnull), ('urandom', '/dev/urandom')):
+		try:
+			if os.path.samestat(os.fstat(fd), os.stat(path)):
+				return name
+		except OSError:
+			pass
+	return 'other'
 def stand_in():
 	standard = [fd for fd in (0, 1, 2) if is_open(fd)]
 	inheritable = [fd for fd in standard if os.get_inheritable(fd)]
@@ -372,7 +380,7 @@ def stand_in():
 		'def null(fd):\n try:\n  return os.path.samestat(os.fstat(fd), os.stat(os.devnull))\n except OSError:\n  return False\n'
 		'sys.exit(sum(1 << fd for fd in (0, 1, 2) if is_open(fd)) + sum(8 << fd for fd in (0, 1, 2) if null(fd)))'],
 		stdin=None, stdout=None, stderr=None)
-	report = dict(standard=standard, inheritable=inheritable, files=[handle.fileno() for handle in files],
+	report = dict(standard=standard, inheritable=inheritable, kinds=[kind(fd) for fd in (0, 1, 2)], files=[handle.fileno() for handle in files],
 		held=[open(handle.name).read() for handle in files], child=child.returncode,
 		streams_none=[sys.stdin is None, sys.stdout is None, sys.stderr is None])
 	with open(where + '/report.json', 'w') as handle:
@@ -411,8 +419,8 @@ def test_1001_main_points_each_closed_standard_descriptor_at_devnull_that_a_chil
 	# Each of descriptors 0 to 2 that is closed at the start is os.devnull once main() has begun, so the first files hpcp opens
 	# take numbers above 2 and a stop's line (descriptor 2) lands in os.devnull, in no file (10.00: the files took the free
 	# numbers, and the line went into the one that took 2). Inheritable, so a child that execs with its parent's descriptors (a
-	# forkserver or spawn pool worker, the resource tracker) finds all three open and each of the closed ones as os.devnull (10.01's
-	# first build held them non-inheritable: closed in the child, where multiprocessing's start-up took the numbers); sys.stdin,
+	# forkserver or spawn pool worker, the resource tracker) finds each of the closed ones open as os.devnull (10.01's first
+	# build held them non-inheritable: closed in the child, where multiprocessing's start-up took the numbers); sys.stdin,
 	# sys.stdout and sys.stderr, which Python made None for the closed ones, stay None. [out+err] and [in+err] are the shapes where
 	# descriptor 2 was free for a file (the kept os.devnull, opened as the streams are wrapped, is not opened at all in the first,
 	# and took descriptor 0 in the second); [all] has all three closed; [out] one closed descriptor.
@@ -421,10 +429,16 @@ def test_1001_main_points_each_closed_standard_descriptor_at_devnull_that_a_chil
 	assert proc.returncode == 0, (proc.returncode, proc.stderr)
 	with open(str(tmp_path / 'report.json')) as handle:
 		report = json.load(handle)
-	assert report['standard'] == [0, 1, 2] and report['inheritable'] == [0, 1, 2], report
+	assert report['standard'] == [0, 1, 2], report
 	assert min(report['files']) > 2 and report['held'] == ['', ''], report
-	assert report['child'] & 7 == 7 and all(report['child'] >> 3 & 1 << fd for fd in closed), report
 	assert report['streams_none'] == [fd in closed for fd in (0, 1, 2)], report
+	# Each closed number is os.devnull, or the interpreter's own /dev/urandom, which a Python without getrandom or getentropy
+	# (macOS before 3.11) opens at its start-up, at the lowest free number, before any of hpcp's code runs: read-only, and not
+	# for a file to take either. Every os.devnull one is inheritable, and a child that inherits finds it open and os.devnull.
+	assert all(report['kinds'][fd] in ('null', 'urandom') for fd in closed), report
+	held = [fd for fd in closed if report['kinds'][fd] == 'null']
+	assert all(fd in report['inheritable'] for fd in held), report
+	assert all(report['child'] >> fd & 1 and report['child'] >> (3 + fd) & 1 for fd in held), report
 
 
 # ---- A copy with standard descriptors closed, as the command line and as a program that calls hpcp() ----
@@ -432,19 +446,23 @@ def test_1001_main_points_each_closed_standard_descriptor_at_devnull_that_a_chil
 # The shells' `>&- 2>&-`, `<&- 2>&-`, `<&- >&-` and `<&- >&- 2>&-`.
 COPY_CLOSED = {'out+err': (1, 2), 'in+err': (0, 2), 'in+out': (0, 1), 'all': (0, 1, 2)}
 
-# A program that calls hpcp(): it does not go through main(). It reports which of descriptors 0 to 2 are os.devnull afterwards.
+# A program that calls hpcp(): it does not go through main(). It reports which of descriptors 0 to 2 are open afterwards, and
+# which of those are os.devnull.
 LIBRARY = r'''
 import json, os, sys
 sys.path.insert(0, sys.argv[1])
 import hpcp
 rc = hpcp.hpcp('src/', ['dst/'], single_thread=True)
-def devnull(fd):
+def kind(fd):
 	try:
-		return os.path.samestat(os.fstat(fd), os.stat(os.devnull))
+		for name, path in (('null', os.devnull), ('urandom', '/dev/urandom')):
+			if os.path.samestat(os.fstat(fd), os.stat(path)):
+				return name
+		return 'other'
 	except OSError:
-		return False
+		return 'closed'
 with open('report.json', 'w') as handle:
-	json.dump([devnull(fd) for fd in (0, 1, 2)], handle)
+	json.dump([kind(fd) for fd in (0, 1, 2)], handle)
 sys.exit(rc or 0)
 '''
 
@@ -501,9 +519,11 @@ def test_1001_a_serial_copy_with_standard_descriptors_closed_is_right(tmp_path, 
 	assert proc.returncode == 0, (proc.returncode, proc.stderr)
 	assert _trees_differ(root) == []
 	if how == 'library':
-		# What the program is left with: os.devnull at each of the standard descriptors it had closed.
+		# What the program is left with: each of the standard descriptors it had closed is os.devnull, or the interpreter's own
+		# /dev/urandom, which a Python without getrandom or getentropy (macOS before 3.11) opens at its start-up at the lowest free number.
 		with open(root + '/report.json') as handle:
-			assert [fd for fd, null in enumerate(json.load(handle)) if fd in closed and not null] == []
+			kinds = json.load(handle)
+		assert [fd for fd in closed if kinds[fd] not in ('null', 'urandom')] == [], kinds
 
 
 # A pooled run in a program that sets the start method that execs its workers (spawn, forkserver) and calls main(); cp is a
