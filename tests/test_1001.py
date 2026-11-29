@@ -433,8 +433,9 @@ def test_1001_main_points_each_closed_standard_descriptor_at_devnull_that_a_chil
 	assert min(report['files']) > 2 and report['held'] == ['', ''], report
 	assert report['streams_none'] == [fd in closed for fd in (0, 1, 2)], report
 	# Each closed number is os.devnull, or the interpreter's own /dev/urandom, which a Python without getrandom or getentropy
-	# (macOS before 3.11) opens at its start-up, at the lowest free number, before any of hpcp's code runs: read-only, and not
-	# for a file to take either. Every os.devnull one is inheritable, and a child that inherits finds it open and os.devnull.
+	# (macOS before 3.11) keeps open from its first `import random` (hpcp's own imports make it, before main() or hpcp() runs),
+	# at the lowest free number: read-only, and not for a file to take either. Every os.devnull one is inheritable, and a child
+	# that inherits finds it open and os.devnull.
 	assert all(report['kinds'][fd] in ('null', 'urandom') for fd in closed), report
 	held = [fd for fd in closed if report['kinds'][fd] == 'null']
 	assert all(fd in report['inheritable'] for fd in held), report
@@ -501,7 +502,7 @@ def _trees_differ(root):
 @pytest.mark.parametrize('how', ['command-line', 'library'])
 def test_1001_a_serial_copy_with_standard_descriptors_closed_is_right(tmp_path, how, shape, update):
 	# A serial copy with two or all of descriptors 0 to 2 closed (an update too: the destination files are the ones that are
-	# there). 9.96 to 10.00: the first file hpcp opened for the destination took descriptor 1 or 2 and was handed to cp as
+	# there). 9.89 to 10.00 (9.88 with all three closed): the first file hpcp opened for the destination took descriptor 1 or 2 and was handed to cp as
 	# /proc/self/fd/N, which in cp is its own stdout or stderr (a pipe multiCMD gives it), so the data went into that pipe: the
 	# file stayed empty or unchanged, exit 0 (Python 3.6 to 3.12, the command line; 10.01's first build, a program calling
 	# hpcp(); not seen on 3.14, where these rows guard). Now descriptors 0 to 2 are os.devnull before the first file opens, in
@@ -520,7 +521,7 @@ def test_1001_a_serial_copy_with_standard_descriptors_closed_is_right(tmp_path, 
 	assert _trees_differ(root) == []
 	if how == 'library':
 		# What the program is left with: each of the standard descriptors it had closed is os.devnull, or the interpreter's own
-		# /dev/urandom, which a Python without getrandom or getentropy (macOS before 3.11) opens at its start-up at the lowest free number.
+		# /dev/urandom, which a Python without getrandom or getentropy (macOS before 3.11) keeps open from its first `import random` at the lowest free number.
 		with open(root + '/report.json') as handle:
 			kinds = json.load(handle)
 		assert [fd for fd in closed if kinds[fd] not in ('null', 'urandom')] == [], kinds
