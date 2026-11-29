@@ -17252,7 +17252,8 @@ def _hold_standard_descriptors():
 	"""Each of descriptors 0, 1 and 2 that is closed (<&-, >&-, 2>&-) pointed at os.devnull, before anything else opens a file:
 	the first files hpcp opens would take those numbers, and a stop's line, which _say writes straight to descriptor 2, would go
 	into one (a copy's destination file, a pool's pipe, a disk patch's target or device). Not inheritable (os.open's default),
-	so cp sees them closed as it did; sys.stdin, sys.stdout and sys.stderr, which Python made None for them, stay None, so every
+	so a child that inherits its parent's descriptors finds them closed as before (cp never does: multiCMD gives it stdin, stdout
+	and stderr of its own); sys.stdin, sys.stdout and sys.stderr, which Python made None for them, stay None, so every
 	closed-stream path is as before. In order, so each open takes the number it is for, the lowest free. A pool worker that forks
 	has these; one that execs (forkserver, spawn) starts with them closed as before, and multiprocessing's own start-up takes the
 	free numbers before any of hpcp's code runs there; the workers write no stop line. Where os.devnull cannot be opened the
