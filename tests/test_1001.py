@@ -16,10 +16,16 @@ from test_1000 import HPCP, _five_sources, _stderr_that_cannot_be_written, _stdo
 posix_only = pytest.mark.skipif(os.name != 'posix', reason='POSIX: pipes, descriptor limits, signals')
 
 
+# The child's timeout: the slowest run here takes 0.4 s (Python 3.14 in Docker), so a child alive after 300 s has hung.
+TIMEOUT = 300
+
+
 def _run(script, args, **options):
-	'''script run by this Python, hpcp's directory and args its arguments; stdin closed to it, timeout 300 s.'''
+	'''script run by this Python, hpcp's directory and args its arguments; stdin closed to it, TIMEOUT seconds at most, and
+	PYTHONUNBUFFERED out of its environment: set, it would flush the lines the tests leave in stderr's buffer on purpose.'''
+	env = {k: v for k, v in os.environ.items() if k != 'PYTHONUNBUFFERED'}
 	return subprocess.run([sys.executable, '-c', script, os.path.dirname(HPCP)] + list(args), stdin=subprocess.DEVNULL,
-		timeout=300, **options)
+		timeout=TIMEOUT, env=env, **options)
 
 
 def _closed_stdout():
@@ -28,7 +34,7 @@ def _closed_stdout():
 
 # ---- A stopped run with stdout closed ----
 
-# A process with hpcp's streams that ends as a stopped run or one that left a pool behind does (_end_now), or as a pool worker
+# A process with hpcp's streams that ends as a stopped run or one with no stop recorded does (_end_now), or as a pool worker
 # a stop ends (_end_by), with lines in stderr's buffer: a whole line and a part of one (Python 3.6 to 3.8 keep both for a pipe;
 # 3.9 and later the part).
 END = r'''
@@ -47,15 +53,15 @@ hpcp._end_now(0)
 
 
 @posix_only
-@pytest.mark.parametrize('how', ['Ctrl-C', 'SIGTERM', 'pool-left', 'worker'])
+@pytest.mark.parametrize('how', ['Ctrl-C', 'SIGTERM', 'no-stop', 'worker'])
 def test_1001_a_stopped_run_with_stdout_closed_writes_what_stderr_s_buffer_holds(how):
 	# Stdout closed (>&-: Python's sys.stdout is None), stderr a pipe. 10.00 flushed stdout and stderr under one suppress, so
 	# stdout's flush (an AttributeError) skipped stderr's, and os._exit (or the signal's default action) dropped what its buffer
 	# held: on 3.9 and later the part of a line, on 3.6 to 3.8 every line not yet flushed. [Ctrl-C] _end_now's exit with 130;
-	# [SIGTERM] _end_now ending by the signal (_end_by); [pool-left] a run that left a pool behind, its own status; [worker] a
-	# pool worker a stop ends (_end_by, which had the same pair).
+	# [SIGTERM] _end_now ending by the signal (_end_by); [no-stop] _end_now with no stop recorded, its own status (how a run
+	# that left a pool behind ends); [worker] a pool worker a stop ends (_end_by, which had the same pair).
 	proc = _run(END, [how], stdout=None, stderr=subprocess.PIPE, preexec_fn=_closed_stdout)
-	assert proc.returncode == {'Ctrl-C': 130, 'pool-left': 0}.get(how, -15), (proc.returncode, proc.stderr)
+	assert proc.returncode == {'Ctrl-C': 130, 'no-stop': 0}.get(how, -15), (proc.returncode, proc.stderr)
 	assert proc.stderr == b'Warning: a whole line\na part of a line', proc.stderr
 
 
@@ -95,6 +101,36 @@ def test_1001_a_stop_s_line_comes_after_the_lines_in_stderr_s_buffer(tmp_path, m
 	assert got == b'Warning: a whole line\na part of a line\nStopping: a stop line\n', got
 
 
+@posix_only
+def test_1001_a_stop_s_line_comes_after_the_text_in_stdout_s_buffer_on_one_pipe(monkeypatch):
+	# stdout and stderr one pipe (> log 2>&1): _say flushes stdout first, so text still in stdout's buffer is written before the
+	# stop's line, not after it. A guard: 10.00 flushed stdout first too; it fails where _say leaves stdout's flush out.
+	r, w = os.pipe()
+	saved = os.dup(2)
+	try:
+		os.dup2(w, 2)
+		err = hpcp._Stderr(io.BufferedWriter(io.FileIO(2, 'w', closefd=False)), None, encoding='utf-8', errors='backslashreplace')
+		out = hpcp._Stdout(io.BufferedWriter(io.FileIO(2, 'w', closefd=False)), None, encoding='utf-8', errors='backslashreplace')
+		monkeypatch.setattr(sys, 'stderr', err)
+		monkeypatch.setattr(sys, 'stdout', out)
+		try:
+			out.write('a stdout part')
+			hpcp._say('Stopping: a stop line')
+			err.flush()
+			out.flush()
+		finally:
+			monkeypatch.undo()
+			err.close()
+			out.close()
+	finally:
+		os.dup2(saved, 2)
+		os.close(saved)
+		os.close(w)
+	with io.FileIO(r, 'r') as pipe:
+		got = pipe.read()
+	assert got == b'a stdout part\nStopping: a stop line\n', got
+
+
 # The cleanup of a run, stopped by a real SIGINT: hpcp's handler (_stop) records it and says so (_say_stopping), with lines in
 # stderr's buffer.
 SIGINT_IN_THE_CLEANUP = r'''
@@ -102,6 +138,7 @@ import os, signal, sys
 sys.path.insert(0, sys.argv[1])
 import hpcp
 hpcp._MAIN_PID = os.getpid()
+signal.signal(signal.SIGINT, signal.default_int_handler)  # a parent that ignores SIGINT (nohup, a background job) leaves it so here
 hpcp._install_stops()
 hpcp._escape_unencodable_stdout()
 print('Warning: a whole line', file=sys.stderr)
@@ -132,7 +169,7 @@ class _Reentrant(io.StringIO):
 @posix_only
 def test_1001_a_stop_s_line_is_written_where_stderr_s_flush_is_refused(monkeypatch):
 	# Where the signal lands inside a write to stderr, the stream's flush from the handler is refused (RuntimeError): the line is
-	# written all the same, ahead of what the buffer holds, as in 10.00. A guard: 10.00 did not flush stderr there at all.
+	# written all the same, as in 10.00. A guard: 10.00 did not flush stderr there at all.
 	r, w = os.pipe()
 	saved = os.dup(2)
 	try:
@@ -224,7 +261,7 @@ def test_1001_a_stream_that_cannot_be_written_at_the_descriptor_limit_raises_not
 			else:
 				where = dict(stdout=w, stderr=log)
 			proc = subprocess.run([sys.executable] + ['-u'] * unbuffered + ['-c', AT_THE_LIMIT, os.path.dirname(HPCP), stream],
-				cwd=root, stdin=subprocess.DEVNULL, env=env, timeout=300, **where)
+				cwd=root, stdin=subprocess.DEVNULL, env=env, timeout=TIMEOUT, **where)
 	finally:
 		os.close(w)
 	with open(root + '/stderr.log', 'rb') as handle:
@@ -240,7 +277,6 @@ def test_1001_a_stream_that_cannot_be_written_at_the_descriptor_limit_raises_not
 
 # ---- A closed stdout's flush skipped what came after it ----
 
-@posix_only
 def test_1001_a_stopped_pool_worker_writes_its_stderr_lines_with_stdout_closed(monkeypatch):
 	# A pool worker a stop ends during its task writes the lines it holds (_write_task_lines). 10.00 flushed stdout in the
 	# suppress that wrote each stderr line, so with stdout closed (>&-) none of them was written.
@@ -255,7 +291,6 @@ def test_1001_a_stopped_pool_worker_writes_its_stderr_lines_with_stdout_closed(m
 	assert err.getvalue() == 'Error copying a to b\nCopy failed: c\n', err.getvalue()
 
 
-@posix_only
 def test_1001_a_pool_job_s_space_warning_is_written_with_stdout_closed(tmp_path, monkeypatch):
 	# A pool job writes its space warning at once, before cp (_space_warning). 10.00 flushed stdout in the suppress that wrote it,
 	# so with stdout closed (>&-) the warning was not written.
@@ -272,7 +307,6 @@ def test_1001_a_pool_job_s_space_warning_is_written_with_stdout_closed(tmp_path,
 	assert err.getvalue().startswith('Space warning: %s has ' % tmp_path) and err.getvalue().endswith('again.\n'), err.getvalue()
 
 
-@posix_only
 def test_1001_the_space_warnings_repeat_raises_nothing_with_stdout_closed(monkeypatch):
 	# At a run's end its space warnings are repeated on stderr (_repeat_space_warnings), after a flush of stdout that 10.00 made
 	# bare: with stdout closed (>&-) it raised AttributeError out of hpcp(), and the run ended 1 with a traceback, the repeat
