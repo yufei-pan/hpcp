@@ -432,12 +432,20 @@ def test_1001_main_points_each_closed_standard_descriptor_at_devnull_that_a_chil
 # The shells' `>&- 2>&-`, `<&- 2>&-`, `<&- >&-` and `<&- >&- 2>&-`.
 COPY_CLOSED = {'out+err': (1, 2), 'in+err': (0, 2), 'in+out': (0, 1), 'all': (0, 1, 2)}
 
-# A program that calls hpcp(): it does not go through main().
+# A program that calls hpcp(): it does not go through main(). It reports which of descriptors 0 to 2 are os.devnull afterwards.
 LIBRARY = r'''
-import sys
+import json, os, sys
 sys.path.insert(0, sys.argv[1])
 import hpcp
-sys.exit(hpcp.hpcp('src/', ['dst/'], single_thread=True) or 0)
+rc = hpcp.hpcp('src/', ['dst/'], single_thread=True)
+def devnull(fd):
+	try:
+		return os.path.samestat(os.fstat(fd), os.stat(os.devnull))
+	except OSError:
+		return False
+with open('report.json', 'w') as handle:
+	json.dump([devnull(fd) for fd in (0, 1, 2)], handle)
+sys.exit(rc or 0)
 '''
 
 
@@ -492,6 +500,10 @@ def test_1001_a_serial_copy_with_standard_descriptors_closed_is_right(tmp_path, 
 	proc = subprocess.run(command, cwd=root, env=env, stdin=subprocess.DEVNULL, timeout=TIMEOUT, **_where(closed))
 	assert proc.returncode == 0, (proc.returncode, proc.stderr)
 	assert _trees_differ(root) == []
+	if how == 'library':
+		# What the program is left with: os.devnull at each of the standard descriptors it had closed.
+		with open(root + '/report.json') as handle:
+			assert [fd for fd, null in enumerate(json.load(handle)) if fd in closed and not null] == []
 
 
 # A pooled run in a program that sets the start method that execs its workers (spawn, forkserver) and calls main(); cp is a
