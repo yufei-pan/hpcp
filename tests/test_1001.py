@@ -8,6 +8,7 @@ it guards what 10.00 already gets right.'''
 import io
 import json
 import os
+import select
 import signal
 import stat
 import subprocess
@@ -382,28 +383,34 @@ hpcp.main()
 CLOSED = {'out+err': (1, 2), 'in+err': (0, 2), 'all': (0, 1, 2), 'out': (1,)}
 
 
-def _close(numbers):
+def _close(numbers, stoppable=False):
+	'''A preexec_fn that closes descriptors numbers in the child, and with stoppable gives it SIGINT's default action and lets it in:
+	a parent that ignores or blocks SIGINT (a background job of a non-interactive shell) leaves it so, and hpcp keeps an ignored one.'''
 	def close():
+		if stoppable:
+			signal.signal(signal.SIGINT, signal.SIG_DFL)
+			signal.pthread_sigmask(signal.SIG_UNBLOCK, [signal.SIGINT])
 		for number in numbers:
 			os.close(number)
 	return close
 
 
-def _where(closed):
+def _where(closed, stoppable=False):
 	'''The stdout and stderr arguments of a child that has descriptors closed (None where preexec_fn closes it), the rest piped.'''
-	return dict(stdout=None if 1 in closed else subprocess.PIPE, stderr=None if 2 in closed else subprocess.PIPE, preexec_fn=_close(closed))
+	return dict(stdout=None if 1 in closed else subprocess.PIPE, stderr=None if 2 in closed else subprocess.PIPE,
+		preexec_fn=_close(closed, stoppable))
 
 
 @posix_only
 @pytest.mark.parametrize('shape', sorted(CLOSED))
 def test_1001_main_points_each_closed_standard_descriptor_at_devnull_for_itself_only(tmp_path, shape):
 	# Each of descriptors 0 to 2 that is closed at the start is open once main() has begun, so the first files hpcp opens take
-	# numbers above 2 and a stop's line (descriptor 2) lands in os.devnull, in no file (10.00 and 10.01's earlier builds: the
-	# files took the free numbers, and the line went into the one that took 2). Not inheritable, so a child that inherits its
-	# parent's descriptors holds the ones that were open at the start and no more, as before; sys.stdin, sys.stdout and
-	# sys.stderr, which Python made None for the closed ones, stay None. [out+err] and [in+err] are the shapes where a stop's
-	# line has a free descriptor 2 to land in (the kept os.devnull is not opened for them in the first, and takes descriptor 0
-	# in the second); [all] has all three; [out] one closed descriptor, which 10.01's earlier build held already.
+	# numbers above 2 and a stop's line (descriptor 2) lands in os.devnull, in no file (10.00: the files took the free numbers,
+	# and the line went into the one that took 2). Not inheritable, so a child that inherits its parent's descriptors holds the
+	# ones that were open at the start and no more, as before; sys.stdin, sys.stdout and sys.stderr, which Python made None for
+	# the closed ones, stay None. [out+err] and [in+err] are the shapes where descriptor 2 was free for a file (the kept
+	# os.devnull, opened as the streams are wrapped, is not opened at all in the first, and took descriptor 0 in the second);
+	# [all] has all three closed; [out] one closed descriptor.
 	closed = CLOSED[shape]
 	proc = _run(START, [str(tmp_path)], **_where(closed))
 	assert proc.returncode == 0, (proc.returncode, proc.stderr)
@@ -416,16 +423,16 @@ def test_1001_main_points_each_closed_standard_descriptor_at_devnull_for_itself_
 	assert report['streams_none'] == [fd in closed for fd in (0, 1, 2)], report
 
 
-# A serial copy whose cp is a stand-in that waits: it marks its start, and stopped (SIGTERM, as hpcp stops cp) marks that and
-# waits for the test's go before it ends, so the test sends the second stop while hpcp is in the cleanup waiting for cp.
+# A serial copy whose cp is a stand-in that waits: it marks its start, and stopped (SIGTERM, as hpcp stops cp) it marks that and
+# waits for the test's go before it ends, so the test sends the second stop while hpcp is in the cleanup waiting for cp. Each
+# wait ends by itself (10 s for the first stop, 30 s for go), so a stand-in the test did not get to finish does not stay.
 SLOW_CP = '''#!/bin/sh
 case "$*" in
 */src/*)
-	sleep 300 </dev/null >/dev/null 2>&1 &
-	pid=$!
-	trap 'kill $pid; touch %(root)s/trapped; while [ ! -e %(root)s/go ]; do sleep 0.05; done; exit 143' TERM INT
+	trap 'touch %(root)s/trapped; n=0; while [ ! -e %(root)s/go ] && [ $n -lt 600 ]; do sleep 0.05; n=$((n+1)); done; exit 143' TERM INT
 	touch %(root)s/started
-	wait
+	n=0
+	while [ $n -lt 200 ]; do sleep 0.05; n=$((n+1)); done
 	;;
 *) exec cp "$@";;
 esac
@@ -458,11 +465,11 @@ def _held_files(pid):
 @pytest.mark.parametrize('shape', ['out+err', 'in+err', 'stderr-open'])
 def test_1001_a_stop_s_line_lands_in_no_file_with_standard_descriptors_closed(tmp_path, shape):
 	# A serial copy stopped twice, as a second Ctrl-C does, while cp ends (hpcp then says 'Stopping: cleaning up first ...' on
-	# descriptor 2): with stderr closed and stdout (`>&- 2>&-`) or stdin (`<&- 2>&-`) closed too, 10.00 and 10.01's earlier builds
-	# had no os.devnull at descriptor 2, so the first files hpcp opened took the free numbers and the line was written into one
-	# (here, a file the process holds open; in a pool, the pool's pipe). Now descriptor 2 is os.devnull and the line goes there.
-	# [stderr-open] is the control: stderr a pipe, the line arrives on it once, so the two stops land as the test means and the
-	# other two shapes could have shown the line.
+	# descriptor 2): with stderr closed and stdout (`>&- 2>&-`) or stdin (`<&- 2>&-`) closed too, 10.00 had no os.devnull at
+	# descriptor 2, so the first files hpcp opened took the free numbers and the line was written into one (here, a file the
+	# process holds open; in a pool, the pool's pipe). Now descriptor 2 is os.devnull and the line goes there. [stderr-open] is
+	# the control: stderr a pipe, and the line is on it when the other two shapes are looked at, so the two stops land as the
+	# test means and the wait is long enough for the line to have been written.
 	root = os.path.realpath(str(tmp_path))
 	os.makedirs(root + '/src')
 	with open(root + '/src/f0', 'w') as handle:
@@ -474,19 +481,27 @@ def test_1001_a_stop_s_line_lands_in_no_file_with_standard_descriptors_closed(tm
 	env['CP_PATH'] = root + '/slow-cp'
 	closed = {'out+err': (1, 2), 'in+err': (0, 2), 'stderr-open': ()}[shape]
 	proc = subprocess.Popen([sys.executable, HPCP, 'src/', '-d', 'dst/', '-s'], cwd=root, env=env, stdin=subprocess.DEVNULL,
-		**_where(closed))
+		**_where(closed, stoppable=True))
 	try:
 		_wait_for(root + '/started', proc)
 		proc.send_signal(signal.SIGINT)
 		_wait_for(root + '/trapped', proc)
 		proc.send_signal(signal.SIGINT)
-		time.sleep(0.5)  # the handler of the second stop has run (the control shows it did)
+		time.sleep(0.5)  # for the second stop's handler to run
+		early = b''
+		while shape == 'stderr-open' and select.select([proc.stderr], [], [], 0)[0]:
+			chunk = os.read(proc.stderr.fileno(), 65536)
+			if not chunk:
+				break
+			early += chunk
 		held = _held_files(proc.pid)
 		two = os.readlink('/proc/%d/fd/2' % proc.pid)
 		with open(root + '/go', 'w'):
 			pass
 		out, err = proc.communicate(timeout=TIMEOUT)
 	finally:
+		with open(root + '/go', 'w'):
+			pass  # the stand-in ends where the test did not get so far
 		if proc.poll() is None:
 			proc.kill()
 			proc.wait()
@@ -496,4 +511,4 @@ def test_1001_a_stop_s_line_lands_in_no_file_with_standard_descriptors_closed(tm
 	# run (a pipe, a device) would.
 	assert shape == 'stderr-open' or two == os.devnull, two
 	if shape == 'stderr-open':
-		assert err.count(b'Stopping: cleaning up first ') == 1, err
+		assert early.count(b'Stopping: cleaning up first ') == 1 and err.count(b'Stopping: cleaning up first ') == 0, (early, err)

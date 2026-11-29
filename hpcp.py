@@ -1337,8 +1337,8 @@ def _say(text):
 	try:
 		_write_whole(2, data)
 	except OSError as e:
-		# Only hpcp's own stderr: where stderr is closed, descriptor 2 may be a file an open() took, which a redirect must not
-		# replace.
+		# Only hpcp's own stderr: where stderr is closed, descriptor 2 may be a file an open() took (main() points it at os.devnull,
+		# but a program that calls hpcp() has its own), which a redirect must not replace.
 		if isinstance(sys.stderr, _Stderr):
 			_stderr_gone(2, e)
 			with contextlib.suppress(OSError):
