@@ -686,6 +686,11 @@ def test_1001_a_stop_s_line_lands_in_no_file_with_standard_descriptors_closed(tm
 		**_where(closed, stoppable=True))
 	try:
 		_wait_for(root + '/started', proc)
+		# The stand-in runs, but hpcp may not yet have its command: a Ctrl-C that lands while Popen starts it (Python 3.11 and
+		# later) ends hpcp at once with the command running on, never stopped (multiCMD's docs/limitations.md). On a host with
+		# 190 runnable processes to 32 threads that was 5 runs in 3,000, hpcp ending 5 to 10 ms after the signal; 0.5 s is 50
+		# times the longer.
+		time.sleep(0.5)
 		proc.send_signal(signal.SIGINT)
 		_wait_for(root + '/trapped', proc)
 		proc.send_signal(signal.SIGINT)
