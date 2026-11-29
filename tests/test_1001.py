@@ -44,6 +44,8 @@ import hpcp
 hpcp._escape_unencodable_stdout()
 sys.stderr.write('Warning: a whole line\n')
 sys.stderr.write('a part of a line')
+if sys.stdout is not None:
+	sys.stdout.write('a part of stdout')
 how = sys.argv[2]
 if how == 'worker':
 	hpcp._end_by(signal.SIGTERM)
@@ -63,6 +65,17 @@ def test_1001_a_stopped_run_with_stdout_closed_writes_what_stderr_s_buffer_holds
 	proc = _run(END, [how], stdout=None, stderr=subprocess.PIPE, preexec_fn=_closed_stdout)
 	assert proc.returncode == {'Ctrl-C': 130, 'no-stop': 0}.get(how, -15), (proc.returncode, proc.stderr)
 	assert proc.stderr == b'Warning: a whole line\na part of a line', proc.stderr
+
+
+@posix_only
+@pytest.mark.parametrize('how', ['Ctrl-C', 'SIGTERM', 'no-stop', 'worker'])
+def test_1001_a_stopped_run_writes_what_stdout_s_buffer_holds(how):
+	# The same ends with stdout a pipe too, and a part of a line in its buffer: os._exit (or the signal's default action) would
+	# drop it, so it is flushed first. A guard: 10.00 flushed stdout there too; it fails where _end_now ([Ctrl-C], [no-stop]) or
+	# _end_by ([worker]) leaves out stdout's flush ([SIGTERM] goes through both, so either one writes it).
+	proc = _run(END, [how], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+	assert proc.returncode == {'Ctrl-C': 130, 'no-stop': 0}.get(how, -15), (proc.returncode, proc.stderr)
+	assert (proc.stdout, proc.stderr) == (b'a part of stdout', b'Warning: a whole line\na part of a line'), (proc.stdout, proc.stderr)
 
 
 # ---- A stop's line after the lines in stderr's buffer ----
