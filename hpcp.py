@@ -17248,6 +17248,22 @@ def _end_now(rc):
 		_end_by(_STOPPED)
 	os._exit(ERROR_TO_RETURNCODE_TABLE['Keyboard Interrupt'] if _STOPPED is not None else rc)
 
+def _hold_standard_descriptors():
+	"""Each of descriptors 0, 1 and 2 that is closed (<&-, >&-, 2>&-) pointed at os.devnull, before anything else opens a file:
+	the first files hpcp opens would take those numbers, and a stop's line, which _say writes straight to descriptor 2, would go
+	into one (a copy's destination file, a pool's pipe, a disk patch's target or device). Not inheritable (os.open's default),
+	so cp sees them closed as it did; sys.stdin, sys.stdout and sys.stderr, which Python made None for them, stay None, so every
+	closed-stream path is as before. In order, so each open takes the number it is for, the lowest free. A pool worker that forks
+	has these; one that execs (forkserver, spawn) starts with them closed as before, and multiprocessing's own start-up takes the
+	free numbers before any of hpcp's code runs there; the workers write no stop line. Where os.devnull cannot be opened the
+	descriptors stay closed."""
+	with contextlib.suppress(OSError):
+		for fd in (0, 1, 2):
+			try:
+				os.fstat(fd)
+			except OSError:
+				os.open(os.devnull, os.O_RDWR)
+
 def main():
 	global RANDOM_DESTINATION_SELECTION, _MAIN_PID
 	# A stop runs Ctrl-C's cleanup here too: a serial run copies in this process, and hpcp() cleans up mounts in a finally.
@@ -17255,6 +17271,8 @@ def main():
 	_MAIN_PID = os.getpid()
 	rtnCode = 0
 	try:
+		# First, before anything opens a file. A stop landing in it raises Python's own KeyboardInterrupt, caught below.
+		_hold_standard_descriptors()
 		# In the try: a stop landing while the later stops go in raises from the first one's handler (_stop), inside
 		# signal.signal, and ends the run quietly as any stop before hpcp() does.
 		_install_stops()

@@ -2,11 +2,17 @@
 stderr's buffer; a stop's line came before the lines in stderr's buffer; at the descriptor limit, a stream that cannot be
 written raised. And what the build found of the first one's cause, a flush of a closed stdout (>&-) that skipped what came
 after it: a stopped pool worker's lines and a pool job's space warning were not written, and the space warnings' repeat ended
-the run 1 with a traceback. Each test fails on 10.00 unless it says it guards what 10.00 already gets right.'''
+the run 1 with a traceback. And the standard descriptors closed at the start (`>&- 2>&-`, `<&- 2>&-`): the first files hpcp opened
+took their numbers, and a stop's line, written straight to descriptor 2, went into one. Each test fails on 10.00 unless it says
+it guards what 10.00 already gets right.'''
 import io
+import json
 import os
+import signal
+import stat
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -151,7 +157,8 @@ import os, signal, sys
 sys.path.insert(0, sys.argv[1])
 import hpcp
 hpcp._MAIN_PID = os.getpid()
-signal.signal(signal.SIGINT, signal.default_int_handler)  # a parent that ignores SIGINT (nohup, a background job) leaves it so here
+signal.signal(signal.SIGINT, signal.default_int_handler)  # a parent that ignores SIGINT (a background job of a non-interactive shell) leaves it so here
+signal.pthread_sigmask(signal.SIG_UNBLOCK, [signal.SIGINT])  # a parent that blocks SIGINT leaves it blocked here, the kill pending
 hpcp._install_stops()
 hpcp._escape_unencodable_stdout()
 print('Warning: a whole line', file=sys.stderr)
@@ -331,3 +338,162 @@ def test_1001_the_space_warnings_repeat_raises_nothing_with_stdout_closed(monkey
 	hpcp._repeat_space_warnings()
 	assert err.getvalue() == '\nSpace warnings in this run (repeated from above):\nSpace warning: /t has 1.00 MiB free\n', err.getvalue()
 	assert hpcp.ERRORS == ['Copy failed: x'], hpcp.ERRORS
+
+
+# ---- The standard descriptors closed at the start ----
+
+# hpcp's main() with its arguments read by a stand-in that does what a run's first files do (opens two, which take the lowest
+# free descriptors) and writes a stop's line (_say, straight to descriptor 2); the report says which of descriptors 0 to 2 are
+# open and inheritable, which descriptors the files took, what they hold, and which of 0 to 2 a child that inherits its parent's
+# descriptors holds.
+START = r"""
+import json, os, subprocess, sys
+sys.path.insert(0, sys.argv[1])
+import hpcp
+where = sys.argv[2]
+def is_open(fd):
+	try:
+		os.fstat(fd)
+		return True
+	except OSError:
+		return False
+def stand_in():
+	standard = [fd for fd in (0, 1, 2) if is_open(fd)]
+	inheritable = [fd for fd in standard if os.get_inheritable(fd)]
+	files = [open('%s/f%d' % (where, number), 'w') for number in range(2)]
+	hpcp._say('Stopping: a stop line')
+	for handle in files:
+		handle.flush()
+	child = subprocess.run([sys.executable, '-c', 'import os, sys\n'
+		'def is_open(fd):\n try:\n  os.fstat(fd)\n  return True\n except OSError:\n  return False\n'
+		'sys.exit(sum(1 << fd for fd in (0, 1, 2) if is_open(fd)))'], stdin=None, stdout=None, stderr=None)
+	report = dict(standard=standard, inheritable=inheritable, files=[handle.fileno() for handle in files],
+		held=[open(handle.name).read() for handle in files], child=child.returncode,
+		streams_none=[sys.stdin is None, sys.stdout is None, sys.stderr is None])
+	with open(where + '/report.json', 'w') as handle:
+		json.dump(report, handle)
+	raise SystemExit(0)
+hpcp.get_args = stand_in
+sys.argv = ['hpcp']
+hpcp.main()
+"""
+
+# The descriptors closed at the start, as the shell's `>&- 2>&-`, `<&- 2>&-`, `<&- >&- 2>&-` and `>&-`.
+CLOSED = {'out+err': (1, 2), 'in+err': (0, 2), 'all': (0, 1, 2), 'out': (1,)}
+
+
+def _close(numbers):
+	def close():
+		for number in numbers:
+			os.close(number)
+	return close
+
+
+def _where(closed):
+	'''The stdout and stderr arguments of a child that has descriptors closed (None where preexec_fn closes it), the rest piped.'''
+	return dict(stdout=None if 1 in closed else subprocess.PIPE, stderr=None if 2 in closed else subprocess.PIPE, preexec_fn=_close(closed))
+
+
+@posix_only
+@pytest.mark.parametrize('shape', sorted(CLOSED))
+def test_1001_main_points_each_closed_standard_descriptor_at_devnull_for_itself_only(tmp_path, shape):
+	# Each of descriptors 0 to 2 that is closed at the start is open once main() has begun, so the first files hpcp opens take
+	# numbers above 2 and a stop's line (descriptor 2) lands in os.devnull, in no file (10.00 and 10.01's earlier builds: the
+	# files took the free numbers, and the line went into the one that took 2). Not inheritable, so a child that inherits its
+	# parent's descriptors holds the ones that were open at the start and no more, as before; sys.stdin, sys.stdout and
+	# sys.stderr, which Python made None for the closed ones, stay None. [out+err] and [in+err] are the shapes where a stop's
+	# line has a free descriptor 2 to land in (the kept os.devnull is not opened for them in the first, and takes descriptor 0
+	# in the second); [all] has all three; [out] one closed descriptor, which 10.01's earlier build held already.
+	closed = CLOSED[shape]
+	proc = _run(START, [str(tmp_path)], **_where(closed))
+	assert proc.returncode == 0, (proc.returncode, proc.stderr)
+	with open(str(tmp_path / 'report.json')) as handle:
+		report = json.load(handle)
+	was_open = [fd for fd in (0, 1, 2) if fd not in closed]
+	assert report['standard'] == [0, 1, 2] and report['inheritable'] == was_open, report
+	assert min(report['files']) > 2 and report['held'] == ['', ''], report
+	assert report['child'] == sum(1 << fd for fd in was_open), report
+	assert report['streams_none'] == [fd in closed for fd in (0, 1, 2)], report
+
+
+# A serial copy whose cp is a stand-in that waits: it marks its start, and stopped (SIGTERM, as hpcp stops cp) marks that and
+# waits for the test's go before it ends, so the test sends the second stop while hpcp is in the cleanup waiting for cp.
+SLOW_CP = '''#!/bin/sh
+case "$*" in
+*/src/*)
+	sleep 300 </dev/null >/dev/null 2>&1 &
+	pid=$!
+	trap 'kill $pid; touch %(root)s/trapped; while [ ! -e %(root)s/go ]; do sleep 0.05; done; exit 143' TERM INT
+	touch %(root)s/started
+	wait
+	;;
+*) exec cp "$@";;
+esac
+'''
+
+
+def _wait_for(path, proc):
+	'''Until path exists, or fail where hpcp has ended (or TIMEOUT seconds have passed) without it.'''
+	deadline = time.monotonic() + TIMEOUT
+	while not os.path.exists(path):
+		assert proc.poll() is None and time.monotonic() < deadline, 'hpcp ended before %s: %s' % (path, proc.poll())
+		time.sleep(0.01)
+
+
+def _held_files(pid):
+	'''{descriptor: the bytes of the file} for each regular file process pid holds open, deleted ones too (/proc, Linux).'''
+	held = {}
+	for name in os.listdir('/proc/%d/fd' % pid):
+		path = '/proc/%d/fd/%s' % (pid, name)
+		try:
+			if stat.S_ISREG(os.stat(path).st_mode):
+				with open(path, 'rb') as handle:
+					held[name] = handle.read(1 << 20)
+		except OSError:
+			pass  # a descriptor that has gone since the listing, or one the test may not read
+	return held
+
+
+@pytest.mark.skipif(not os.path.isdir('/proc/self/fd'), reason="/proc lists and reads the files hpcp holds open")
+@pytest.mark.parametrize('shape', ['out+err', 'in+err', 'stderr-open'])
+def test_1001_a_stop_s_line_lands_in_no_file_with_standard_descriptors_closed(tmp_path, shape):
+	# A serial copy stopped twice, as a second Ctrl-C does, while cp ends (hpcp then says 'Stopping: cleaning up first ...' on
+	# descriptor 2): with stderr closed and stdout (`>&- 2>&-`) or stdin (`<&- 2>&-`) closed too, 10.00 and 10.01's earlier builds
+	# had no os.devnull at descriptor 2, so the first files hpcp opened took the free numbers and the line was written into one
+	# (here, a file the process holds open; in a pool, the pool's pipe). Now descriptor 2 is os.devnull and the line goes there.
+	# [stderr-open] is the control: stderr a pipe, the line arrives on it once, so the two stops land as the test means and the
+	# other two shapes could have shown the line.
+	root = os.path.realpath(str(tmp_path))
+	os.makedirs(root + '/src')
+	with open(root + '/src/f0', 'w') as handle:
+		handle.write('x')
+	with open(root + '/slow-cp', 'w') as handle:
+		handle.write(SLOW_CP % dict(root=root))
+	os.chmod(root + '/slow-cp', 0o755)
+	env = {k: v for k, v in os.environ.items() if k not in ('PYTHONUNBUFFERED', 'CP_PATH')}
+	env['CP_PATH'] = root + '/slow-cp'
+	closed = {'out+err': (1, 2), 'in+err': (0, 2), 'stderr-open': ()}[shape]
+	proc = subprocess.Popen([sys.executable, HPCP, 'src/', '-d', 'dst/', '-s'], cwd=root, env=env, stdin=subprocess.DEVNULL,
+		**_where(closed))
+	try:
+		_wait_for(root + '/started', proc)
+		proc.send_signal(signal.SIGINT)
+		_wait_for(root + '/trapped', proc)
+		proc.send_signal(signal.SIGINT)
+		time.sleep(0.5)  # the handler of the second stop has run (the control shows it did)
+		held = _held_files(proc.pid)
+		two = os.readlink('/proc/%d/fd/2' % proc.pid)
+		with open(root + '/go', 'w'):
+			pass
+		out, err = proc.communicate(timeout=TIMEOUT)
+	finally:
+		if proc.poll() is None:
+			proc.kill()
+			proc.wait()
+	assert proc.returncode == 130, (proc.returncode, err)
+	assert held and not [name for name, data in held.items() if b'Stopping' in data], held
+	# Descriptor 2 itself: a directory (10.01's earlier build with `<&- 2>&-`) takes no line, but what takes the number in another
+	# run (a pipe, a device) would.
+	assert shape == 'stderr-open' or two == os.devnull, two
+	if shape == 'stderr-open':
+		assert err.count(b'Stopping: cleaning up first ') == 1, err
