@@ -1331,14 +1331,15 @@ def _say(text):
 	print's lines that wait in stderr's buffer, as 3.6 to 3.8 keep them for a pipe or a file, come before it: 10.00 wrote it ahead
 	of them). Where the signal that says it landed inside a write to stderr, that flush is refused (a reentrant call) and the
 	line comes first, as in 10.00. On hpcp's own stderr (_Stderr) that cannot be written, _stderr_gone answers as it does for
-	the stream, and the line is written again."""
+	the stream, and the line is written again. Not written where stderr is closed (None)."""
 	_flush(sys.stdout, sys.stderr)
+	if sys.stderr is None:
+		return  # closed (2>&-): descriptor 2 is os.devnull or, in a program that calls hpcp(), may be a file of its own
 	data = ('\n' + text + '\n').encode(errors='backslashreplace')
 	try:
 		_write_whole(2, data)
 	except OSError as e:
-		# Only hpcp's own stderr: where stderr is closed, descriptor 2 may be a file an open() took (main() points it at os.devnull,
-		# but a program that calls hpcp() has its own), which a redirect must not replace.
+		# Only hpcp's own stderr: where the program put its own stream in its place, descriptor 2 is not ours to redirect.
 		if isinstance(sys.stderr, _Stderr):
 			_stderr_gone(2, e)
 			with contextlib.suppress(OSError):
@@ -16420,6 +16421,8 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 			bytes_rate_limit = None, files_rate_limit = None,target_file_system = None, no_create_dir = False, content_only = False, command_timeout_limit = 0,
 			exit_not_enough_space = False,do_not_remove_files_while_listing = False,no_fs_param_mirror = False,
 			get_diff_image = None, load_diff_image = None, force_apply = False, write_beside = False, read_before_write = False):
+	# Before anything opens a file (main() has done it already; a program that calls hpcp() has not).
+	_hold_standard_descriptors()
 	# First of all, before any state or destination is touched: the sizes are read once (_read_size), and one that cannot be
 	# read ends the run as a usage error (241). From here on each is a whole number, or None when unset.
 	(bytes_rate_limit, files_rate_limit, dest_image_size, dd_resize), notes, bad = _read_sizes(bytes_rate_limit, files_rate_limit, dest_image_size, dd_resize)
@@ -17146,7 +17149,10 @@ class _Stdout(io.TextIOWrapper):
 				then()
 
 	def _reader_gone(self, error):
-		if not isinstance(error, BrokenPipeError):
+		# Descriptor 2 only where there is a sys.stderr: with none (2>&-) it is os.devnull or, in a program that calls hpcp(), a
+		# file of its own, which gets no note and is not pointed elsewhere.
+		has_stderr = sys.stderr is not None
+		if has_stderr and not isinstance(error, BrokenPipeError):
 			with contextlib.suppress(OSError):
 				_write_whole(2, f'hpcp: cannot write to stdout ({error.strerror or error}): its output is dropped from here on\n'.encode(
 					errors='backslashreplace'))
@@ -17156,7 +17162,7 @@ class _Stdout(io.TextIOWrapper):
 			return
 		with contextlib.suppress(OSError):
 			out, err = os.fstat(fd), os.fstat(2)
-			if (out.st_dev, out.st_ino) == (err.st_dev, err.st_ino):
+			if has_stderr and (out.st_dev, out.st_ino) == (err.st_dev, err.st_ino):
 				os.dup2(devnull, 2)
 		with contextlib.suppress(OSError):
 			os.dup2(devnull, fd)
@@ -17249,21 +17255,23 @@ def _end_now(rc):
 	os._exit(ERROR_TO_RETURNCODE_TABLE['Keyboard Interrupt'] if _STOPPED is not None else rc)
 
 def _hold_standard_descriptors():
-	"""Each of descriptors 0, 1 and 2 that is closed (<&-, >&-, 2>&-) pointed at os.devnull, before anything else opens a file:
-	the first files hpcp opens would take those numbers, and a stop's line, which _say writes straight to descriptor 2, would go
-	into one (a copy's destination file, a pool's pipe, a disk patch's target or device). Not inheritable (os.open's default),
-	so a child that inherits its parent's descriptors finds them closed as before (cp never does: multiCMD gives it stdin, stdout
-	and stderr of its own); sys.stdin, sys.stdout and sys.stderr, which Python made None for them, stay None, so every
-	closed-stream path is as before. In order, so each open takes the number it is for, the lowest free. A pool worker that forks
-	has these; one that execs (forkserver, spawn) starts with them closed as before, and multiprocessing's own start-up takes the
-	free numbers before any of hpcp's code runs there; the workers write no stop line. Where os.devnull cannot be opened the
-	descriptors stay closed."""
+	"""Each of descriptors 0, 1 and 2 that is closed (<&-, >&-, 2>&-) pointed at os.devnull, called first in main() and in hpcp():
+	a file hpcp opened would take such a number, and a stop's line (_say writes straight to descriptor 2) would go into it
+	(a copy's destination file, a pool's pipe, a disk patch's target), and a file at 1 or 2 handed to cp (/proc/self/fd/N,
+	/dev/fd/N) is cp's own stdout or stderr there, so the copy goes into a pipe and the file stays empty. Inheritable, so a
+	process hpcp starts that execs (a forkserver or spawn pool worker, the resource tracker) starts with os.devnull at them
+	and nothing takes the numbers there (closed, multiprocessing's start-up and the first file did: wrong copies on Python 3.6
+	and 3.7); cp is given its own descriptors by multiCMD. sys.stdin, sys.stdout and sys.stderr, which Python made None for the
+	closed ones, stay None in this process, so every closed-stream path is as before. In order, so each open takes the number
+	it is for. A program that calls hpcp() keeps os.devnull at its free standard descriptors, and its children inherit them. A
+	number the program's own file took before hpcp() is not held: _say and _Stdout._reader_gone write to descriptor 2 only
+	where sys.stderr is not None. Where os.devnull cannot be opened the descriptors stay closed."""
 	with contextlib.suppress(OSError):
 		for fd in (0, 1, 2):
 			try:
 				os.fstat(fd)
 			except OSError:
-				os.open(os.devnull, os.O_RDWR)
+				os.set_inheritable(os.open(os.devnull, os.O_RDWR), True)
 
 def main():
 	global RANDOM_DESTINATION_SELECTION, _MAIN_PID
