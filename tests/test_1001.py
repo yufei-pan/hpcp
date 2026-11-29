@@ -2,11 +2,13 @@
 stderr's buffer; a stop's line came before the lines in stderr's buffer; at the descriptor limit, a stream that cannot be
 written raised. And what the build found of the first one's cause, a flush of a closed stdout (>&-) that skipped what came
 after it: a stopped pool worker's lines and a pool job's space warning were not written, and the space warnings' repeat ended
-the run 1 with a traceback. And the standard descriptors closed at the start (`>&- 2>&-`, `<&- 2>&-`): the first files hpcp opened
-took their numbers, and a stop's line, written straight to descriptor 2, went into one. Each test fails on 10.00 unless it says
-it guards what 10.00 already gets right.'''
+the run 1 with a traceback. And the standard descriptors closed at the start (`>&- 2>&-`, `<&- 2>&-`, ...): the first files hpcp
+opened took their numbers, a stop's line, written straight to descriptor 2, went into one, and a destination file under
+descriptor 1 or 2 that was handed to cp was cp's own stdout or stderr there (an empty file, exit 0). Each test fails on 10.00
+unless it says it guards what 10.00 already gets right.'''
 import io
 import json
+import multiprocessing
 import os
 import select
 import signal
@@ -346,7 +348,7 @@ def test_1001_the_space_warnings_repeat_raises_nothing_with_stdout_closed(monkey
 # hpcp's main() with its arguments read by a stand-in that does what a run's first files do (opens two, which take the lowest
 # free descriptors) and writes a stop's line (_say, straight to descriptor 2); the report says which of descriptors 0 to 2 are
 # open and inheritable, which descriptors the files took, what they hold, and which of 0 to 2 a child that inherits its parent's
-# descriptors holds.
+# descriptors finds open (bits 0 to 2 of its exit status) and as os.devnull (bits 3 to 5).
 START = r"""
 import json, os, subprocess, sys
 sys.path.insert(0, sys.argv[1])
@@ -367,7 +369,9 @@ def stand_in():
 		handle.flush()
 	child = subprocess.run([sys.executable, '-c', 'import os, sys\n'
 		'def is_open(fd):\n try:\n  os.fstat(fd)\n  return True\n except OSError:\n  return False\n'
-		'sys.exit(sum(1 << fd for fd in (0, 1, 2) if is_open(fd)))'], stdin=None, stdout=None, stderr=None)
+		'def null(fd):\n try:\n  return os.path.samestat(os.fstat(fd), os.stat(os.devnull))\n except OSError:\n  return False\n'
+		'sys.exit(sum(1 << fd for fd in (0, 1, 2) if is_open(fd)) + sum(8 << fd for fd in (0, 1, 2) if null(fd)))'],
+		stdin=None, stdout=None, stderr=None)
 	report = dict(standard=standard, inheritable=inheritable, files=[handle.fileno() for handle in files],
 		held=[open(handle.name).read() for handle in files], child=child.returncode,
 		streams_none=[sys.stdin is None, sys.stdout is None, sys.stderr is None])
@@ -403,24 +407,186 @@ def _where(closed, stoppable=False):
 
 @posix_only
 @pytest.mark.parametrize('shape', sorted(CLOSED))
-def test_1001_main_points_each_closed_standard_descriptor_at_devnull_for_itself_only(tmp_path, shape):
-	# Each of descriptors 0 to 2 that is closed at the start is open once main() has begun, so the first files hpcp opens take
-	# numbers above 2 and a stop's line (descriptor 2) lands in os.devnull, in no file (10.00: the files took the free numbers,
-	# and the line went into the one that took 2). Not inheritable, so a child that inherits its parent's descriptors holds the
-	# ones that were open at the start and no more, as before; sys.stdin, sys.stdout and sys.stderr, which Python made None for
-	# the closed ones, stay None. [out+err] and [in+err] are the shapes where descriptor 2 was free for a file (the kept
-	# os.devnull, opened as the streams are wrapped, is not opened at all in the first, and took descriptor 0 in the second);
-	# [all] has all three closed; [out] one closed descriptor.
+def test_1001_main_points_each_closed_standard_descriptor_at_devnull_that_a_child_inherits(tmp_path, shape):
+	# Each of descriptors 0 to 2 that is closed at the start is os.devnull once main() has begun, so the first files hpcp opens
+	# take numbers above 2 and a stop's line (descriptor 2) lands in os.devnull, in no file (10.00: the files took the free
+	# numbers, and the line went into the one that took 2). Inheritable, so a child that execs with its parent's descriptors (a
+	# forkserver or spawn pool worker, the resource tracker) finds all three open and each of the closed ones as os.devnull (10.01's
+	# first build held them non-inheritable: closed in the child, where multiprocessing's start-up took the numbers); sys.stdin,
+	# sys.stdout and sys.stderr, which Python made None for the closed ones, stay None. [out+err] and [in+err] are the shapes where
+	# descriptor 2 was free for a file (the kept os.devnull, opened as the streams are wrapped, is not opened at all in the first,
+	# and took descriptor 0 in the second); [all] has all three closed; [out] one closed descriptor.
 	closed = CLOSED[shape]
 	proc = _run(START, [str(tmp_path)], **_where(closed))
 	assert proc.returncode == 0, (proc.returncode, proc.stderr)
 	with open(str(tmp_path / 'report.json')) as handle:
 		report = json.load(handle)
-	was_open = [fd for fd in (0, 1, 2) if fd not in closed]
-	assert report['standard'] == [0, 1, 2] and report['inheritable'] == was_open, report
+	assert report['standard'] == [0, 1, 2] and report['inheritable'] == [0, 1, 2], report
 	assert min(report['files']) > 2 and report['held'] == ['', ''], report
-	assert report['child'] == sum(1 << fd for fd in was_open), report
+	assert report['child'] & 7 == 7 and all(report['child'] >> 3 & 1 << fd for fd in closed), report
 	assert report['streams_none'] == [fd in closed for fd in (0, 1, 2)], report
+
+
+# ---- A copy with standard descriptors closed, as the command line and as a program that calls hpcp() ----
+
+# The shells' `>&- 2>&-`, `<&- 2>&-`, `<&- >&-` and `<&- >&- 2>&-`.
+COPY_CLOSED = {'out+err': (1, 2), 'in+err': (0, 2), 'in+out': (0, 1), 'all': (0, 1, 2)}
+
+# A program that calls hpcp(): it does not go through main().
+LIBRARY = r'''
+import sys
+sys.path.insert(0, sys.argv[1])
+import hpcp
+sys.exit(hpcp.hpcp('src/', ['dst/'], single_thread=True) or 0)
+'''
+
+
+def _sources(root, text):
+	'''Files in root/src, at its top and in three directories, each holding text.'''
+	for directory in ('d0', 'd1', 'd2'):
+		os.makedirs('%s/src/%s' % (root, directory), exist_ok=True)
+		for number in range(4):
+			with open('%s/src/%s/f%d' % (root, directory, number), 'w') as handle:
+				handle.write('%s %s %d\n' % (text, directory, number) * 20)
+	for number in range(4):
+		with open('%s/src/t%d' % (root, number), 'w') as handle:
+			handle.write('%s top %d\n' % (text, number) * 20)
+
+
+def _trees_differ(root):
+	'''The files of root/src that root/dst lacks or holds other bytes of.'''
+	bad = []
+	for top, directories, files in os.walk(root + '/src'):
+		for name in files:
+			path = os.path.join(top, name)
+			other = root + '/dst' + path[len(root + '/src'):]
+			try:
+				with open(path, 'rb') as handle, open(other, 'rb') as copy:
+					if handle.read() != copy.read():
+						bad.append('content ' + other[len(root):])
+			except OSError:
+				bad.append('missing ' + other[len(root):])
+	return sorted(bad)
+
+
+@posix_only
+@pytest.mark.parametrize('update', [False, True], ids=['first', 'update'])
+@pytest.mark.parametrize('shape', sorted(COPY_CLOSED))
+@pytest.mark.parametrize('how', ['command-line', 'library'])
+def test_1001_a_serial_copy_with_standard_descriptors_closed_is_right(tmp_path, how, shape, update):
+	# A serial copy with two or all of descriptors 0 to 2 closed (an update too: the destination files are the ones that are
+	# there). 9.96 to 10.00: the first file hpcp opened for the destination took descriptor 1 or 2 and was handed to cp as
+	# /proc/self/fd/N, which in cp is its own stdout or stderr (a pipe multiCMD gives it), so the data went into that pipe: the
+	# file stayed empty or unchanged, exit 0 (Python 3.6 to 3.12, the command line; 10.01's first build, a program calling
+	# hpcp(); not seen on 3.14, where these rows guard). Now descriptors 0 to 2 are os.devnull before the first file opens, in
+	# main() and in hpcp(): the trees are equal.
+	root = os.path.realpath(str(tmp_path))
+	_sources(root, 'data')
+	env = {k: v for k, v in os.environ.items() if k not in ('PYTHONUNBUFFERED', 'CP_PATH')}
+	command = [sys.executable, HPCP, 'src/', '-d', 'dst/', '-s'] if how == 'command-line' else [sys.executable, '-c', LIBRARY, os.path.dirname(HPCP)]
+	if update:
+		first = subprocess.run(command, cwd=root, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=TIMEOUT)
+		assert first.returncode == 0 and not _trees_differ(root), (first.returncode, first.stderr)
+		_sources(root, 'changed and longer')
+	closed = COPY_CLOSED[shape]
+	proc = subprocess.run(command, cwd=root, env=env, stdin=subprocess.DEVNULL, timeout=TIMEOUT, **_where(closed))
+	assert proc.returncode == 0, (proc.returncode, proc.stderr)
+	assert _trees_differ(root) == []
+
+
+# A pooled run in a program that sets the start method that execs its workers (spawn, forkserver) and calls main(); cp is a
+# stand-in that notes what its parent (the hpcp process that runs it: a worker or the first process) holds at 0 to 2 and then
+# is cp (Linux: /proc).
+POOLED = r'''
+import multiprocessing, sys
+sys.path.insert(0, sys.argv[1])
+import hpcp
+multiprocessing.set_start_method(sys.argv[2], force=True)
+sys.argv = ['hpcp', 'src/', '-d', 'dst/', '-j', '3']
+hpcp.main()
+'''
+NOTING_CP = '''#!/bin/sh
+line="parent"
+for n in 0 1 2; do line="$line $n=$(readlink /proc/$PPID/fd/$n 2>/dev/null || echo closed)"; done
+echo "$line" >> %(log)s
+exec cp "$@"
+'''
+
+
+@posix_only
+@pytest.mark.parametrize('start', [m for m in ('spawn', 'forkserver') if m in multiprocessing.get_all_start_methods()])
+def test_1001_a_pooled_run_with_the_standard_descriptors_closed_starts_workers_that_have_them_at_devnull(tmp_path, start):
+	# A program that sets spawn or forkserver and calls main() with all three descriptors closed: the pool's workers are
+	# exec'd, and what they inherit is what the hold left them. 10.01's first build held them non-inheritable, so a worker started
+	# with them closed, and multiprocessing's start-up and the first file took the numbers: on Python 3.6 and 3.7 forkserver and
+	# on 3.6 to 3.7 spawn gave wrong copies (an empty file, exit 0), on later Pythons the numbers were taken by multiprocessing's
+	# own pipes and the cp that each worker starts found a pipe or a file where it expected os.devnull. Now the trees are equal and
+	# every cp's parent (a worker, or the first process) has os.devnull at 0, 1 and 2.
+	root = os.path.realpath(str(tmp_path))
+	_sources(root, 'data')
+	log = root + '/noted'
+	with open(root + '/cp-notes', 'w') as handle:
+		handle.write(NOTING_CP % dict(log=log))
+	os.chmod(root + '/cp-notes', 0o755)
+	env = {k: v for k, v in os.environ.items() if k not in ('PYTHONUNBUFFERED', 'CP_PATH')}
+	env['CP_PATH'] = root + '/cp-notes'
+	proc = subprocess.run([sys.executable, '-c', POOLED, os.path.dirname(HPCP), start], cwd=root, env=env, stdin=subprocess.DEVNULL,
+		timeout=TIMEOUT, **_where((0, 1, 2)))
+	assert proc.returncode == 0, (proc.returncode, proc.stderr)
+	assert _trees_differ(root) == []
+	if os.path.isdir('/proc/self/fd'):
+		with open(log) as handle:
+			noted = handle.read().splitlines()
+		assert noted and all(line == 'parent 0=/dev/null 1=/dev/null 2=/dev/null' for line in noted), noted
+
+
+# A program started with stderr closed that opens a file of its own, which takes descriptor 2, and then calls hpcp(): sys.stderr is
+# None, and descriptor 2 is its file. Then what hpcp writes to descriptor 2 itself: a stop's or a wait's line (_say), and the
+# note of a stdout that cannot be written (_Stdout._reader_gone, which also points descriptor 2 where stdout's file is).
+HOST_FILE = r'''
+import errno, json, os, sys
+sys.path.insert(0, sys.argv[1])
+host = os.open('host', os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+import hpcp
+hpcp._escape_unencodable_stdout()
+rc = hpcp.hpcp('src/', ['dst/'], single_thread=True) if sys.argv[2] == 'copy' else 0
+hpcp._say('Waiting for 1 worker(s) still finishing a file')
+sys.stdout._reader_gone(OSError(errno.ENOSPC, os.strerror(errno.ENOSPC)))
+with open('report.json', 'w') as handle:
+	json.dump(dict(host=host, rc=rc, stderr_is_none=sys.stderr is None, two_is_host=os.path.samestat(os.fstat(2), os.stat('host'))), handle)
+'''
+
+
+@posix_only
+@pytest.mark.parametrize('stdout', ['pipe', 'same-file'])
+def test_1001_hpcp_writes_nothing_to_descriptor_2_of_a_program_that_has_no_stderr(tmp_path, stdout):
+	# stderr closed at the start, so Python has no sys.stderr, and the program's own file took descriptor 2: _say (a stop's or a
+	# wait's line) wrote its line into that file, and _Stdout._reader_gone wrote its note into it (10.00 and the 10.01 builds before
+	# this: the same) and, where stdout is the same file, pointed descriptor 2 at os.devnull, so the program's file was replaced
+	# under it. Now neither touches descriptor 2 where sys.stderr is None; the library's copy is right. [pipe]: the file is only
+	# descriptor 2 (the line and the note); [same-file]: stdout is that file too (the redirect), and hpcp() is not called, as
+	# its own output would be in the file.
+	root = os.path.realpath(str(tmp_path))
+	os.makedirs(root + '/src')
+	with open(root + '/src/f', 'w') as handle:
+		handle.write('x\n')
+	env = {k: v for k, v in os.environ.items() if k not in ('PYTHONUNBUFFERED', 'CP_PATH')}
+	options = dict(stdout=subprocess.PIPE) if stdout == 'pipe' else dict(stdout=open(root + '/host', 'wb'))
+	try:
+		proc = subprocess.run([sys.executable, '-c', HOST_FILE, os.path.dirname(HPCP), 'copy' if stdout == 'pipe' else 'none'], cwd=root, env=env,
+			stdin=subprocess.DEVNULL, timeout=TIMEOUT, preexec_fn=_close((2,)), **options)
+	finally:
+		if stdout != 'pipe':
+			options['stdout'].close()
+	assert proc.returncode == 0, (proc.returncode, proc.stderr)
+	with open(root + '/report.json') as handle:
+		report = json.load(handle)
+	assert report['host'] == 2 and report['stderr_is_none'] and report['rc'] in (0, None) and report['two_is_host'], report
+	with open(root + '/host', 'rb') as handle:
+		assert handle.read() == b''
+	if stdout == 'pipe':
+		with open(root + '/dst/f') as handle:
+			assert handle.read() == 'x\n'
 
 
 # A serial copy whose cp is a stand-in that waits: it marks its start, and stopped (SIGTERM, as hpcp stops cp) it marks that and
