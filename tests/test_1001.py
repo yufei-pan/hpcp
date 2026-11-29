@@ -547,7 +547,7 @@ exec cp "$@"
 
 
 @posix_only
-@pytest.mark.parametrize('start', [m for m in ('fork', 'spawn', 'forkserver') if m in multiprocessing.get_all_start_methods()])
+@pytest.mark.parametrize('start', [pytest.param(m, marks=pytest.mark.skipif(m == 'fork' and sys.platform == 'darwin', reason='macOS starts workers with spawn (fork there can crash a child)')) for m in ('fork', 'spawn', 'forkserver') if m in multiprocessing.get_all_start_methods()])
 def test_1001_a_pooled_run_with_the_standard_descriptors_closed_starts_workers_that_have_them_at_devnull(tmp_path, start):
 	# A program that sets fork, spawn or forkserver and calls main() with all three descriptors closed. [fork] (Linux's default
 	# up to Python 3.13): a worker has its parent's descriptors, so without the hold it has the destination directory at 0 and the
@@ -687,9 +687,9 @@ def test_1001_a_stop_s_line_lands_in_no_file_with_standard_descriptors_closed(tm
 	try:
 		_wait_for(root + '/started', proc)
 		# The stand-in runs, but hpcp may not yet have its command: a Ctrl-C that lands while Popen starts it (Python 3.11 and
-		# later) ends hpcp at once with the command running on, never stopped (multiCMD's docs/limitations.md). On a host with
-		# 190 runnable processes to 32 threads that was 5 runs in 3,000, hpcp ending 5 to 10 ms after the signal; 0.5 s is 50
-		# times the longer.
+		# later) ends hpcp at once with the command running on, never stopped (multiCMD's docs/limitations.md). At a load
+		# average of about 190 on 32 threads that was 5 runs in 3,000 of the same steps without pytest; with 0.5 s, none in 600
+		# runs of this test's three shapes at that load.
 		time.sleep(0.5)
 		proc.send_signal(signal.SIGINT)
 		_wait_for(root + '/trapped', proc)
