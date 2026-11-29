@@ -527,7 +527,7 @@ def test_1001_a_serial_copy_with_standard_descriptors_closed_is_right(tmp_path, 
 		assert [fd for fd in closed if kinds[fd] not in ('null', 'urandom')] == [], kinds
 
 
-# A pooled run in a program that sets the start method that execs its workers (spawn, forkserver) and calls main(); cp is a
+# A pooled run in a program that sets the start method (fork, spawn or forkserver) and calls main(); cp is a
 # stand-in that notes what its parent (the hpcp process that runs it: a worker or the first process) holds at 0 to 2 and then
 # is cp (Linux: /proc).
 POOLED = r'''
@@ -547,14 +547,17 @@ exec cp "$@"
 
 
 @posix_only
-@pytest.mark.parametrize('start', [m for m in ('spawn', 'forkserver') if m in multiprocessing.get_all_start_methods()])
+@pytest.mark.parametrize('start', [m for m in ('fork', 'spawn', 'forkserver') if m in multiprocessing.get_all_start_methods()])
 def test_1001_a_pooled_run_with_the_standard_descriptors_closed_starts_workers_that_have_them_at_devnull(tmp_path, start):
-	# A program that sets spawn or forkserver and calls main() with all three descriptors closed: the pool's workers are
-	# exec'd, and what they inherit is what the hold left them. 10.01's first build held them non-inheritable, so a worker started
-	# with them closed, and multiprocessing's start-up and the first file took the numbers: on Python 3.6 and 3.7 forkserver and
-	# on 3.6 to 3.7 spawn gave wrong copies (an empty file, exit 0), on later Pythons the numbers were taken by multiprocessing's
-	# own pipes and the cp that each worker starts found a pipe or a file where it expected os.devnull. Now the trees are equal and
-	# every cp's parent (a worker, or the first process) has os.devnull at 0, 1 and 2.
+	# A program that sets fork, spawn or forkserver and calls main() with all three descriptors closed. [fork] (Linux's default
+	# up to Python 3.13): a worker has its parent's descriptors, so without the hold it has the destination directory at 0 and the
+	# pool's pipes at 1 and 2 (the trees are still equal, so the noted line is what fails), and the cp it starts is given those.
+	# [spawn], [forkserver]: the pool's workers are exec'd, and what they inherit is what the hold left them. 10.01's first build
+	# held them non-inheritable, so a worker started with them closed, and multiprocessing's start-up and the first file took the
+	# numbers: on Python 3.6 and 3.7 forkserver and on 3.6 to 3.7 spawn gave wrong copies (an empty file, exit 0), on later Pythons
+	# the numbers were taken by multiprocessing's own pipes and the cp that each worker starts found a pipe or a file where it
+	# expected os.devnull. Now the trees are equal and every cp's parent (a worker, or the first process) has os.devnull at 0, 1
+	# and 2.
 	root = os.path.realpath(str(tmp_path))
 	_sources(root, 'data')
 	log = root + '/noted'
