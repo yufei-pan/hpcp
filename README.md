@@ -17,6 +17,15 @@ Block-image functionality is in **beta**. Only available on Linux. Possible use 
 
 hpcp.bat available on github: simple old tk based GUI intended for basic windows functionality.
 
+## Upgrading to 9.99 from 9.98
+
+Nothing needs doing to upgrade, unless a script on macOS relies on a `-co` rerun leaving alone a file whose data is the same (the third bullet), or a program that shares hpcp's stdout relies on it staying non-blocking (the first). What changed:
+
+- **A non-blocking stdout that is full for a moment waits for its reader:** with stdout a pipe set non-blocking (`O_NONBLOCK`, by a program that shares it) and a reader that is late, 9.98 dropped the log from the first write that found the pipe full (`hpcp: cannot write to stdout (write could not complete without blocking)`); hpcp now makes that descriptor blocking, as a stdout is by default, and writes the whole log. The program that shares it finds it blocking afterwards. Under `python -u` or `PYTHONUNBUFFERED` such a pipe lost lines without a word (9.98 too); none now.
+- **A pooled read of entries' states that meets a crashed job** (a patch build, check or apply, a file-list compare) prints the lines of every job that came back with it before the run fails (9.98 lost them).
+- **macOS `-co`: a rerun gives a file whose data is the same the source's names of the content** (its resource fork, FinderInfo, quarantine mark, text encoding and the others 9.98 made follow the content) where they differ, in place and without copying the data; the file's own names (Finder tags) stay (9.98 skipped it). A landing with other hard links is replaced, as a data rewrite replaces it, never written through. A name that cannot be given fails the file (exit 190), as a copy of the data does. For a file with no such name on either side, as nearly every file, the check is two listings (about 3 us on APFS); a name they hold is read on both sides.
+- **Still open** (see [docs/limitations.md](docs/limitations.md)): a stderr set non-blocking that is full for a moment moves error lines to stdout and can end the run 120 (as 9.98; planned for 10.00).
+
 ## Upgrading to 9.98 from 9.97
 
 Nothing needs doing to upgrade, unless a script relies on a pooled run ending when its stdout cannot be written, or, on macOS, on a `-co` copy taking the source's Finder tags or other names of the file, or on a `-co` rewrite beside of a file without owner read completing, or on a pooled run exiting 0 after its pool lost a worker (the first, fifth, eighth and tenth bullets). What changed:

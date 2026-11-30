@@ -308,7 +308,7 @@ finally:
 	if _IMPORT_MASK is not None and _signal.SIGINT not in _IMPORT_MASK:
 		_signal.pthread_sigmask(_signal.SIG_UNBLOCK, (_signal.SIGINT,))
 
-version = '9.98'
+version = '9.99'
 __version__ = version
 COMMIT_DATE = '2026-11-30'
 
@@ -6655,6 +6655,61 @@ def _settle_identical(src_path, src_st, dest, look, base=None):
 		if fd is not None:
 			os.close(fd)
 
+def _settle_content_names(src_path, dest, look, base=None):
+	"""-co on macOS (_mac_co): give dest, a regular landing the skip check found identical to src_path (look: its lstat then),
+	the source's names that belong to the content (_mac_content_xattrs), as a copy of the data gives them: 9.98 gave them only
+	there, so a rerun skipped a source whose resource fork or quarantine mark alone had changed. The names are compared by
+	path first (two listings a file, and a read of each such name's value on both sides, beside the skip check's read of both
+	files' data); only where one differs is dest opened in base (the door's result for its directory, None: its path) without
+	following a link, checked against the look, and given them through that descriptor; a name that cannot be given raises, as
+	in a copy. False, with nothing set, where dest is no longer the file looked at, for the caller to look again. None, with
+	nothing set, where they differ and dest has other names (st_nlink above 1 on the descriptor): they would be given to those
+	names too, and -co writes through none (its help), so the caller copies, which puts a new file beside it, as for a change
+	of the data. True at once elsewhere (Linux keeps no xattr with the content) and for a node."""
+	if not (_mac_co() and stat.S_ISREG(look.st_mode)):
+		return True
+	def content(path):
+		try:
+			names = _mac_listxattr(path, follow_symlinks=False)
+		except OSError as e:
+			if e.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
+				raise
+			return {}  # a filesystem without xattrs: none, as _mac_content_xattrs takes it
+		return {name: _mac_getxattr(path, name, follow_symlinks=False) for name in names if _mac_xattr_kind(name) == 'c'}
+	try:
+		if content(src_path) == content(dest):
+			return True
+	except OSError:
+		pass  # asked again through the descriptor, which says what fails
+	base = os.path.dirname(dest) if base is None else base
+	leaf = os.path.basename(dest)
+	try:
+		fd = os.open(leaf, _SETTLE_READ_FLAGS, dir_fd=base) if base.__class__ is int else os.open(os.path.join(base, leaf), _SETTLE_READ_FLAGS)
+	except OSError as e:
+		if e.errno in (errno.ENOENT, errno.ELOOP):
+			return False  # gone, or a link put there (O_NOFOLLOW)
+		raise
+	try:
+		now = os.fstat(fd)
+		if (now.st_dev, now.st_ino, stat.S_IFMT(now.st_mode)) != (look.st_dev, look.st_ino, stat.S_IFMT(look.st_mode)):
+			return False
+		if now.st_nlink > 1:
+			return None
+		# macOS sets and removes an xattr only with write permission, through a descriptor too: the runner's own read-only file
+		# (0444, a read-only source's copy) has owner write for the step, as a new file beside has (_cp_made).
+		mode = stat.S_IMODE(now.st_mode)
+		narrow = now.st_uid == os.geteuid() != 0 and not mode & stat.S_IWUSR
+		if narrow:
+			os.fchmod(fd, mode | stat.S_IWUSR)
+		try:
+			_mac_content_xattrs(src_path, fd)
+		finally:
+			if narrow:
+				os.fchmod(fd, mode)
+		return True
+	finally:
+		os.close(fd)
+
 class _CopyFailure(str):
 	"""A 'Copy failed' error in ERRORS that names its source (.source): the copy's check (_not_held) asks which sources
 	failed. It goes back from a worker with the task's errors, as text does."""
@@ -6796,12 +6851,18 @@ def _copy_file(src_path, dest_paths, full_hash, verbose, concurrent_processes, b
 				if not _known_identical(src_path, target, src_st.st_size, full_hash, src_st=src_st, dest_st=dest_st, base=base):
 					break
 				try:
-					settled = CONTENT_ONLY or _settle_identical(src_path, src_st, target, dest_st, base)
+					settled = (_settle_content_names(src_path, target, dest_st, base) if CONTENT_ONLY else
+						_settle_identical(src_path, src_st, target, dest_st, base))
 				except OSError as e:
 					# Identical, but what the skip gives it cannot be set (a read-only mount, another user's file): a failed
-					# copy that names the landing.
-					_copy_failed(src_path, f'Copy failed: ERROR copying {src_path} to {target}: it holds the source\'s content, but its owner, mode, times or xattrs cannot be set ({_why(e)})')
+					# copy that names the landing. Under -co only the source's names of the content are given (no owner, mode or
+					# time), and the text is the copy route's (_cp_held).
+					_copy_failed(src_path, f'Copy failed: ERROR copying {src_path} to {target}: it holds the source\'s ' + (
+						f'data, but the source\'s xattrs that belong to its content cannot be given to it ({_why(e)})' if CONTENT_ONLY else
+						f'content, but its owner, mode, times or xattrs cannot be set ({_why(e)})'))
 					return 0, time.monotonic() - start_time, symLinks
+				if settled is None:
+					break  # a landing with other names is replaced, not written through: the copy takes it beside (_settle_content_names)
 				if not settled:
 					looks[dest] = _look(dest, bases, landings[dest])
 					continue
@@ -8790,16 +8851,23 @@ def _states_for_paths(paths, full_hash=False, read_xattrs=True, max_workers=1, m
 				frozenset(path for path in chunk if path in marked),
 				frozenset(path for path in chunk if path in stat_paths) if stats is not None else None))
 		while futures:
+			# A crash is raised once every job the wait handed over is read: their lines, which only this loop prints, are not lost
+			# (9.98 lost those of the jobs after the crash in the same batch).
+			crashed = None
 			for future in _wait(futures, executor):
 				futures.discard(future)
 				result, _, crash = _settled(future)
 				if crash is not None:
-					raise RuntimeError(f"General Exception: the entries' states could not be read: {crash}")
+					if crashed is None:
+						crashed = crash
+					continue
 				chunk_states, chunk_errors, chunk_stats = result
 				states.update(chunk_states)
 				ERRORS.extend(chunk_errors)
 				if stats is not None:
 					stats.update(chunk_stats)
+			if crashed is not None:
+				raise RuntimeError(f"General Exception: the entries' states could not be read: {crashed}")
 	return states
 
 def compute_changes(new_map, base_map, full_hash=False, max_workers=multiprocessing.cpu_count(), read_xattrs=True, metadata=True,
@@ -16955,20 +17023,50 @@ class _Stdout(io.TextIOWrapper):
 	stdout's descriptor (and stderr's, where it is the same file) at os.devnull, and the run goes on to its end and its own exit
 	status, its output dropped from there; a failure other than a closed pipe says so first, on stderr. 9.95's -rm then exited
 	120 (the interpreter's last flush failed), and a copy 70 with a traceback (a pool's start flushes stdout); 9.97 still so on a
-	full disk."""
+	full disk. A non-blocking stdout that is full for a moment (EAGAIN: O_NONBLOCK set by a program that shares the open file,
+	and a reader that is late) is no failure: the descriptor is made blocking, as a stdout is by default (bash does so for a
+	non-blocking stdin it reads its commands from), and the write goes on where the buffer stopped taking it (9.98 dropped the output there). flush:
+	'line', a terminal's flush at each line end, made here and not by the wrapper, whose flush failing after its write took the
+	whole text would read as a write that took none of it; 'write', after every write (an unbuffered stdout, -u)."""
+	def __init__(self, buffer, flush=None, **options):
+		super().__init__(buffer, line_buffering=False, write_through=True, **options)
+		self._flush = flush
+
 	def write(self, text):
 		try:
-			return super().write(text)
+			count = super().write(text)
+		except BlockingIOError as e:
+			# The wrapper has let go of the text, and the buffer holds its first characters_written bytes: the rest follows them.
+			rest = text.replace('\n', os.linesep).encode(self.encoding, self.errors)[e.characters_written:]
+			self._when_blocking(e, functools.partial(self.buffer.write, rest))
+			count = len(text)
 		except OSError as e:
 			self._reader_gone(e)
 			return super().write(text)
+		if self._flush == 'write' or (self._flush == 'line' and ('\n' in text or '\r' in text)):
+			self.flush()
+		return count
 
 	def flush(self):
 		try:
 			super().flush()
+		except BlockingIOError as e:
+			# The buffer keeps what it could not write.
+			self._when_blocking(e, super().flush)
 		except OSError as e:
 			self._reader_gone(e)
 			super().flush()
+
+	def _when_blocking(self, error, then):
+		"""After error (EAGAIN): the descriptor made blocking, and then() run, which waits for room. Where either fails (no
+		os.set_blocking: Windows before Python 3.12), the output is dropped from here (_reader_gone)."""
+		try:
+			if not hasattr(os, 'set_blocking'):
+				raise error
+			os.set_blocking(self.fileno(), True)
+			then()
+		except OSError as e:
+			self._reader_gone(e)
 
 	def _reader_gone(self, error):
 		if not isinstance(error, BrokenPipeError):
@@ -16994,17 +17092,23 @@ def _escape_unencodable_stdout():
 	"""Paths with bytes that are not UTF-8 arrive surrogate-escaped; under a UTF-8 locale stdout is strict, and one
 	print of such a name would end the run partway. Show them escaped instead (stderr already does). The same for
 	anything else the encoding cannot show: Python 3.6's stdout in the C locale is ASCII with surrogateescape, and the
-	progress bar's first block character ended the copy. The same buffer through a new wrapper (_Stdout), which holds no text
-	of its own, and outlives a reader that leaves. Only a genuine TextIOWrapper (a tee or logging proxy in its place is left
-	alone: it would be bypassed)."""
+	progress bar's first block character ended the copy. The same buffer (an unbuffered stdout's raw file behind a buffer of its
+	own) through a new wrapper (_Stdout), which holds no text of its own, and outlives a reader that leaves. Only a genuine
+	TextIOWrapper (a tee or logging proxy in its place is left alone: it would be bypassed)."""
 	global _STRICT_STDOUT
 	stdout = sys.stdout
 	if type(stdout) is not io.TextIOWrapper:
 		return
 	try:
 		stdout.flush()
-		sys.stdout = _Stdout(stdout.buffer, encoding=stdout.encoding, errors='backslashreplace',
-			line_buffering=stdout.line_buffering, write_through=True)
+		buffer = stdout.buffer
+		raw = isinstance(buffer, io.RawIOBase)
+		if raw:
+			# Unbuffered (python -u, PYTHONUNBUFFERED): a raw file, whose short count or None for a pipe that is full the wrapper
+			# ignores, losing the rest without a word (9.98 too). Through a buffer here, flushed after every write.
+			buffer = io.BufferedWriter(buffer)
+		sys.stdout = _Stdout(buffer, 'write' if raw else 'line' if stdout.line_buffering else None, encoding=stdout.encoding,
+			errors='backslashreplace')
 	except (AttributeError, ValueError, OSError):
 		return
 	_STRICT_STDOUT = stdout
