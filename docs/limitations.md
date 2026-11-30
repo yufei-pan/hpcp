@@ -238,13 +238,6 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Revisit when:** an operator misses a line that a stopped or killed run held, or the jobs get such a channel for another reason.
 - **Approved:** 2026-11-17, the user's pick "Known limitation (Recommended)" (relayed by chief). The user asked, 2026-11-16, "It NEEDS to print interm outputs when it is removing in command line": the progress line does; only the error lines wait for their job. Widened on 2026-11-24 to a job's notes and warnings, chief's decision C230 (the user made the chief session their desk on 2026-11-14 and let it decide where it judges they would pick the option nine times in ten; not the user's words, and the user may reverse it; the question as asked is in docs/progress.md's history): "(a) widen the approved limitation to these lines"; the user's 2026-11-17 pick covered error lines only.
 
-### A library caller's stand-in stdout gets one note when stderr cannot be written
-- **Kind:** known limitation.
-- **What the operator sees:** only a program that calls hpcp as a library with `sys.stdout` replaced by an object with no descriptor (`redirect_stdout(io.StringIO())`) and a stderr that cannot be written: the stand-in gets one note (its lines are dropped from there on), and the error lines go to `os.devnull`; the run's exit status is its own (190), and its final error list still names every error. 9.99 exited 120 there, and a warning raised out of `main()`. The command line is not affected.
-- **Why:** the text that failed sits in the stream's buffer, which cannot be read back, and reaches the redirect on one of two paths; putting it on the stand-in needs new state.
-- **Revisit when:** a library caller needs those lines.
-- **Approved:** chief's decision, 2026-11-30 (C306) (the user made the chief session their desk on 2026-11-14 and let it decide where it judges they would pick the option nine times in ten; not the user's words, and the user may reverse it; the question as asked is in docs/progress.md's history).
-
 ### Through a pipe, a pool job's space warning can follow an empty line
 - **Kind:** known limitation.
 - **What the operator sees:** with output through a pipe (`hpcp ... 2>&1 | tee log`), and on macOS, a pool job's space warning can start after an empty line, as in 9.96 and 9.97; written to a log file on Linux (`> log 2>&1`) it gets none since 9.98, which reads the log's last byte to see whether a line is open.
@@ -252,6 +245,12 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Revisit when:** an operator minds the empty line.
 - **Approved:** chief's decision, 2026-11-30 (C308) (the user made the chief session their desk on 2026-11-14 and let it decide where it judges they would pick the option nine times in ten; not the user's words, and the user may reverse it; the question as asked is in docs/progress.md's history): "known limitation".
 
+### A library caller's stand-in stdout gets one note when stderr cannot be written
+- **Kind:** known limitation.
+- **What the operator sees:** only a program that calls hpcp as a library with `sys.stdout` replaced by an object with no descriptor (`redirect_stdout(io.StringIO())`) and a stderr that cannot be written: the stand-in gets one note (its lines are dropped from there on), and the error lines go to `os.devnull`; the run's exit status is its own (190), and its final error list still names every error. 9.99 exited 120 there, and a warning raised out of `main()`. The command line is not affected.
+- **Why:** the text that failed sits in the stream's buffer, which cannot be read back, and reaches the redirect on one of two paths; putting it on the stand-in needs new state.
+- **Revisit when:** a library caller needs those lines.
+- **Approved:** chief's decision, 2026-11-30 (C306) (the user made the chief session their desk on 2026-11-14 and let it decide where it judges they would pick the option nine times in ten; not the user's words, and the user may reverse it; the question as asked is in docs/progress.md's history): "known limitation".
 
 ### On Python 3.6 where pool workers spawn (Windows), a `-pfl` listing's counts reach the line as each job returns
 - **Kind:** known limitation.
