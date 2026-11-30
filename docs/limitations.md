@@ -210,7 +210,7 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 
 ### The beside route never falls back to writing in place
 - **Kind:** known limitation.
-- **What the operator sees:** a rewrite that goes beside (always with `-wb`; by default a file with other names, one that cannot be opened for writing, one replaced by a FIFO, socket or device node source, or a FIFO, socket, device node or link at the landing) and whose new copy cannot be made, filled, written to disk or renamed over the old one keeps what is there: exit 190 for a file, with the cause named (`... leaving DEST as it is: it has other names, which a write in place would change; the new copy beside it failed: ...`), and 213 for a FIFO, socket, device or link. That covers a 0555 directory, a sticky directory holding another user's file, a bind-mounted file, a disk without room for a second copy, and `-co` on a file whose owner, group or an xattr cannot be given to a new file. 9.85 wrote such files in place.
+- **What the operator sees:** a rewrite that goes beside (always with `-wb`; by default a file with other names, one that cannot be opened for writing, one replaced by a FIFO, socket or device node source, or a FIFO, socket, device node or link at the landing) and whose new copy cannot be made, filled, written to disk or renamed over the old one keeps what is there: exit 190 for a file, with the cause named (`... leaving DEST as it is: it has other names, which a write in place would change; the new copy beside it failed: ...`), and 213 for a FIFO, socket, device or link. That covers a 0555 directory, a sticky directory holding another user's file, a bind-mounted file, a disk without room for a second copy, and `-co` on a file whose owner, group or an xattr cannot be given to a new file (one with other names that hpcp can tell before the copy it cannot carry, such as another user's file, a group the runner cannot give or an xattr hpcp cannot carry, gets a new file of the runner's instead, and its other names keep the old content). 9.85 wrote such files in place.
 - **Why:** the fallback is what made 9.85 fragile; going beside means a write in place could corrupt, or the operator asked for the old copy to stay whole.
 - **Revisit when:** an operator needs such rewrites in directories that take no new name.
 - **Approved:** 2026-11-09, the user chose "Approve (Recommended)".
@@ -223,92 +223,51 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Revisit when:** someone hits it.
 - **Approved:** 2026-11-14, the user chose "Known limitation (Recommended)". Facts corrected 2026-11-15 by the 9.94 final review: macOS takes the held route (ran on macOS 26.6.2), "rerun without -wb" helps only under `-wb` (ran), and the link bug was 9.93's.
 
+### macOS: a `-co` rewrite beside of the runner's own file without owner read keeps the old copy
+- **Kind:** known limitation.
+- **What the operator sees:** on macOS, a non-root `-co` rewrite that goes beside (`-wb`, or a file that does not open for writing) of the runner's own file whose mode gives its owner no read (0200 or 0000), from a regular source, exits 190, `its xattrs cannot be read without read permission`, and the old copy is kept. 9.97 completed it and dropped the old file's xattrs and ACL without a word. Root is not affected on a local filesystem, nor a file its owner can read, nor a rewrite in place (a 0200 file without `-wb`). Such a file with other names (a hard link) completes: its name gets a new file of the runner's with the source's mode (9.97 kept the old mode, 0000 included), and its other names keep the old content.
+- **Workaround:** `chmod u+r` the file first.
+- **Why:** macOS reads a file's xattr names only with read permission, through any descriptor (run on macOS 26.6.2), so hpcp cannot tell such a file with nothing to carry from one with tags; the only way in is a `chmod` by the file's name, the kind of by-name step 9.94 took out.
+- **Revisit when:** an operator rewrites write-only or mode-0000 files under `-co` on macOS.
+- **Approved:** chief's decision, 2026-11-30 (C310) (the user made the chief session their desk on 2026-11-14 and let it decide where it judges they would pick the option nine times in ten; not the user's words, and the user may reverse it; the question as asked is in docs/progress.md's history): "(a) keep the old copy and exit 190", the answer the user approved for the sibling case on 2026-11-14 (the entry above).
+
 ### A pool job's error lines, notes and warnings show when its job returns
 - **Kind:** known limitation.
-- **What the operator sees:** in a pooled run (a copy's, a listing's or a removal's jobs), a job hands its error lines back with its result and hpcp prints them then: seconds after the failure among small files, later where a large file follows the failed one in the same job. A job that never returns (a worker killed or out of memory, one hung on a dead mount) shows none of the lines it held; one stopped with Ctrl-C or SIGTERM writes them as its worker ends (since 9.97). 9.95 printed each line as it happened. The progress line itself stays live, the error list and the exit status are as in 9.95, and a rerun meets the same files again; with `-s` every line prints at once. Since 9.97 the same holds for a job's other lines: its `Note:` lines (a link below a destination that became a directory; a refusal's note, once a run), its `Error copying ...` and `Trying to copy ... without sparse` lines, a crash's traceback, and its warnings (`Warning: cannot remove temporary file ...`, `Warning: cannot keep the FAT attributes ...`); 9.96 wrote those from the worker at once, onto a frame's line in a combined log. The space warning is written at once. What a stop can lose is in "At a stop, a pool job's lines can be lost".
+- **What the operator sees:** in a pooled run (a copy's, a listing's or a removal's jobs), a job hands its error lines back with its result and hpcp prints them then: seconds after the failure among small files, later where a large file follows the failed one in the same job. A job that never returns (a worker killed or out of memory, one hung on a dead mount) shows none of the lines it held; one stopped with Ctrl-C or SIGTERM writes them as its worker ends (since 9.97). 9.95 printed each line as it happened. The progress line itself stays live, the error list and the exit status are as in 9.95, and a rerun meets the same files again; with `-s` every line prints at once. Since 9.97 the same holds for a job's other lines: its `Note:` lines (a link below a destination that became a directory; a refusal's note, once a run), its `Error copying ...` and `Trying to copy ... without sparse` lines, a crash's traceback, and its warnings (`Warning: cannot remove temporary file ...`, `Warning: cannot keep the FAT attributes ...`); 9.96 wrote those from the worker at once, onto a frame's line in a combined log. The space warning is written at once. At a stop, and after a loop's failure, the parent prints the lines of every result it holds or still gets (since 9.98; a pooled read of entries' states that raises on a crashed job loses those of the jobs it had not yet read: the deferred entry below).
 - **Why:** only the process that draws the progress line knows whether it is open, so a worker printing its own lines is how 9.94 and 9.95 put them on the frame or after an empty line (the blank lines 9.96 removed). Sending each line at once needs a second channel from every worker beside the results, which a killed worker can leave half written.
 - **Revisit when:** an operator misses a line that a stopped or killed run held, or the jobs get such a channel for another reason.
 - **Approved:** 2026-11-17, the user's pick "Known limitation (Recommended)" (relayed by chief). The user asked, 2026-11-16, "It NEEDS to print interm outputs when it is removing in command line": the progress line does; only the error lines wait for their job. Widened on 2026-11-24 to a job's notes and warnings, chief's decision C230 (the user made the chief session their desk on 2026-11-14 and let it decide where it judges they would pick the option nine times in ten; not the user's words, and the user may reverse it; the question as asked is in docs/progress.md's history): "(a) widen the approved limitation to these lines"; the user's 2026-11-17 pick covered error lines only.
 
-### macOS: a `-co` rewrite in place gives the old file the source's xattrs
-- **Kind:** deferred (9.98).
-- **What the operator sees:** on macOS, `hpcp x -d out/ -co` over an existing `out/x` (written in place, the default) leaves `out/x` with the source's xattrs in place of its own (a Finder tag of the old file goes, one of the source comes), where Linux keeps the old file's (ran on macOS 26.6.2, 2026-11-23, 9.96 and 9.97 alike). The ACL, owner, mode and times stay, as `-co` promises; a rewrite beside (`-wb`) carries none either (the next entry).
-- **Why:** macOS's `cp` copies a file's xattrs by default and replaces the destination's (`cp -f x out/x` ran so; `cp -fX` keeps them), where GNU `cp -f` touches none.
-- **Plan (9.98):** decide what `-co` keeps on macOS: `cp -X` under `-co` keeps the old file's names in place and gives a first copy none of the source's, as Linux does, but would also drop `com.apple.quarantine` from a first copy of a downloaded file (Gatekeeper then does not check it): keep that mark (copy it after `cp -X`, or leave `-X` out of a first copy), and test both on the Mac.
-- **Revisit when:** 9.98.
-- **Noted:** 2026-11-23, found by the 9.97 builder while checking the `-co` beside carry on the Mac; a deferral, not asked.
+### Through a pipe, a pool job's space warning can follow an empty line
+- **Kind:** known limitation.
+- **What the operator sees:** with output through a pipe (`hpcp ... 2>&1 | tee log`), and on macOS, a pool job's space warning can start after an empty line, as in 9.96 and 9.97; written to a log file on Linux (`> log 2>&1`) it gets none since 9.98, which reads the log's last byte to see whether a line is open.
+- **Why:** a pipe cannot be read back, and the job cannot see the parent's mark of the open line; the only fix is a cell all the workers share marking whether a line is open, the kind of part judged not worth it for the jobs' notes (the entry above).
+- **Revisit when:** an operator minds the empty line.
+- **Approved:** chief's decision, 2026-11-30 (C308) (the user made the chief session their desk on 2026-11-14 and let it decide where it judges they would pick the option nine times in ten; not the user's words, and the user may reverse it; the question as asked is in docs/progress.md's history): "known limitation".
 
-### macOS: a `-co` rewrite beside carries no xattrs or ACL
-- **Kind:** deferred (9.98).
-- **What the operator sees:** on macOS, `hpcp x -d out/ -co -wb` over an existing `out/x` (and a `-co` rewrite that goes beside for another reason) gives the new file none of the old file's xattrs or ACL, and leaves it the xattrs the source had that macOS's `cp` copied; Linux carries the old file's (ran on macOS 26.6.2, 2026-11-23, 9.96 and 9.97 alike: the new file's xattrs `[]`, ACL `[]`). Owner, group, mode and times are carried, as `-co` promises.
-- **Why:** Python has no `os.listxattr` on macOS, so `_co_carry` carries nothing there. 9.97's first build carried them through libc (7da83e6) and its final review took it out again for two wrong results, each run on the Mac: the old file was read by its full path, so a directory on the way swapped for a link at that moment gave the new file another file's xattrs and an ACL "everyone allow read,write" (9.96: none); and the resource fork (`com.apple.ResourceFork`, a stream of the content) was mixed with the source's (`OLD-FORKORK`: the old fork written over the source's at position 0) or removed where the old file had none.
-- **Plan (9.98):** one design for this entry and the one above (what `-co` keeps on macOS): decide which names belong to the content (the resource fork, `com.apple.quarantine`, probably `com.apple.TextEncoding`) and which to the file (Finder tags, the ACL); read the old file through a descriptor, never by its full path (opened by name in the held directory with `O_NOFOLLOW|O_NONBLOCK`, its identity checked against the look; `_mac_listxattr`, `_mac_getxattr` and `_mac_acl_text` already take one); the resource fork follows the content, written truncated (`_mac_setxattr` writes at position 0 without truncating, so a rerun's settle, `_sync_xattrs` since 9.90, that sets a differing fork value may leave an old tail too: from reading, not run); a name that cannot be read is a refusal, as on Linux (the first build stopped at it with a partial set), and an ACL call that answers ENOTSUP, EPERM or EINVAL (SMB, NFS) is skipped as the copy path skips it. The two Mac runs above are the tests.
-- **Revisit when:** 9.98.
-- **Noted:** 2026-11-23, 9.97's final review (F2, F3) and its second opinions (code-4); a deferral, not asked.
+### macOS: a `-co` rerun skips a file whose resource fork or another name of its content alone changed
+- **Kind:** deferred (9.99).
+- **What the operator sees:** on macOS, a `-co` rerun compares a file's data only (its size, then its bytes), as on Linux: a source whose data is the landing's but whose resource fork, FinderInfo, TextEncoding, quarantine mark or another name that belongs to the content (since 9.98, `-co` gives a landing the source's such names) has changed since is skipped, and the landing keeps the names it had. A rerun that copies the data gives the source's. A plain rerun (no `-co`) settles every name.
+- **Why:** 9.98's step that gives a file the source's names of the content runs where the data is copied (inside `cp`'s step); under `-co` the skip check settles nothing (`_settle_identical` is a plain rerun's).
+- **Plan (9.99):** under `-co` on macOS, give a file the skip check found identical the same step, through a descriptor checked against the look (as the settle opens its landing), only where a name differs; measure first what it costs a rerun of many files without xattrs (the three read calls cost about 3.5 us a file, an open and close on APFS about 20 us).
+- **Revisit when:** 9.99.
+- **Noted:** 2026-11-25, the 9.98 design (dc998m, its call 14); a deferral, not asked.
 
-### macOS: a running program at a landing is written in place
-- **Kind:** deferred (9.98).
-- **What the operator sees:** on macOS, `hpcp a/ -d out/` where `out/exe` is a program that is running rewrites it in place (its inode kept, the new content written under the running process), where Linux refuses the open (ETXTBSY) and goes beside, so the running process keeps its old file. Ran on macOS 26.6.2 (2026-11-23, 9.97's test-suite work): rc 0, the inode the same, and the two test programs ran on to exit 0; macOS can kill a process whose code pages change under it. Plain `cp` on macOS writes it in place too.
-- **Why:** macOS has no ETXTBSY: a running program's file opens for writing, so hpcp's rule (a file with one name that opens for writing is written in place) takes it.
-- **Plan (9.98):** measure what going beside costs for every landing with an execute bit on macOS (the only sign hpcp has without asking each process); take it where the cost is small, else ask the user whether this is a known limitation, as plain `cp`.
-- **Revisit when:** 9.98.
-- **Noted:** 2026-11-23, found by the 9.97 macOS test-suite work (`test_a_running_executable_at_the_landing_goes_beside`, marked an expected failure on macOS, strict); a deferral, not asked.
+### A stdout that is non-blocking and momentarily full is dropped for good
+- **Kind:** deferred (9.99).
+- **What the operator sees:** with stdout a pipe set non-blocking (`O_NONBLOCK`, by the reader's program or a parent that shares the description) whose reader is late, a write that finds the pipe full fails with EAGAIN, and hpcp takes it for a log that cannot be written: the output is dropped from there on, with `hpcp: cannot write to stdout (write could not complete without blocking): its output is dropped from here on` on stderr (by each process that meets it: in a pooled `-v` run the parent and each worker that meets it), and the run finishes with its own exit status. Run on 2026-11-25 (Docker, Python 3.12; 4,000 files, `-v`, a reader that starts 1.5 s late): exit 0 and all 4,000 files copied, the output cut part way. 9.97 ended the run part way there (exit 120 and a traceback).
+- **Why:** EAGAIN is a moment when the pipe is full, not a log that cannot be written, but `_Stdout` takes every error a write or flush meets alike (the 2026-11-25 lesson).
+- **Plan (9.99):** in `_Stdout`, a `BlockingIOError` makes the descriptor blocking (`os.set_blocking(fd, True)`) and writes what the buffer did not take (the error's `characters_written`); only another failure drops the output. Run on 2026-11-25 (Python 3.6, 3.12, 3.14; 20,000 lines into a full non-blocking pipe): a retry of the whole write lost no line and repeated the part the buffer had taken (one torn line). Test: the late-reader shape above, the whole output read, no line torn.
+- **Revisit when:** 9.99.
+- **Noted:** 2026-11-25, 9.98's final review (fr998, F4); a deferral, not asked.
 
-### `-co` with a new file beside refuses a file of the directory's group where the runner is not in it (macOS, BSD)
-- **Kind:** deferred (9.98).
-- **What the operator sees:** on macOS, a `-co` rewrite beside (`-wb`, or a file with other names) of a file whose group is its directory's but not one of the runner's (macOS's `/tmp` is `wheel`'s) keeps the old copy: exit 190, `its owner, group or an xattr cannot be given to a new file`, although a new file there takes the directory's group anyway (BSD rule). Seen on macOS 26.6.2, 2026-11-23, a test run under `/tmp` (`test_safe_content_only_keeps_a_plain_destination_s_mode[write-beside]`); under the home it passes.
-- **Why:** `_co_carry` asks only whether the runner can give the new file that group (its own group or one of its groups), not whether the new file would take it by itself.
-- **Plan (9.98):** accept the directory's own group where a new file takes it: on macOS and the BSDs always, on Linux in a set-group-ID directory; test it on the Mac under `/tmp`.
-- **Revisit when:** 9.98.
-- **Noted:** 2026-11-23, found by the 9.97 macOS test-suite work; a deferral, not asked.
-
-### The space warning starts with a line end where no line is open
-- **Kind:** deferred (9.98).
-- **What the operator sees:** `hpcp big -d /small/out/ > log 2>&1` where the destination is too small (one 3 MiB file to a 1 MiB tmpfs, ran 2026-11-17 on 9.96 and 2026-11-23 on 9.97): an empty line between `Processing 1 files with 32 workers` and `Space warning: ...`, with no frame open. The warning itself, its place before `cp`, the exit status and the files copied are right.
-- **Why:** a pool task writes the warning at once, before `cp` (a warning that waits for its job's result comes after the copy it is about: 9.97's first build), and a worker cannot know whether the parent's line is open, so it takes the line start for an open one (`_line_start`) whatever the mark says.
-- **Plan (9.98):** the parent's mark in a cell of the space share the workers already have (`_SPACE_WARNED`), written where the parent sets or clears `_BAR_DRAWN` and read by the worker under the share's lock before it writes; if that proves more parts than one empty line in a log is worth, ask the user for a known limitation.
-- **Revisit when:** 9.98.
-- **Noted:** 2026-11-17, 9.96's final review; moved back from 9.97 on 2026-11-23 by 9.97's final review (F1); a deferral, not asked.
-
-### At a stop, a pool job's lines can be lost
-- **Kind:** deferred (9.98).
-- **What the operator sees:** from reading, not run (9.97's last re-review, a second opinion; none worse than 9.96, which printed none of a job's notes and warnings at a stop): a job without a report that a loop took just before the stop, and a job a first stop meets between its last check and its return, lose their lines; a done job's crash text is not printed at a stop; a job that finishes while the workers end, before the pool has its result, can lose its lines under load; a stop during the drain after a loop's failure is swallowed, so the done jobs' lines are not printed.
-- **Why:** a stop collects the jobs' results on paths of their own (a loop's last take, the first stop's check, the workers' end, the drain after a loop's failure), and a few of them drop the lines a result carries.
-- **Plan (9.98):** print the lines of every result the parent holds or still gets at a stop, on each of those paths, with a test for each case; the lines stay where the widened limitation above puts them (with their job's result).
-- **Revisit when:** 9.98.
-- **Noted:** 2026-11-23, 9.97's final review (F4) and last re-review (the stop cases); a deferral, not asked; the user approved the known limitation for error lines only. Split on 2026-11-24: the lines themselves joined the known limitation above (chief's decision C230), and this entry keeps the stop cases, which 9.98 fixes.
-
-### A stdout that fails while a pool task's lines print turns the task into a crash
-- **Kind:** deferred (9.98).
-- **What the operator sees:** from reading only (9.97's second opinion code-1, not run): a stdout that fails while the parent prints a task's lines (a full disk under `> log`; a closed pipe is dropped on the command line) with a frame open raises out of `_line`'s `_end_line()`, which `_settled` takes for the task's crash: `Copy process crashed: OSError`, and the job's sizes and symlinks are left out of the run's totals though its files were copied.
-- **Why:** `_settled` prints the lines inside the `try` whose `except Exception` makes the crash, and `_line`'s stdout branch ends the open line outside its own `try`, where its stderr branch (`_error_line`) guards its writes.
-- **Plan (9.98):** print the lines after the `try`, and guard `_line`'s stdout branch as `_error_line` is guarded; a test with a stdout that raises.
-- **Revisit when:** 9.98.
-- **Noted:** 2026-11-23, 9.97's final review (code-1, C1-2); a deferral, not asked.
-
-### A patch apply or build gives the target of a link where the patch has a directory the directory's mode, owner and xattrs
-- **Kind:** deferred (9.98).
-- **What the operator sees:** from reading, with the first step run (9.97's second opinion code-5, C5-3; the same in 9.96): in a patch apply or build, where the destination holds a link to a directory at a name the patch has a directory for, `_make_dest_directory` returns the link's path (ran: the link stays a link, nothing is reported), and `_start_directory` then sets the source directory's mode, owner, group and xattrs on the link's target before the `Directory sync error` that follows (a root run changes the owner). `hpcp SRC -d DST` is not affected: it replaces such a link by a directory.
-- **Why:** with no named destination (`NAMED_DESTS` empty, as in a patch apply) the door does not replace the link, and `_make_dest_directory` names a regular file in the way and returns `None`, but not a link to a directory.
-- **Plan (9.98):** name the entry and return `None` for a link there as for a regular file (`_make_dest_directory`, as its first lines do); a test with a link to a directory in a patch apply's destination.
-- **Revisit when:** 9.98.
-- **Noted:** 2026-11-23, 9.97's second opinions (code-5); a deferral, not asked.
-
-### The symlink bar's rate divides by zero where the clock has not moved
-- **Kind:** deferred (9.98).
-- **What the operator sees:** from reading only (9.97's second opinion code-2, not run; older than 9.97): `create_sym_links` computes its `F/s` as the count over the seconds since it started; on Windows, whose monotonic clock ticked every 15.6 ms before Python 3.13, the first link made inside one tick gives `division by zero`, and the run reports `Create symlink general error` for a link that was made.
-- **Why:** the rate is taken at each link with no guard for an elapsed time of zero.
-- **Plan (9.98):** take the larger of the elapsed time and one clock tick (or draw no rate at the first frame); a test with a clock that does not move.
-- **Revisit when:** 9.98.
-- **Noted:** 2026-11-23, 9.97's second opinions (code-2); a deferral, not asked.
-
-### A `-pfl` listing's line keeps the counts of a worker killed outright
-- **Kind:** deferred (9.98).
-- **What the operator sees:** from reading only (9.97's second opinion code-3, not run): a listing job that raises takes the counts it published off the line (9.97), but a worker killed without a Python exception (SIGKILL, the kernel's out-of-memory kill) skips that, so what it had counted stays on the line while the run fails (the pool is marked broken). The line is the live display only; the lists and the exit status come from the results.
-- **Why:** the rollback runs in the job's `except`, which a killed process never reaches.
-- **Plan (9.98):** the parent zeroes the dead worker's row when it marks the pool broken (`_POOL_BROKEN`); a test that kills a listing worker.
-- **Revisit when:** 9.98.
-- **Noted:** 2026-11-23, 9.97's second opinions (code-3); a deferral, not asked.
+### A pooled read of entries' states that stops on a crashed job loses the lines of the jobs it had not yet read
+- **Kind:** deferred (9.99).
+- **What the operator sees:** (from reading the code, not run: the loop takes the jobs done in no fixed order, so which lines are lost varies) where entries' states are read in pool jobs (`_states_for_paths`: a patch build, its payload check, an apply's check and verify, a file-list compare), a job that comes back crashed makes the loop raise `General Exception: the entries' states could not be read: ...` while it still walks the batch of jobs it was handed, and the lines of the jobs of that batch it had not read (another chunk's `Entry state error: cannot read ...`) are not printed. The run fails with the first crash either way, and a rerun meets the rest. The same in 9.97, which lost more; at a stop and after a loop's failure the lines of every other result are printed (since 9.98).
+- **Why:** `_wait` takes the jobs it returns out of the pool's unread set, so a loop that raises part way through them leaves their lines to nobody. The other loops take a crash as a result (`_task_result`) and go on; this one raises at the first.
+- **Plan (9.99):** in `_states_for_paths`, settle every job of the batch before raising the first crash (about four lines; a test: one chunk raises, another prints a line, the line shows).
+- **Revisit when:** 9.99.
+- **Noted:** 2026-11-25, 9.98's final review (fr998, F2; its second loop, the patch replace's, catches the failure in `_finish_replace` and loses nothing); a deferral, not asked.
 
 ### On Python 3.6 where pool workers spawn (Windows), a `-pfl` listing's counts reach the line as each job returns
 - **Kind:** known limitation.

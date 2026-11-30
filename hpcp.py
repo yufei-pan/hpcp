@@ -31,6 +31,7 @@ try:
 	import math
 	import multiprocessing
 	import multiprocessing.connection
+	import multiprocessing.queues
 	import multiprocessing.util
 	import numbers
 	import os
@@ -307,9 +308,9 @@ finally:
 	if _IMPORT_MASK is not None and _signal.SIGINT not in _IMPORT_MASK:
 		_signal.pthread_sigmask(_signal.SIG_UNBLOCK, (_signal.SIGINT,))
 
-version = '9.97'
+version = '9.98'
 __version__ = version
-COMMIT_DATE = '2026-11-23'
+COMMIT_DATE = '2026-11-30'
 
 MAGIC_NUMBER = 1.61803398875
 RANDOM_DESTINATION_SELECTION = False
@@ -472,6 +473,26 @@ def _bar_line_start():
 	"""_line_start while stdout's line is open (_BAR_DRAWN); else nothing."""
 	return _line_start() if _BAR_DRAWN else ''
 
+def _task_line_start():
+	"""_line_start for a line a pool task writes itself (the space warning), which cannot see the parent's mark (_BAR_DRAWN):
+	where stdout and stderr are one regular file (> log 2>&1), its last byte says whether a line is open (a frame ends with
+	none), read through a descriptor of its own (the shell's is write-only); a line end only then. Elsewhere _line_start's
+	answer: a terminal's clear-and-start harms no line, and a pipe's line end is an empty line where none is open (9.97 so in a
+	log too). A frame drawn between the look and the write lands the line on it."""
+	start = _line_start()
+	if start == '\n' and sys.platform.startswith('linux'):
+		with contextlib.suppress(Exception):
+			err = sys.stderr.fileno()
+			if stat.S_ISREG(os.fstat(err).st_mode):
+				fd = os.open('/proc/self/fd/%d' % err, os.O_RDONLY | getattr(os, 'O_CLOEXEC', 0))
+				try:
+					size = os.fstat(fd).st_size
+					if size == 0 or os.pread(fd, 1, size - 1) == b'\n':
+						start = ''
+				finally:
+					os.close(fd)
+	return start
+
 def _end_line():
 	"""End stdout's line where a progress frame left it open (_BAR_DRAWN), so what is printed next starts a line of its own."""
 	global _BAR_DRAWN
@@ -542,8 +563,10 @@ def _line(text, out=None, note=False):
 	elif not note or ('note', text) not in _NOTED:
 		if note:
 			_NOTED.add(('note', text))
-		_end_line()
+		# A stdout that fails (a full disk under > log) loses the line, as _error_line's stderr does, and raises nothing: the
+		# parent prints a pool task's lines as it takes the task's result (_settled), where a raise was taken for the task's crash.
 		try:
+			_end_line()
 			out.write(text)
 			out.flush()
 		except Exception:
@@ -578,8 +601,9 @@ def _error_line(text, out=None):
 		if start and _LINE_START[2]:
 			_BAR_DRAWN = False
 	except Exception as e:
-		print(f"Error: Cannot print to stderr: {e}")
-		print(text, end='')
+		with contextlib.suppress(Exception):
+			print(f"Error: Cannot print to stderr: {e}")
+			print(text, end='')
 
 def get_rc_from_error():
 	global ERRORS
@@ -619,6 +643,8 @@ def _validate_paths(src, dests):
 
 def _print_operation_summary(apb, elapsed, unit='file', show_bandwidth=False):
 	print(f"\nTime taken:             {elapsed:0.4f} seconds")
+	if elapsed <= 0:
+		return  # no speeds where the clock has not moved (Windows's ticked every 15.6 ms before Python 3.13)
 	print(f"Average speed:          {format_bytes(apb.size_counter / elapsed)}B/s")
 	print(f"                        {apb.item_counter / elapsed:.2f} {unit}/s")
 	if show_bandwidth:
@@ -666,8 +692,10 @@ class Adaptive_Progress_Bar:
 				last_n_file_speed = last_n_files_sum / last_n_time if last_n_time_sum > 0 else 0
 				last_n_size_speed = last_n_size_sum / last_n_time if last_n_time_sum > 0 else 0
 			total_time = time.monotonic() - self.start_time
-			total_file_speed = self.item_counter / total_time
-			total_size_speed = self.size_counter / total_time
+			# No speed where the clock has not moved since the bar began (Windows's ticked every 15.6 ms before Python 3.13: a
+			# serial copy's first small file divided by zero, and the copy ended with a traceback).
+			total_file_speed = self.item_counter / total_time if total_time > 0 else 0
+			total_size_speed = self.size_counter / total_time if total_time > 0 else 0
 			if total_file_speed:
 				remaining_time = (self.total_count - self.item_counter) / total_file_speed
 			elif total_size_speed:
@@ -1084,6 +1112,9 @@ _STOPPED = None
 _STOPPED_PID = None
 # True in a worker while it runs a task (_run_task): a stop then ends the task by its cleanup path, else the worker at once.
 _IN_TASK = False
+# True in a worker from the moment its task's result is made (_run_task) until it starts its next job: a stop is then only
+# recorded, unless the worker is fetching that job (_stop, _fetching).
+_RESULT_OUT = False
 # The process that runs main(): a stop there runs the cleanup path; any other process with _stop is a pool worker (forked
 # with it, or set up with it, _init_worker), where a stop outside a task ends the worker.
 _MAIN_PID = None
@@ -1114,6 +1145,10 @@ _ABANDONED = False
 _LEFT = []
 # A future of the pool in use failed with BrokenProcessPool (_task_result): that pool ends the bounded way (_pool).
 _POOL_BROKEN = False
+# The lines of the results the loop of the pool in use took without printing them (_settled without report: the step after
+# the loop meets and reports again what those jobs could not do), for the pool's exit to print where the loop ends otherwise
+# (a stop, a failure), which skips that step. A list a pool region (_pool), None outside one.
+_HELD_LINES = None
 # In a pool's worker: the pool's slots, (lock, a (pid, in a task) pair for each worker it can start), and the index of this
 # worker's state there (_claim_slot); None without one. The parent reads the states after a stop (_pool).
 _SLOTS = None
@@ -1163,6 +1198,14 @@ def _stop(signum, frame):
 	nothing the caller's cleanup cannot find."""
 	global _STOPPED, _STOPPED_PID
 	if _ENDING:
+		return
+	if _RESULT_OUT and not _fetching(frame):
+		# A pool worker whose task's result is made, until it fetches its next job: only recorded, so the result goes back to
+		# the parent whole, with the task's lines. Ended there, the worker lost them (a stop between the task's last check and
+		# its return), or cut the result's message in the pipe, on which the parent's pool then waited for good. It ends at
+		# its next job's start (_run_task) or at the next stop, which finds it fetching (a pool's exit passes its stop on again).
+		if _STOPPED_PID != os.getpid():
+			_STOPPED, _STOPPED_PID = signum, os.getpid()
 		return
 	if not _IN_TASK and os.getpid() != _MAIN_PID:
 		if _STOPPED_PID == os.getpid():
@@ -1239,6 +1282,20 @@ def _in_pool_loop(frame):
 		return True
 	while frame is not None:
 		if frame.f_code is _POOL_LOOP:
+			return True
+		frame = frame.f_back
+	return False
+
+# The get of the pool's call queue (multiprocessing.queues.Queue.get, Python 3.6 to 3.14), where a worker fetches its next job.
+# Unknown (a Python that renamed it), or no frame to look at: a stop is handled as in 9.97 (_RESULT_OUT is not looked at).
+_FETCH_CODE = getattr(getattr(getattr(multiprocessing.queues, 'Queue', None), 'get', None), '__code__', None)
+
+def _fetching(frame):
+	"""Whether the code a stop interrupted (frame) runs inside the pool's call queue's get: a worker fetching its next job."""
+	if _FETCH_CODE is None or frame is None:
+		return True
+	while frame is not None:
+		if frame.f_code is _FETCH_CODE:
 			return True
 		frame = frame.f_back
 	return False
@@ -1493,11 +1550,13 @@ def _run_task(settings, func, *args, **kwargs):
 	ERRORS is process-local, so the errors go back through the future; a reused worker never carries them into its next task.
 	The lines it printed (_line: eprint's, whole, and those it writes itself) go back too, for the parent to print (_settled).
 	"""
-	global _IN_TASK, _TASK_LINES_OVER
+	global _IN_TASK, _TASK_LINES_OVER, _RESULT_OUT
+	# A new job: the last one's result has gone.
+	_RESULT_OUT = False
 	try:
 		if _STOPPED_PID == os.getpid():
-			# A stop the pool's worker loop took for an earlier task's error, or (Python 3.7+) its result's: kept, the worker
-			# would run this task whole, every later stop ignored as already handled.
+			# A stop the pool's worker loop took for an earlier task's error, or (Python 3.7+) its result's, or one recorded while
+			# its result went back (_RESULT_OUT): kept, the worker would run this task whole, every later stop ignored as handled.
 			_end_by(_STOPPED)
 		_init_worker()
 		globals().update(settings)
@@ -1508,11 +1567,16 @@ def _run_task(settings, func, *args, **kwargs):
 		_slot_state(True)
 		_IN_TASK = True
 		try:
-			return func(*args, **kwargs), ERRORS[error_start:], None, _task_lines()
+			outcome = func(*args, **kwargs), ERRORS[error_start:], None, _task_lines()
+			# From here a stop is only recorded (_stop): the result goes back whole, with this job's lines, and the worker ends
+			# at its next job's start or at the next stop. Not when a stop came during the task (Python dropped its
+			# KeyboardInterrupt, and the task went on): the worker ends below, as it would have in the task.
+			_RESULT_OUT = _STOPPED_PID != os.getpid()
 		except Exception as e:
-			return None, ERRORS[error_start:], f'{type(e).__name__}: {e}', _task_lines()
+			outcome = None, ERRORS[error_start:], f'{type(e).__name__}: {e}', _task_lines()
+			_RESULT_OUT = _STOPPED_PID != os.getpid()
 		finally:
-			if _STOPPED_PID == os.getpid():
+			if _STOPPED_PID == os.getpid() and not _RESULT_OUT:
 				# A stop came during the task, and the worker ends below with no result to carry this job's lines to the parent:
 				# written here (a temporary file it could not remove, a sparse retry's 'Error copying', the FAT attributes line),
 				# as 9.96 wrote them, as they happened. Still in the task (_IN_TASK), so the second stop a Ctrl-C brings (the
@@ -1522,12 +1586,13 @@ def _run_task(settings, func, *args, **kwargs):
 			del ERRORS[error_start:]
 			del _TASK_LINES[:]
 			_TASK_LINES_OVER = 0
-			if _STOPPED_PID == os.getpid():
+			if _STOPPED_PID == os.getpid() and not _RESULT_OUT:
 				# A stop came during the task: its cleanup has run, or the KeyboardInterrupt never got here (Python reports and
 				# drops one raised in a weakref callback or a __del__, and the task went on). Either way the worker ends.
 				_end_by(_STOPPED)
 			# Between tasks: nothing of this one is left (no temporary or torn file, no fsync in flight).
 			_slot_state(False)
+		return outcome
 	except (KeyboardInterrupt, SystemExit):
 		if _STOPPED_PID != os.getpid():
 			raise
@@ -1557,15 +1622,14 @@ def _print_lines(lines):
 
 def _settled(future, report=True):
 	"""(result, errors, crash) of a done _submit_task future, the task's lines printed here, each where _line puts it (report
-	False leaves them out: for a caller whose next step meets and reports again what the task could not do). What it failed with is the worker's, a stop
+	False leaves them out, kept for the pool's exit, _HELD_LINES: for a caller whose next step meets and reports again what the
+	task could not do, a step a stop skips). What it failed with is the worker's, a stop
 	(SystemExit, KeyboardInterrupt: the pool's worker loop sends back one raised as it sent a result) included, and becomes a
-	crash; a stop of this process's own is raised on. A BrokenProcessPool marks the pool (_POOL_BROKEN)."""
+	crash; a stop of this process's own is raised on. A BrokenProcessPool marks the pool (_POOL_BROKEN). The lines are printed
+	after the result is read, outside what makes a crash: a print that failed was taken for the task's (9.97)."""
 	global _POOL_BROKEN
 	try:
 		result, errors, crash, lines = future.result()
-		if report:
-			_print_lines(lines)
-		return result, errors, crash
 	except Exception as e:
 		error = e
 	except BaseException as e:
@@ -1576,6 +1640,12 @@ def _settled(future, report=True):
 		if e is not theirs:
 			raise
 		error = e
+	else:
+		if report:
+			_print_lines(lines)
+		elif _HELD_LINES is not None:
+			_HELD_LINES.extend(lines)
+		return result, errors, crash
 	if isinstance(error, BrokenProcessPool):
 		_POOL_BROKEN = True
 	return None, [], f'{type(error).__name__}: {error}'
@@ -1714,7 +1784,10 @@ class _pool:
 	began, one between tasks is SIGKILLed (it is stuck on the pool's queue, or on a result half sent, and holds nothing of a
 	file), and one in a task, or without a slot, is waited for with no bound, its cleanup never cut, with one line naming
 	Ctrl-\\. After any other exception the futures not started are cancelled and the running ones end as they would, then
-	the same wait. Either way the pool is then left without a join (_ABANDONED): its manager thread may be stuck for good.
+	the same wait. Either way the pool is then left without a join (_ABANDONED): its manager thread may be stuck for good; and
+	the lines of what the loop held (_HELD_LINES, where the loop ended by a stop or a failure: one that ended by itself, on a
+	broken pool, leaves them to its next step, which reports them again) and of the jobs done that no loop took are printed
+	(_print_unread), as the pool begins to end and again once its workers have.
 	space: the workers share the run's space-warning slots (_SPACE_WARNED); rate: the -pfl rate share under -F."""
 	def __init__(self, max_workers, space=False, rate=None):
 		self.max_workers = max_workers
@@ -1723,8 +1796,9 @@ class _pool:
 		self.broken = False
 
 	def __enter__(self):
-		global _DEFER, _POOL_BROKEN, _SLOTS, _RATE_SHARE
-		self.outer = (_SLOTS, _RATE_SHARE)
+		global _DEFER, _POOL_BROKEN, _SLOTS, _RATE_SHARE, _HELD_LINES
+		self.outer = (_SLOTS, _RATE_SHARE, _HELD_LINES)
+		_HELD_LINES = []
 		_DEFER += 1
 		try:
 			# Processes of this run alive before this pool: an outer pool's, never this one's to wait for or kill.
@@ -1761,7 +1835,7 @@ class _pool:
 				_restore_stops(mask)
 		except BaseException:
 			_DEFER -= 1
-			_SLOTS, _RATE_SHARE = self.outer
+			_SLOTS, _RATE_SHARE, _HELD_LINES = self.outer
 			raise
 		return self
 
@@ -1786,15 +1860,23 @@ class _pool:
 		return future
 
 	def _print_unread(self):
-		"""The lines of each job that is done and that no loop has taken: a job that returned a moment before a stop is read by
-		nobody once the loop raises it, and its lines (a sparse retry's 'Error copying', a warning, an error line) come back only
-		with its result. Whatever its loop reports (a stop skips the step that meets again what a job could not do); a job that
-		failed or was cancelled has none to give."""
+		"""The lines the loop held (_HELD_LINES), then those of each job that is done and that no loop has taken: a job that
+		returned a moment before a stop is read by nobody once the loop raises it, and its lines (a sparse retry's 'Error
+		copying', a warning, an error line, its crash) come back only with its result. Whatever its loop reports (a stop skips the
+		step that meets again what a job could not do); a job that failed or was cancelled has none to give. Printed, not
+		recorded: the run's error list is its loop's."""
+		held = _HELD_LINES or []
+		with contextlib.suppress(Exception):
+			_print_lines(held)
+		del held[:]
 		for future in [future for future in self.unread if future.done()]:
 			self.unread.discard(future)
 			with contextlib.suppress(Exception):
 				if not future.cancelled() and future.exception(timeout=0) is None:
-					_print_lines(future.result()[3])
+					_, _, crash, lines = future.result()
+					_print_lines(lines)
+					if crash is not None:
+						_line(f'A pool job crashed: {crash}\n')
 
 	def _states(self):
 		"""{pid: in a task} for the workers that took a slot."""
@@ -1829,7 +1911,7 @@ class _pool:
 			raise RuntimeError('Copy process crashed: a pool worker died and its pool stopped answering')
 
 	def __exit__(self, kind, error, tb):
-		global _DEFER, _ABANDONED, _SLOTS, _RATE_SHARE
+		global _DEFER, _ABANDONED, _SLOTS, _RATE_SHARE, _HELD_LINES
 		try:
 			stopped = kind is not None and issubclass(kind, (KeyboardInterrupt, SystemExit))
 			broken = self.broken or _POOL_BROKEN or (kind is not None and issubclass(kind, BrokenProcessPool))
@@ -1842,21 +1924,30 @@ class _pool:
 			if not (stopped or broken):
 				# A failure in the loop, with no stop: what is not started is cancelled, and what runs (with the calls already
 				# queued, which no cancel reaches) ends as it would. A stop meanwhile, or the pool stuck on a dead worker, ends
-				# this wait (_wait).
+				# this wait (_wait). The jobs it finds done stay unread: no loop takes them now, and their lines are printed below.
 				for future in list(self.pending):
 					future.cancel()
 				with contextlib.suppress(KeyboardInterrupt, RuntimeError):
 					while self.pending:
-						_wait(set(self.pending), self)
-			# A stop ends each worker: idle ones at once, busy ones (after a stop or a broken pool) by their cleanup. SIGTERM for
-			# a broken pool or a failure.
-			if stopped:
-				self._print_unread()
+						self.unread.update(_wait(set(self.pending), self))
+			# Every way out but the normal one: the lines of what the loop held and of the jobs done that no loop took, before
+			# the workers are told to end (one finishing a big file can take long). Then a stop ends each worker: idle ones at
+			# once, busy ones (after a stop or a broken pool) by their cleanup. SIGTERM for a broken pool or a failure.
+			if kind is None:
+				# The loop ended by itself (its pool broke after its last submit): its next step runs, and reports again what its
+				# jobs could not do (printed here, each line would show twice). A job done that no loop took is none: a loop that
+				# ended by itself took them all.
+				del _HELD_LINES[:]
+			self._print_unread()
 			_pass_stop_on(_STOPPED or signal.SIGTERM)
 			self._wait_for_workers()
-			if stopped:
-				# A job that returned meanwhile, as its worker ended: its result is in, its loop is gone.
-				self._print_unread()
+			if not self.broken:
+				# A job that returned as its worker ended: its result may still be on its way through the pool's thread, which
+				# reads results before it marks the pool broken for the workers gone. As long as a pool may stay silent after a
+				# worker died (_WATCH_GRACE); not where the pool was found stuck (watch).
+				with contextlib.suppress(Exception):
+					concurrent.futures.wait([future for future in self.unread if not future.done()], timeout=_WATCH_GRACE)
+			self._print_unread()
 			# From 3.9 the manager thread is told to end, before main()'s finalizers close the queues it may still close itself.
 			# Not before: 3.6's shutdown puts a wakeup into the result queue under a lock a killed worker may hold, and 3.7's and
 			# 3.8's close the manager thread's pipes and call queue under it (a traceback from that thread).
@@ -1867,7 +1958,7 @@ class _pool:
 			return False
 		finally:
 			_DEFER -= 1
-			_SLOTS, _RATE_SHARE = self.outer
+			_SLOTS, _RATE_SHARE, _HELD_LINES = self.outer
 
 	def _wait_for_workers(self):
 		"""Wait for this pool's processes to end, as the class says."""
@@ -3553,9 +3644,11 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 						eprint("Failed to create symbolic link: All destinations failed, skipping...")
 						break
 			counter += 1
-			# print the progress bar with the total count and the speed in F/s
+			# print the progress bar with the total count and the speed in F/s (none where the clock has not moved: Windows's
+			# ticked every 15.6 ms before Python 3.13, and the first links made inside one tick divided by zero)
 			prefix = f'{counter} Symbolic Links Created'
-			suffix = f'{counter / (time.monotonic() - start_time):.2f} F/s'
+			elapsed = time.monotonic() - start_time
+			suffix = f'{counter / elapsed:.2f} F/s' if elapsed > 0 else ''
 			multiCMD.print_progress_bar(counter, len(symLinks), prefix=prefix, suffix=suffix)
 			# Its line is open for the next frame, and an error line starts off it (_error_line), as the copy bar's: the frame at
 			# the total ends it (9.96 kept no mark here, and an error landed on the frame).
@@ -4293,9 +4386,11 @@ def get_file_list_parallel(path,max_workers=56,exclude=None,append_hash=False,fu
 				now = time.monotonic()
 				if now >= due:
 					due = now + _LINE_INTERVAL
-					# (The cells are read one by one, so a count can be a little behind a result just taken: never below it.)
+					# (The cells are read one by one, so a count can be a little behind a result just taken: never below it.) Once
+					# the pool is broken (a worker killed outright, which no job's rollback reaches) no running job returns, and the
+					# line counts what the jobs returned.
 					more_files = more_links = more_folders = 0
-					if live is not None:
+					if live is not None and not _POOL_BROKEN:
 						more_files = max(0, _live_sum(live) - taken_files)
 						more_links = max(0, _live_sum(live, 1) - taken_links)
 						more_folders = max(0, _live_sum(live, 2) - taken_folders)
@@ -4650,10 +4745,20 @@ def _mac_getxattr(target, name, follow_symlinks=True):
 			raise OSError(number, os.strerror(number))
 		buffer = ctypes.create_string_buffer(size)
 
+_MAC_FORK = 'com.apple.ResourceFork'
+
 def _mac_setxattr(target, name, value, follow_symlinks=True):
-	"""os.setxattr for macOS."""
+	"""os.setxattr for macOS. A resource fork is set whole: the call writes it from position 0 and keeps what lay past the
+	value's end (9.90 to 9.97 left a rerun's settle a fork of the source's with the landing's longer tail), so the old one is
+	removed first."""
 	import ctypes
 	prefix, first, options = _mac_xattr_target(target, follow_symlinks)
+	if name == _MAC_FORK:
+		try:
+			_mac_removexattr(target, name, follow_symlinks)
+		except OSError as e:
+			if e.errno != _ENOATTR:
+				raise
 	kind = ctypes.c_int if prefix else ctypes.c_char_p
 	_libc_call(prefix + 'setxattr', (kind, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_size_t, ctypes.c_uint32, ctypes.c_int),
 		ctypes.c_int, first, os.fsencode(name), value, len(value), 0, options)
@@ -4702,8 +4807,8 @@ def _mac_acl_text(target):
 		free(acl)
 
 def _mac_sync_acl(src, fd):
-	"""macOS: give what fd holds src's extended ACL (src a path, not followed) where its own differs (none: an empty one).
-	True when it set one."""
+	"""macOS: give what fd holds src's extended ACL (src a path, not followed, or a descriptor) where its own differs (none: an
+	empty one). True when it set one."""
 	import ctypes
 	wanted = _mac_acl_text(src)
 	if _mac_acl_text(fd) == wanted:
@@ -4717,6 +4822,133 @@ def _mac_sync_acl(src, fd):
 	finally:
 		_libc_call('acl_free', (ctypes.c_void_p,), ctypes.c_int, acl)
 	return True
+
+# -co on macOS: what each xattr name belongs to (_mac_xattr_kind), asked of libc once a process for each name.
+_MAC_XATTR_KINDS = {}
+_XATTR_INTENT_COPY, _XATTR_INTENT_SAVE = 1, 2  # <xattr_flags.h>: XATTR_OPERATION_INTENT_COPY, XATTR_OPERATION_INTENT_SAVE
+
+def _mac_preserve_fn():
+	"""libc's xattr_preserve_for_intent (<xattr_flags.h>, macOS 10.10 on), or None where it is not there."""
+	if _libc() is None:
+		return None
+	import ctypes
+	try:
+		return _libc_fn('xattr_preserve_for_intent', (ctypes.c_char_p, ctypes.c_uint32), ctypes.c_int)
+	except OSError:
+		return None
+
+def _mac_co():
+	"""Whether this -co run takes macOS's route: cp -X where hpcp holds the file, the names that belong to the content given by
+	hpcp (_mac_content_xattrs), the old file's own names and ACL carried to a new file beside (_carry_over). macOS, where
+	libc can say which names belong to the content (_mac_preserve_fn); elsewhere cp -f, as 9.97."""
+	return CONTENT_ONLY and sys.platform == 'darwin' and _mac_preserve_fn() is not None
+
+def _mac_xattr_kind(name):
+	"""-co on macOS: what the xattr name belongs to, by Apple's own rule (<xattr_flags.h>, xattr_preserve_for_intent): 'c' the
+	content, which a copy keeps and a safe save does not ("tied to the contents of the file ... re-created when the contents
+	of the file change": com.apple.ResourceFork, FinderInfo, quarantine, TextEncoding, root.installed, and a name whose #flags
+	hold C), given from the source with the content; 'f' the file, which a safe save keeps (Finder tags and the other
+	com.apple.metadata:* names, the system's own marks, any name a program sets), the old file's kept; '' a name neither
+	keeps (#N). com.apple.cs.* is content too, beyond Apple's table: codesign keeps there the signature of a file that is no
+	Mach-O (a script), and a signature is of the content."""
+	kind = _MAC_XATTR_KINDS.get(name)
+	if kind is None:
+		keep, raw = _mac_preserve_fn(), os.fsencode(name)
+		saved = keep(raw, _XATTR_INTENT_SAVE)
+		if name.startswith('com.apple.cs.') or (not saved and keep(raw, _XATTR_INTENT_COPY)):
+			kind = 'c'
+		else:
+			kind = 'f' if saved else ''
+		_MAC_XATTR_KINDS[name] = kind
+	return kind
+
+def _mac_content_xattrs(src_path, fd):
+	"""-co on macOS, once cp -X has written the regular file fd holds (in place, a first copy, the new file beside; cp -X
+	carries com.apple.quarantine and no other xattr): its names that belong to the content (_mac_xattr_kind 'c') become the
+	source's, each of the source's set where fd's differs and each of fd's own the source lacks removed. No other name is
+	touched. As Apple's copyfile (cp -f) has it (copyfile_xattr), com.apple.root.installed, which only root may set, is
+	skipped where it cannot be set, and a name the system will not let the runner remove (EPERM) stays (copyfile ignores
+	every failed removal). macOS lists and reads a file's xattrs only with read permission: a file of the runner's whose
+	mode gives its owner none (a 0200 landing, the new file of a 0044 source) has owner read for this step, given through
+	fd and taken back; another user's that cannot be listed is given the source's names and keeps its own. Anything else
+	that fails raises."""
+	try:
+		src_names = [name for name in _mac_listxattr(src_path, follow_symlinks=False) if _mac_xattr_kind(name) == 'c']
+	except OSError as e:
+		if e.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
+			raise
+		src_names = []
+	mode = None  # fd's mode, where its owner (the runner) has read for this step
+	try:
+		try:
+			names = _mac_listxattr(fd)
+		except PermissionError:
+			now = os.fstat(fd)
+			if now.st_uid != os.geteuid():
+				names = None  # another user's file: its names cannot be listed
+			else:
+				mode = stat.S_IMODE(now.st_mode)
+				os.fchmod(fd, mode | stat.S_IRUSR)
+				names = _mac_listxattr(fd)
+		except OSError as e:
+			if e.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
+				raise
+			names = []
+		for name in names or ():
+			if name not in src_names and _mac_xattr_kind(name) == 'c':
+				try:
+					_mac_removexattr(fd, name)
+				except OSError as e:
+					if e.errno not in (_ENOATTR, errno.EPERM):
+						raise
+		for name in src_names:
+			try:
+				value = _mac_getxattr(src_path, name, follow_symlinks=False)
+			except OSError as e:
+				if e.errno != _ENOATTR:
+					raise
+				continue  # gone from the source since its listing
+			if names is not None and name in names and _mac_getxattr(fd, name) == value:
+				continue
+			try:
+				_mac_setxattr(fd, name, value)
+			except PermissionError:
+				if name != 'com.apple.root.installed':
+					raise
+	finally:
+		if mode is not None:
+			os.fchmod(fd, mode)
+
+def _mac_open_old(base, name, st):
+	"""-co on macOS: the old file of a rewrite beside (st: its look), opened by its name in base (the door's result for its
+	directory) for reading, never following a link or waiting on a FIFO (_CARRY_READ_FLAGS): what _co_carry and _carry_over
+	read its xattrs and ACL through, never its full path, where a directory on the way swapped for a link would lead them to
+	another file. None where it may not be read (macOS reads xattrs only with read permission). FileExistsError where the
+	name is gone, a link, or another file than the look's now: _cp_once looks again."""
+	try:
+		fd = os.open(*_at(base, name), _CARRY_READ_FLAGS, **_fd_of(base))
+	except PermissionError:
+		return None
+	except OSError as e:
+		if e.errno in (errno.ENOENT, errno.ELOOP, errno.ENXIO, errno.EOPNOTSUPP):
+			raise FileExistsError(errno.EEXIST, 'it changed since it was looked at', name) from None
+		raise
+	now = os.fstat(fd)
+	if (now.st_dev, now.st_ino, stat.S_IFMT(now.st_mode)) != (st.st_dev, st.st_ino, stat.S_IFMT(st.st_mode)):
+		os.close(fd)
+		raise FileExistsError(errno.EEXIST, 'it changed since it was looked at', name)
+	return fd
+
+def _new_file_gid(base):
+	"""The group a new file in base (a directory's descriptor or path) takes whoever makes it: the directory's on macOS and the
+	BSDs, and on Linux where the directory is set-group-ID; None elsewhere, or where base cannot be asked."""
+	try:
+		there = os.stat(base)
+	except OSError:
+		return None
+	if sys.platform.startswith('linux'):
+		return there.st_gid if there.st_mode & stat.S_ISGID else None
+	return there.st_gid if sys.platform == 'darwin' or 'bsd' in sys.platform else None
 
 def _flags_to_set(src_flags, now_flags):
 	"""The BSD flags (st_flags) a destination that has now_flags is given for a source's src_flags: all of them in a root run.
@@ -4805,18 +5037,40 @@ def _written_beside(st, named):
 _CO_CARRIED = ('system.posix_acl_access', 'system.posix_acl_default', 'security.selinux')
 _XFS_ACL_NAMES = {'trusted.SGI_ACL_FILE': _CO_CARRIED[0], 'trusted.SGI_ACL_DEFAULT': _CO_CARRIED[1]}  # root sees them on EL7
 
-def _co_carry(target, st):
+def _co_carry(target, st, base=None):
 	"""-co: {name: value} of the xattrs a new file must get for it to stand where target (st: its lstat) is, or None when its
-	metadata cannot be carried to a new file (_cp_beside): the runner is not root and does not own it, or
-	cannot give a new file its group, or it holds an xattr hpcp cannot carry (trusted.*, security.ima, a filesystem's own; not
-	XFS's own name for an ACL that its system.* name carries). listxattr failing with ENOTSUP means it has none."""
+	metadata cannot be carried to a new file (_cp_beside): the runner is not root and does not own it, or its group is
+	neither one the runner can give a new file nor the one a new file in base takes by itself (_new_file_gid; base: the
+	door's result for its directory, None: not asked), or it holds an xattr hpcp cannot carry (trusted.*, security.ima, a
+	filesystem's own; not XFS's own name for an ACL that its system.* name carries), or one whose value cannot be read.
+	listxattr failing with ENOTSUP means it has none. On macOS (no os.listxattr) target is the old file's descriptor
+	(_mac_open_old), and the names that stay with the file (_mac_xattr_kind 'f') are what is carried (its ACL by
+	_carry_over); None for target: it may not be read, so nothing can be said of its names; a path: {}, as on the BSDs (no
+	xattr calls)."""
 	if os.name != 'posix':
 		return None
 	euid = os.geteuid()
-	if euid != 0 and not (st.st_uid == euid and (st.st_gid == os.getegid() or st.st_gid in os.getgroups())):
+	if euid != 0 and not (st.st_uid == euid and (st.st_gid == os.getegid() or st.st_gid in os.getgroups()
+			or (base is not None and st.st_gid == _new_file_gid(base)))):
 		return None
 	if not hasattr(os, 'listxattr'):
-		return {}
+		if target is None:
+			return None
+		if not isinstance(target, int):
+			return {}
+		try:
+			names = _mac_listxattr(target)
+		except OSError as e:
+			return {} if e.errno in (errno.ENOTSUP, errno.EOPNOTSUPP) else None
+		carried = {}
+		for name in names:
+			if _mac_xattr_kind(name) == 'f':
+				try:
+					carried[name] = _mac_getxattr(target, name)
+				except OSError as e:
+					if e.errno != _ENOATTR:
+						return None
+		return carried
 	try:
 		names = os.listxattr(target, follow_symlinks=False)
 	except OSError as e:
@@ -4847,14 +5101,20 @@ def _write_clears(mode):
 		return mode & (stat.S_ISUID | stat.S_ISGID)
 	return mode & stat.S_ISUID
 
-def _carry_over(st, temp, carried, held=None, base=None, kind=stat.S_IFREG):
+def _carry_over(st, temp, carried, held=None, base=None, kind=stat.S_IFREG, old=None):
 	"""Give temp, the new file of a -co rewrite, exactly what the old file (st, carried: _co_carry) had: its carried xattrs
-	(each set, and any such name temp gained, as an ACL inherited from a default ACL, removed), owner and group, and mode, less
-	the set-ID bits a write clears (_write_clears) when the runner is not root, as a write in place leaves them. A label the
-	filesystem gives itself (setting security.selinux fails with EOPNOTSUPP: vfat, a context= mount) is skipped. Anything else
-	that fails raises. A runner other than root gives the new file owner write while it sets the xattrs (a user.* xattr needs
-	it), the exact mode coming last. kind: the file type cp made (the source's: a FIFO or device node source is made anew by
-	cp -a).
+	(each set, and any such name temp gained, as an ACL inherited from a default ACL, removed), owner and group (a chown only
+	where they differ), and mode, less the set-ID bits a write clears (_write_clears) when the runner is not root, as a write
+	in place leaves them. A label the filesystem gives itself (setting security.selinux fails with EOPNOTSUPP: vfat, a
+	context= mount) is skipped. Anything else that fails raises. A runner other than root gives the new file owner write while
+	it sets the xattrs (a user.* xattr needs it; on macOS owner read too, which listing needs), the exact mode coming last.
+	kind: the file type cp made (the source's: a FIFO or device node source is made anew by cp -a).
+	old (macOS under -co, a regular new file): the old file's descriptor (_mac_open_old). The names that stay with the file
+	(_mac_xattr_kind 'f') are the old file's: each of carried set, and each such name temp gained that the old lacks (cp by
+	name copies the source's) removed, but a mark the system put on temp (_MAC_OWN_XATTRS); such a mark of the old file's
+	that cannot be set is skipped. The names that belong to the content are the source's (_mac_content_xattrs, or cp by
+	name). Then the old file's ACL, exactly (an entry the directory gave temp goes where the old file had none), skipped
+	where the filesystem takes none (SMB answers ENOTSUP or EINVAL).
 	Every step goes through a descriptor, never temp's name: held, the one hpcp made temp by (_cp_beside); else one opened at
 	temp's name without following a link (on Linux with /proc an O_PATH one, reached by its /proc/self/fd name and never
 	opened for data, so a node made of a device is not acted on; elsewhere a regular file or a FIFO opened for reading). A
@@ -4891,11 +5151,36 @@ def _carry_over(st, temp, carried, held=None, base=None, kind=stat.S_IFREG):
 				xpath, xhow = _io(base, name, temp) if base is not None else temp, {'follow_symlinks': False}
 				cpath, chow = at[0], dict(at_how, follow_symlinks=False)
 				mpath, mhow = at[0], dict(at_how, **({'follow_symlinks': False} if os.chmod in os.supports_follow_symlinks else {}))
-		if hasattr(os, 'listxattr'):
-			if os.geteuid() != 0 and not now.st_mode & stat.S_IWUSR:
-				# A user.* xattr is set or removed only with write permission, through a descriptor too: the new file of a
-				# source without owner write (0444) has it until its exact mode is set below (9.94 to 9.96 kept the old copy: 190).
-				os.chmod(mpath, stat.S_IMODE(now.st_mode) | stat.S_IWUSR, **mhow)
+		mac = old is not None and kind == stat.S_IFREG and xpath.__class__ is int
+		need = stat.S_IWUSR | (stat.S_IRUSR if mac else 0)
+		if (mac or hasattr(os, 'listxattr')) and os.geteuid() != 0 and now.st_mode & need != need:
+			# A user.* xattr is set or removed only with write permission, through a descriptor too: the new file of a
+			# source without owner write (0444) has it until its exact mode is set below (9.94 to 9.96 kept the old copy: 190).
+			# macOS lists and reads a file's xattrs only with read permission (the new file of a 0044 source).
+			os.chmod(mpath, stat.S_IMODE(now.st_mode) | need, **mhow)
+		if mac:
+			try:
+				gained = _mac_listxattr(xpath)
+			except OSError as e:
+				if e.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
+					raise
+				gained = []
+			for xname in gained:
+				if xname not in carried and xname not in _MAC_OWN_XATTRS and _mac_xattr_kind(xname) == 'f':
+					_mac_removexattr(xpath, xname)
+			for xname, value in carried.items():
+				try:
+					if xname not in gained or _mac_getxattr(xpath, xname) != value:
+						_mac_setxattr(xpath, xname, value)
+				except OSError:
+					if xname not in _MAC_OWN_XATTRS:
+						raise
+			try:
+				_mac_sync_acl(old, xpath)
+			except OSError as e:
+				if e.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP, errno.EINVAL):
+					raise
+		elif hasattr(os, 'listxattr'):
 			try:
 				gained = os.listxattr(xpath, **xhow)
 			except OSError as e:
@@ -4911,7 +5196,8 @@ def _carry_over(st, temp, carried, held=None, base=None, kind=stat.S_IFREG):
 				except OSError as e:
 					if not (xname == 'security.selinux' and e.errno in (errno.ENOTSUP, errno.EOPNOTSUPP)):
 						raise
-		os.chown(cpath, st.st_uid, st.st_gid, **chow)
+		if (now.st_uid, now.st_gid) != (st.st_uid, st.st_gid):
+			os.chown(cpath, st.st_uid, st.st_gid, **chow)
 		mode = stat.S_IMODE(st.st_mode)
 		if os.geteuid() != 0:
 			mode &= ~_write_clears(mode)
@@ -5554,11 +5840,11 @@ def _space_warning(target, src_path, free, need, old):
 		text = f'{start}, so it may not fit; if the disk runs out the copy fails, and {lost} (the source is kept). {end}'
 	# Before cp, off the open progress line, in one write. The parent (and -s) knows where its progress line is open: _line. A
 	# pool task does not, and its lines wait for its job to return (_settled), after the copy this one warns about (9.97's first
-	# build): it writes at once, as 9.96 did, from its line start (_line_start).
+	# build): it writes at once, as 9.96 did, from its line start (_task_line_start).
 	if _IN_TASK:
 		with contextlib.suppress(Exception):
 			sys.stdout.flush()
-			sys.stderr.write(_line_start() + text + '\n')
+			sys.stderr.write(_task_line_start() + text + '\n')
 			sys.stderr.flush()
 	else:
 		_line(text + '\n')
@@ -5675,7 +5961,7 @@ def _held_route():
 		os.write(fd, b'ab')
 		os.lseek(fd, 0, os.SEEK_SET)  # as a landing's fresh descriptor: macOS's /dev/fd/N shares its offset
 		# an empty copy takes milliseconds; a cp that hangs this long gets no route (_CP_ASK_TIMEOUT)
-		task = multiCMD.run_commands([[_bin('cp'), '-f' if CONTENT_ONLY else '-af', source, _HELD_NAME % fd]],
+		task = multiCMD.run_commands([[_bin('cp'), ('-fX' if _mac_co() else '-f') if CONTENT_ONLY else '-af', source, _HELD_NAME % fd]],
 			timeout=_CP_ASK_TIMEOUT, quiet=True, return_object=True, pass_fds=(fd,))[0]
 		os.unlink(source)
 		source = None
@@ -5706,7 +5992,9 @@ def _cp_held(command, src_path, target, fd, fst, space, through_link, new=False,
 	(through_link: kept for the retry, 9.84). -rbw reads the source first; its failure keeps the file (_KeptOld). new: the
 	file is one hpcp just made (_cp_made): no -rbw read, no old copy, and a failure takes the name while it leads to
 	it. Errors name target, not the descriptor's name. base: the door's result for target's directory (None: its path), where
-	the name is looked at and taken, and cp with no route gets the landing below it (_io)."""
+	the name is looked at and taken, and cp with no route gets the landing below it (_io). Under -co on macOS (_mac_co) cp
+	gets -X, and the names that belong to the content are given through fd (_mac_content_xattrs), as part of the copy: the
+	file's other names, and its ACL, stay as they are."""
 	base = os.path.dirname(target) if base is None else base
 	name = os.path.basename(target)
 	if READ_FIRST and not new:
@@ -5720,9 +6008,21 @@ def _cp_held(command, src_path, target, fd, fst, space, through_link, new=False,
 	given = held or _cp_io(base, name, target)
 	if route == 'cb' and not new:
 		os.ftruncate(fd, 0)  # cp's open will not truncate it, and a shorter source would leave the old tail
+	content_names = _mac_co()
+	if content_names:
+		# cp -X copies the data and com.apple.quarantine and no other xattr: the old file's names stay as they are, and hpcp gives
+		# it the source's names that belong to the content, through fd
+		command = [command[0], command[1] + 'X'] + command[2:]
 	try:
 		run_command_in_multicmd_with_path_check(command + [src_path, given], quiet=True, strict=True,
 			pass_fds=(fd,) if held else _io_fds(base, given, target))
+		if content_names:
+			# part of the copy: a name that cannot be given (an SMB share without named streams takes no resource fork) fails
+			# it, as cp -f's own copy of the xattrs failed it in 9.97, with the same cleanup below
+			try:
+				_mac_content_xattrs(src_path, fd)
+			except OSError as e:
+				raise RuntimeError(f"the source's xattrs that belong to its content cannot be given to it ({_why(e)})") from e
 	except BaseException as e:
 		with contextlib.suppress(OSError):
 			now, named = os.fstat(fd), os.lstat(*_at(base, name), **_fd_of(base))
@@ -5880,84 +6180,102 @@ def _cp_beside(command, src_path, target, st, why, space, src_st=None, base=None
 	(213). Under -co the new file gets the old one's owner, group, mode, carried xattrs and FAT bits (where they cannot be
 	carried: one name keeps its old copy, 190; other names get a file the runner owns, and keep the old content). base: the
 	door's result for target's directory (None: its path): the new name is made, looked at and renamed in it, and a call
-	with no dir_fd form goes below it (_io)."""
+	with no dir_fd form goes below it (_io). On macOS under -co (_mac_co), for a regular source, the old file is read through a
+	descriptor (_mac_open_old), never its path: the names that stay with the file and its ACL go to the new file (_co_carry,
+	_carry_over), and the new file takes the source's names that belong to the content (_cp_held); an old file that may not be
+	read (macOS reads xattr names only with read permission: a 0200 or 0000 file) is one whose metadata cannot be carried. A
+	node source (FIFO, device) is made anew by cp -a: on macOS and the BSDs (no os.listxattr) it gets none of the old file's names
+	or ACL (_co_carry by path: {}); on Linux _co_carry by path carries them."""
 	base = os.path.dirname(target) if base is None else base
 	name = os.path.basename(target)
 	regular = stat.S_ISREG(st.st_mode)
-	carried = _co_carry(_io(base, name, target), st) if CONTENT_ONLY and regular else None
-	if CONTENT_ONLY and regular and carried is None and st.st_nlink < 2:
-		raise _KeptOld(f'{why}; its owner, group or an xattr cannot be given to a new file{_in_place_hint(target, st, src_path, base)}')
-	if space is not None:
-		_space_warning(target, src_path, space[0], space[1], 0)
-	temp, renamed, what = _temp_sibling(target), False, 'the new copy beside it failed: %s'
-	tname = os.path.basename(temp)
-	# A regular source's new file is made by hpcp and written by cp through its descriptor (_held_route), and what follows goes
-	# through that descriptor too: a second name of another file put at the temporary name is never what hpcp holds. A node
-	# source is made by cp -a (mknod), by name.
-	fd = None
+	# (On macOS a node source is made anew by cp -a and given nothing of the old file's names: no reason to open the old file, or to
+	# refuse one that may not be read.)
+	mac = CONTENT_ONLY and regular and _mac_co() and _regular_source(src_path, src_st)
+	old = _mac_open_old(base, name, st) if mac else None
 	try:
+		carried = _co_carry(old if mac else _io(base, name, target), st, base) if CONTENT_ONLY and regular else None
+		if CONTENT_ONLY and regular and carried is None and st.st_nlink < 2:
+			cause = ('its xattrs cannot be read without read permission' if mac and old is None and os.geteuid() in (0, st.st_uid)
+				else 'its owner, group or an xattr cannot be given to a new file')
+			raise _KeptOld(f'{why}; {cause}{_in_place_hint(target, st, src_path, base)}')
+		if space is not None:
+			_space_warning(target, src_path, space[0], space[1], 0)
+		temp, renamed, what = _temp_sibling(target), False, 'the new copy beside it failed: %s'
+		tname = os.path.basename(temp)
+		# A regular source's new file is made by hpcp and written by cp through its descriptor (_held_route), and what follows goes
+		# through that descriptor too: a second name of another file put at the temporary name is never what hpcp holds. A node
+		# source is made by cp -a (mknod), by name.
+		fd = None
 		try:
-			if _regular_source(src_path, src_st) and _held_route():
-				made = _cp_made(command, src_path, temp, src_st, None, base)
-				if made is not None:
-					fd, made = made[:2]
-			if fd is None:
-				given = _cp_io(base, tname, temp)
-				try:
-					run_command_in_multicmd_with_path_check(command + [src_path, given], quiet=True, strict=True, pass_fds=_io_fds(base, given, temp))
-				except BaseException as e:
-					_cp_failed(e, given, temp)
-			attributes = None
-			if carried is not None:
-				what = 'its owner, group or an xattr cannot be given to the new copy (%s)'
-				_carry_over(st, temp, carried, fd, base, stat.S_IFMT((src_st or os.lstat(src_path)).st_mode))
-				attributes = _fat_attributes(*_at(base, name), **_fd_of(base))
-			elif not CONTENT_ONLY:
-				_remove_stale_xattrs(src_path, _io(base, tname, temp) if fd is None else fd)
-			# Renamed unsynced, a power cut could leave nothing where the old copy was.
-			what = 'the new copy cannot be written to disk (%s)'
-			if fd is None:
-				_fsync_file(temp, base, tname)
-			else:
-				try:
-					os.fsync(fd)
-				except OSError as e:
-					if e.errno not in _NO_FSYNC:
-						raise
-			what = 'it could not be replaced by the new copy (%s)'
+			try:
+				if _regular_source(src_path, src_st) and _held_route():
+					made = _cp_made(command, src_path, temp, src_st, None, base)
+					if made is not None:
+						fd, made = made[:2]
+				if fd is None:
+					given = _cp_io(base, tname, temp)
+					try:
+						run_command_in_multicmd_with_path_check(command + [src_path, given], quiet=True, strict=True, pass_fds=_io_fds(base, given, temp))
+					except BaseException as e:
+						_cp_failed(e, given, temp)
+				attributes = None
+				if carried is not None:
+					what = 'its owner, group or an xattr cannot be given to the new copy (%s)'
+					_carry_over(st, temp, carried, fd, base, stat.S_IFMT((src_st or os.lstat(src_path)).st_mode), old)
+					attributes = _fat_attributes(*_at(base, name), **_fd_of(base))
+				elif not CONTENT_ONLY:
+					_remove_stale_xattrs(src_path, _io(base, tname, temp) if fd is None else fd)
+				# Renamed unsynced, a power cut could leave nothing where the old copy was.
+				what = 'the new copy cannot be written to disk (%s)'
+				if fd is None:
+					_fsync_file(temp, base, tname)
+				else:
+					try:
+						os.fsync(fd)
+					except OSError as e:
+						if e.errno not in _NO_FSYNC:
+							raise
+				what = 'it could not be replaced by the new copy (%s)'
+				if fd is not None:
+					# the rename is by name: something put there since (a user who can write the directory) is not renamed over
+					# the old copy
+					now = os.lstat(*_at(base, tname), **_fd_of(base))
+					if (now.st_dev, now.st_ino) != (made.st_dev, made.st_ino):
+						raise OSError(errno.EEXIST, 'something else was put at its name', temp)
+				os.rename(*_at(base, tname), *_at(base, name), **({'src_dir_fd': base, 'dst_dir_fd': base} if isinstance(base, int) else {}))
+				renamed = True  # nothing left to discard: an unlink of the gone name costs a round trip on NFS
+			except Exception as e:
+				if not regular:
+					parent = os.path.dirname(target)
+					raise _Refused(f'cannot replace the {_kind_of(st)} {target} ({parent}: {_why(_shown(e, parent, base))}): not writing ',
+						f' into it; make {parent} writable, or remove {target}')
+				raise _KeptOld(f'{why}; {what % _why(_shown(e, os.path.dirname(target), base))}{_in_place_hint(target, st, src_path, base)}')
+			# Relative to the directory the door holds, as the rename: by its path (Linux without /proc), a directory on the way
+			# swapped for a link led them elsewhere (9.93).
+			if attributes is not None and attributes != _fat_attributes(*_at(base, name), **_fd_of(base)):
+				_set_fat_attributes(*_at(base, name), attributes, target, **_fd_of(base))
+			return get_file_size(*_at(base, name), **_fd_of(base))
+		finally:
 			if fd is not None:
-				# the rename is by name: something put there since (a user who can write the directory) is not renamed over
-				# the old copy
-				now = os.lstat(*_at(base, tname), **_fd_of(base))
-				if (now.st_dev, now.st_ino) != (made.st_dev, made.st_ino):
-					raise OSError(errno.EEXIST, 'something else was put at its name', temp)
-			os.rename(*_at(base, tname), *_at(base, name), **({'src_dir_fd': base, 'dst_dir_fd': base} if isinstance(base, int) else {}))
-			renamed = True  # nothing left to discard: an unlink of the gone name costs a round trip on NFS
-		except Exception as e:
-			if not regular:
-				parent = os.path.dirname(target)
-				raise _Refused(f'cannot replace the {_kind_of(st)} {target} ({parent}: {_why(_shown(e, parent, base))}): not writing ',
-					f' into it; make {parent} writable, or remove {target}')
-			raise _KeptOld(f'{why}; {what % _why(_shown(e, os.path.dirname(target), base))}{_in_place_hint(target, st, src_path, base)}')
-		# Relative to the directory the door holds, as the rename: by its path (Linux without /proc), a directory on the way
-		# swapped for a link led them elsewhere (9.93).
-		if attributes is not None and attributes != _fat_attributes(*_at(base, name), **_fd_of(base)):
-			_set_fat_attributes(*_at(base, name), attributes, target, **_fd_of(base))
-		return get_file_size(*_at(base, name), **_fd_of(base))
+				os.close(fd)
+			if not renamed:
+				_discard_temp(temp, base)
 	finally:
-		if fd is not None:
-			os.close(fd)
-		if not renamed:
-			_discard_temp(temp, base)
+		if old is not None:
+			os.close(old)
 
 def _cp_once(src_path, dest_path, cp_flags, sparse, space=None, look=None, src_st=None, base=None, landing=None):
 	"""One attempt at copying src_path to dest_path (copy_file); the size copied. Raises _Refused for what this run will not
 	write, _KeptOld for a rewrite that kept what is there. space: (free, need) when the room is short (_space_warning). By
 	what is at the landing (_landing_of): nothing, or a FIFO or device the operator named: cp writes the name (_cp_to). A
-	regular file with one name that opens for writing, of a regular source: in place, through the held file (_cp_held).
-	Anything else (other names, not writable, a running program, a source cp makes anew; a FIFO, socket, device or link below
-	a destination, never opened), anything the open finds changed since the look, and every rewrite under -wb: beside it,
-	renamed over it once whole (_cp_beside); never to cp by name. look: _landing_of(dest_path, base) when the caller just
+	regular file with one name that opens for writing, of a regular source: in place, through the held file (_cp_held); a
+	running program too on macOS, which has no ETXTBSY and keeps the running process's pages (ran on macOS 26.6.2: it ends
+	on its old code). Anything else (other names, not writable, a running program on Linux, a source cp makes anew; a FIFO,
+	socket, device or link below a destination, never opened), anything the open finds changed since the look, and every
+	rewrite under -wb: beside it, renamed over it once whole (_cp_beside); never to cp by name. Under -co on macOS a file hpcp
+	holds takes the source's names that belong to the content and keeps its own (_cp_held, _cp_beside); cp by name (_cp_to)
+	gives it all of the source's, as 9.97. look: _landing_of(dest_path, base) when the caller just
 	took it (copy_file's first attempt); src_st: the source's lstat. base: the door's result for the landing's directory
 	(copy_file's), every name below it made, looked at and written relative to it; None: the door is asked here (made, not
 	under -ncd). landing: _landing_path(dest_path) as copy_file worked it out once for the file, so a retry's look and a
@@ -7977,7 +8295,9 @@ _PORTABLE_SYSTEM_XATTRS = frozenset(('system.posix_acl_access', 'system.posix_ac
 
 # The xattrs macOS puts on a file by itself: Gatekeeper's quarantine, the Launch Services' last-use date, the provenance tag of
 # the app that made it, and the sandbox's access list (com.apple.macl, which SIP guards). A rerun carries the source's, and never
-# removes a landing's.
+# removes a landing's. A -co rewrite beside carries the old file's lastuseddate, provenance and macl where they can be set (not
+# its quarantine mark, which belongs to the content and comes from the source: _mac_xattr_kind), and never removes one the
+# system put on the new file (_carry_over).
 _MAC_OWN_XATTRS = frozenset(('com.apple.quarantine', 'com.apple.lastuseddate#PS', 'com.apple.provenance', 'com.apple.macl'))
 
 def _is_portable_xattr(name):
@@ -16483,6 +16803,11 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 		global _STOP_ACTED
 		_STOP_ACTED = True
 		eprint("Keyboard Interrupt: Signal received, cleaning up and exiting.")
+	except BrokenProcessPool as e:
+		# A pool worker died (the kernel's out-of-memory kill) with no job left to fail, and the next submit met the broken pool.
+		# It is a RuntimeError, but Python's message (and _submit_36's) has no ':', which below is hpcp's own clean exit (see
+		# eprint: no error recorded): the run ended 'Done.' with exit 0 and the rest of its files uncopied or unremoved.
+		eprint(f'Copy process crashed: {e}')
 	except RuntimeError as e:
 		if str(e):
 			eprint(e)
@@ -16625,26 +16950,31 @@ def hpcp_gui():
 _STRICT_STDOUT = None
 
 class _Stdout(io.TextIOWrapper):
-	"""hpcp's stdout (_escape_unencodable_stdout): what the encoding cannot show is escaped, and a reader that left (hpcp ... |
-	head -1) ends nothing: the first write or flush that finds the pipe closed points stdout's descriptor (and stderr's, where
-	it is the same pipe) at os.devnull, and the run goes on to its end and its own exit status, its output dropped from there.
-	9.95's -rm then exited 120 (the interpreter's last flush failed), and a copy 70 with a traceback (a pool's start flushes
-	stdout)."""
+	"""hpcp's stdout (_escape_unencodable_stdout): what the encoding cannot show is escaped, and a stdout that cannot be written
+	ends nothing: the first write or flush that fails (a reader that left, hpcp ... | head -1; a full disk under > log) points
+	stdout's descriptor (and stderr's, where it is the same file) at os.devnull, and the run goes on to its end and its own exit
+	status, its output dropped from there; a failure other than a closed pipe says so first, on stderr. 9.95's -rm then exited
+	120 (the interpreter's last flush failed), and a copy 70 with a traceback (a pool's start flushes stdout); 9.97 still so on a
+	full disk."""
 	def write(self, text):
 		try:
 			return super().write(text)
-		except BrokenPipeError:
-			self._reader_gone()
+		except OSError as e:
+			self._reader_gone(e)
 			return super().write(text)
 
 	def flush(self):
 		try:
 			super().flush()
-		except BrokenPipeError:
-			self._reader_gone()
+		except OSError as e:
+			self._reader_gone(e)
 			super().flush()
 
-	def _reader_gone(self):
+	def _reader_gone(self, error):
+		if not isinstance(error, BrokenPipeError):
+			with contextlib.suppress(OSError):
+				os.write(2, f'hpcp: cannot write to stdout ({error.strerror or error}): its output is dropped from here on\n'.encode(
+					errors='backslashreplace'))
 		try:
 			fd = self.fileno()
 			devnull = os.open(os.devnull, os.O_WRONLY)

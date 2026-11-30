@@ -520,21 +520,16 @@ def test_an_own_read_only_file_goes_beside(tmp_path, flags):
 
 @posix_only
 @pytest.mark.skipif(not os.path.exists('/bin/sleep'), reason='/bin/sleep')
-@pytest.mark.xfail(sys.platform == 'darwin', strict=True, reason='macOS gives no ETXTBSY: a running program at a landing is '
-	'written in place (docs/limitations.md, "macOS: a running program at a landing is written in place", deferred)')
+@pytest.mark.skipif(sys.platform == 'darwin', reason='macOS has no ETXTBSY: a running program at a landing opens for writing and '
+	'is written in place, as cp writes it, and the running process keeps its pages and ends on its old code (nine runs on '
+	'macOS 26.6.2, 2026-11-25: Not an issue)')
 def test_a_running_executable_at_the_landing_goes_beside(tmp_path):
 	# A running program does not open for writing (ETXTBSY): its new copy is renamed over it, and the running process keeps its
 	# old inode, untouched.
 	import shutil
 	os.makedirs(str(tmp_path / 'a'))
 	os.makedirs(str(tmp_path / 'out'))
-	if sys.platform == 'darwin':
-		# macOS kills a copy of a platform binary (/bin/sleep) as it starts: cc builds a program that sleeps.
-		write(tmp_path / 'sleep.c', '#include <stdlib.h>\n#include <unistd.h>\nint main(int argc, char **argv) { sleep(atoi(argv[1])); return 0; }\n')
-		if subprocess.run(['cc', '-o', str(tmp_path / 'out/exe'), str(tmp_path / 'sleep.c')]).returncode:
-			pytest.skip('macOS runs no copy of /bin/sleep, and cc built no program')
-	else:
-		shutil.copy2('/bin/sleep', str(tmp_path / 'out/exe'))
+	shutil.copy2('/bin/sleep', str(tmp_path / 'out/exe'))
 	write(tmp_path / 'a/exe', '#!/bin/sh\necho new\n')
 	os.chmod(str(tmp_path / 'a/exe'), 0o755)
 	inode = os.stat(str(tmp_path / 'out/exe')).st_ino
@@ -1152,13 +1147,22 @@ def test_content_only_skips_a_label_the_filesystem_gives_itself(tmp_path, hpcp_m
 @posix_only
 @not_root
 def test_content_only_cannot_carry_another_user_s_file(tmp_path, hpcp_mod, monkeypatch):
+	# As _cp_beside asks it: the old file (by its path, or on macOS its descriptor) and its directory. Another user's file, and
+	# one of a group the runner is not in and a new file there would not take, cannot be carried to a new file.
 	write(tmp_path / 'out/x', 'old')
 	st = os.lstat(str(tmp_path / 'out/x'))
-	other = os.stat_result((st.st_mode, st.st_ino, st.st_dev, st.st_nlink, st.st_uid + 1, st.st_gid) + tuple(st)[6:])
-	assert hpcp_mod._co_carry(str(tmp_path / 'out/x'), other) is None
-	foreign_group = os.stat_result((st.st_mode, st.st_ino, st.st_dev, st.st_nlink, st.st_uid, 4242) + tuple(st)[6:])
-	if 4242 not in os.getgroups() and os.getegid() != 4242:
-		assert hpcp_mod._co_carry(str(tmp_path / 'out/x'), foreign_group) is None
+	directory = str(tmp_path / 'out')
+	fd = os.open(str(tmp_path / 'out/x'), os.O_RDONLY)
+	try:
+		target = fd if sys.platform == 'darwin' else str(tmp_path / 'out/x')
+		other = os.stat_result((st.st_mode, st.st_ino, st.st_dev, st.st_nlink, st.st_uid + 1, st.st_gid) + tuple(st)[6:])
+		assert hpcp_mod._co_carry(target, other, directory) is None
+		assert hpcp_mod._co_carry(target, st, directory) is not None
+		foreign_group = os.stat_result((st.st_mode, st.st_ino, st.st_dev, st.st_nlink, st.st_uid, 4242) + tuple(st)[6:])
+		if 4242 not in os.getgroups() and os.getegid() != 4242 and os.stat(directory).st_gid != 4242:
+			assert hpcp_mod._co_carry(target, foreign_group, directory) is None
+	finally:
+		os.close(fd)
 
 
 @posix_only
@@ -1168,24 +1172,27 @@ def test_content_only_rewrites_another_user_s_file_only_in_place(tmp_path, hpcp_
 	# Another user's file (_co_carry: None, as no new file can have its owner): written in place when it opens for writing,
 	# so it keeps its owner and mode; one that does not open for writing would need a new file, which -co cannot give its
 	# metadata: 190, the old copy kept (9.84's cp -f unlinked it and made a file the runner owns).
+	# The runner is made another user for the run (os.geteuid answers another uid), so the file is another user's to hpcp.
 	write(tmp_path / 'a/x', 'new')
 	write(tmp_path / 'out/x', 'old')
 	os.chmod(str(tmp_path / 'out/x'), mode)
 	inode = os.stat(str(tmp_path / 'out/x')).st_ino
 	monkeypatch.setattr(hpcp_mod, 'CONTENT_ONLY', True)
-	asked = []
-	monkeypatch.setattr(hpcp_mod, '_co_carry', lambda target, st: asked.append(target))
+	runner = os.geteuid() + 1
 	try:
+		monkeypatch.setattr(os, 'geteuid', lambda: runner)
 		hpcp_mod.copy_file(str(tmp_path / 'a/x'), [str(tmp_path / 'out/x')])
+		monkeypatch.undo()
 		st = os.stat(str(tmp_path / 'out/x'))
 		assert st.st_ino == inode and stat.S_IMODE(st.st_mode) == mode and temporaries(tmp_path) == []
 		if mode == 0o666:
-			assert read(tmp_path / 'out/x') == 'new' and asked == [] and not hpcp_mod.ERRORS
+			assert read(tmp_path / 'out/x') == 'new' and not hpcp_mod.ERRORS
 		else:
-			assert read(tmp_path / 'out/x') == 'old' and asked
+			assert read(tmp_path / 'out/x') == 'old'
 			assert any(error.endswith('leaving %s as it is: it cannot be opened for writing (Permission denied); its owner, group '
 				'or an xattr cannot be given to a new file' % (tmp_path / 'out/x')) for error in hpcp_mod.ERRORS), hpcp_mod.ERRORS
 	finally:
+		monkeypatch.undo()
 		os.chmod(str(tmp_path / 'out/x'), 0o644)
 
 
@@ -2687,7 +2694,8 @@ def test_every_pool_goes_through_one_door(tmp_path, hpcp_mod, reset_hpcp_globals
 	# these here.
 	with open(HPCP, encoding='utf-8') as f:  # hpcp.py is UTF-8 whatever the locale (LANG unset: ASCII on 3.6)
 		source = f.read()
-	assert source.count('ProcessPoolExecutor(') == 1 and source.count('concurrent.futures.wait(') == 1
+	# (The second wait is the pool's exit's, bounded, for the results still on their way once its workers have ended.)
+	assert source.count('ProcessPoolExecutor(') == 1 and source.count('concurrent.futures.wait(') == 2
 	assert 'as_completed(' not in source
 	for d in range(4):
 		_files(tmp_path / 'src' / ('d%d' % d), 100)
