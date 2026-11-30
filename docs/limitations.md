@@ -245,13 +245,12 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Revisit when:** an operator minds the empty line.
 - **Approved:** chief's decision, 2026-11-30 (C308) (the user made the chief session their desk on 2026-11-14 and let it decide where it judges they would pick the option nine times in ten; not the user's words, and the user may reverse it; the question as asked is in docs/progress.md's history): "known limitation".
 
-### A stderr that is non-blocking and momentarily full moves its error lines to stdout, and the run ends 120
-- **Kind:** deferred (10.00).
-- **What the operator sees:** with stderr a pipe set non-blocking (`O_NONBLOCK`, by a program that shares the open file) whose reader is late, an error line written while the pipe is full fails with EAGAIN, and `_error_line` takes it for a stderr that cannot be written: the line goes to stdout behind `Error: Cannot print to stderr: ...`, and the run exits 120 where its own status is 190 (the interpreter's last flush of stderr fails). No line is lost. Where the reader catches up while the run still writes, some of those lines show on both streams, one can run into the next on stderr, and the exit is 190 (9.98 the same). Run on 2026-11-25 (Docker, Python 3.12; 2,000 unreadable sources, `-s`, stderr its own non-blocking pipe whose reader starts 2 s late, stdout a file): 9.98 and 9.99 alike, 624 of the 2,000 `Copy failed` lines on stderr, the other 1,376 on stdout, each behind `Error: Cannot print to stderr`, exit 120. With `2>&1` into one such pipe, 9.99 names all 2,000 sources (one twice, behind the one `Cannot print to stderr` line) and exits 190, where 9.98 named 613.
-- **Why:** the same cause as the stdout entry 9.99 settled, on the stream it did not cover: `_error_line` takes every failure of its write alike, EAGAIN included.
-- **Plan (10.00):** `_error_line`'s write takes EAGAIN as `_Stdout` does: the descriptor made blocking, then the rest of the text after the count the error gives, so no line moves and the exit status is the run's. Test: the late-reader shape on stderr, every line on stderr, exit 190.
-- **Revisit when:** 10.00.
-- **Noted:** 2026-11-25, 9.99's final review (fr999, F4); a deferral, not asked.
+### A library caller's stand-in stdout gets one note when stderr cannot be written
+- **Kind:** known limitation.
+- **What the operator sees:** only a program that calls hpcp as a library with `sys.stdout` replaced by an object with no descriptor (`redirect_stdout(io.StringIO())`) and a stderr that cannot be written: the stand-in gets one note (its lines are dropped from there on), and the error lines go to `os.devnull`; the run's exit status is its own (190), and its final error list still names every error. 9.99 exited 120 there, and a warning raised out of `main()`. The command line is not affected.
+- **Why:** the text that failed sits in the stream's buffer, which cannot be read back, and reaches the redirect on one of two paths; putting it on the stand-in needs new state.
+- **Revisit when:** a library caller needs those lines.
+- **Approved:** chief's decision, 2026-11-30 (C306) (the user made the chief session their desk on 2026-11-14 and let it decide where it judges they would pick the option nine times in ten; not the user's words, and the user may reverse it; the question as asked is in docs/progress.md's history): "known limitation".
 
 ### On Python 3.6 where pool workers spawn (Windows), a `-pfl` listing's counts reach the line as each job returns
 - **Kind:** known limitation.
@@ -379,6 +378,30 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Why:** the check that stops a move from removing its own source judges by identity, and there `X` and `x` are one file. Treating a case-only rename as a rename would be a route of its own for a rare ask.
 - **Revisit when:** an operator needs a case-only rename by `hpcp -rf` on macOS.
 - **Approved:** 2026-11-12, the user chose "Keep the refusal (Recommended)". The user did not ask for it explicitly; the 9.90 Mac health check found it.
+
+### A stopped run with stdout closed can drop the end of stderr's buffer
+- **Kind:** deferred (10.01).
+- **What the operator sees:** from reading (10.00's second opinions): with stdout closed (`>&-`) and a run that is stopped or abandoned, `_end_now` flushes stdout and stderr under one `suppress`, so stdout's failed flush skips stderr's and `os._exit` drops what stderr's buffer held: on Python 3.9 and later at most a part of the last line (stderr is line-buffered there), on 3.6 to 3.8 with stderr a pipe or file any lines not yet flushed. 9.99 the same.
+- **Why:** two flushes share one `suppress` block.
+- **Plan:** one `suppress` for each flush.
+- **Revisit when:** 10.01.
+- **Noted:** 2026-11-26, 10.00's second opinions; a deferral, not asked.
+
+### A stop's line can come before stderr lines still in the buffer
+- **Kind:** deferred (10.01).
+- **What the operator sees:** from reading (10.00's second opinions): `_say` writes a stop's or a wait's line straight to descriptor 2 after flushing stdout but not stderr, so on Python 3.6 to 3.8 with stderr a pipe or file, lines a plain `print(..., file=sys.stderr)` left in the buffer show after `Stopping: ...` (on 3.9 and later only the part of a line not yet ended). 9.99 the same.
+- **Why:** `_say` runs in a signal handler and writes raw, so as not to enter a buffer the interrupted code may be inside.
+- **Plan:** flush `sys.stderr` first, under the `suppress` `_say` already has. Where the signal lands inside a write to stderr itself, that flush is refused as a reentrant call and the order stays as now.
+- **Revisit when:** 10.01.
+- **Noted:** 2026-11-26, 10.00's second opinions; a deferral, not asked.
+
+### At the descriptor limit, a stderr that cannot be written can still raise
+- **Kind:** deferred (10.01).
+- **What the operator sees:** from reading (10.00's second opinions): where stderr cannot be written and stdout has no descriptor or cannot take the note, hpcp points descriptor 2 at `os.devnull`; if that open fails (the process at its descriptor limit), descriptor 2 keeps the dead descriptor and the stream's retried write raises (a run's last flush then ends it 120; a stop's line is dropped, as its write is under a `suppress`). It needs three failures at once. 9.99 ended such a run 120 too, buffered (its last flush of stderr failed).
+- **Why:** `os.devnull` is opened only when it is needed.
+- **Plan:** open `os.devnull` once, when the streams are wrapped, and keep that descriptor for the run, so pointing descriptor 2 at it needs no new descriptor at the limit.
+- **Revisit when:** 10.01.
+- **Noted:** 2026-11-26, 10.00's second opinions; a deferral, not asked.
 
 ### `hpcp a/x ldir/ -d a/x`: exit 213 on Linux, 202 on macOS
 - **Kind:** known limitation.

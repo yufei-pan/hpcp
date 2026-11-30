@@ -82,9 +82,13 @@ def test_999_a_non_blocking_stdout_that_is_full_waits_for_room(lines):
 			out.write('line %d of the log ▂\n' % number)
 		out.flush()
 	finally:
-		out.close()
-		os.close(w)
-		reader.join(120)
+		# The reader reads to the end of the pipe: w closed whatever close() raises (the failure this test catches), or a failing
+		# run waits for it for good.
+		try:
+			out.close()
+		finally:
+			os.close(w)
+			reader.join(120)
 	assert full, 'the pipe never filled: the test did not reach EAGAIN'
 	got = b''.join(chunks).decode('utf-8')
 	assert got == want, (len(got), len(want), got[-200:])
