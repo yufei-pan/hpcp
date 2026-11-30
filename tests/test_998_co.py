@@ -642,7 +642,7 @@ def test_998_co_beside_as_a_user_outside_the_set_group_id_directory_s_group():
 def test_998_a_running_program_rewritten_in_place_ends_on_its_old_code(root):
 	# macOS has no ETXTBSY: a running program at a landing opens for writing and is written in place, as cp writes it, and the
 	# running process keeps its pages and ends on its old code; a new launch runs the new program (nine runs of the design,
-	# among them 9 MiB of code not yet paged in, the file shrunk under it, its pages pushed out first: proposed as not an issue).
+	# among them 9 MiB of code not yet paged in, the file shrunk under it, its pages pushed out first: closed as not an issue).
 	# Guards what 9.97 gets right.
 	programs = {}
 	for name, says in (('a', 'A'), ('b', 'B')):

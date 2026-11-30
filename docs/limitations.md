@@ -225,7 +225,7 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 
 ### macOS: a `-co` rewrite beside of the runner's own file without owner read keeps the old copy
 - **Kind:** known limitation.
-- **What the operator sees:** on macOS, a non-root `-co` rewrite that goes beside (`-wb`, or a file that does not open for writing) of the runner's own file whose mode gives its owner no read (0200 or 0000), from a regular source, exits 190, `its xattrs cannot be read without read permission`, and the old copy is kept. 9.97 completed it and dropped the old file's xattrs and ACL without a word. Root is not affected, nor a file its owner can read, nor a rewrite in place (a 0200 file without `-wb`). Such a file with other names (a hard link) completes: its name gets a new file of the runner's with the source's mode (9.97 kept the old mode, 0000 included), and its other names keep the old content.
+- **What the operator sees:** on macOS, a non-root `-co` rewrite that goes beside (`-wb`, or a file that does not open for writing) of the runner's own file whose mode gives its owner no read (0200 or 0000), from a regular source, exits 190, `its xattrs cannot be read without read permission`, and the old copy is kept. 9.97 completed it and dropped the old file's xattrs and ACL without a word. Root is not affected on a local filesystem, nor a file its owner can read, nor a rewrite in place (a 0200 file without `-wb`). Such a file with other names (a hard link) completes: its name gets a new file of the runner's with the source's mode (9.97 kept the old mode, 0000 included), and its other names keep the old content.
 - **Workaround:** `chmod u+r` the file first.
 - **Why:** macOS reads a file's xattr names only with read permission, through any descriptor (run on macOS 26.6.2), so hpcp cannot tell such a file with nothing to carry from one with tags; the only way in is a `chmod` by the file's name, the kind of by-name step 9.94 took out.
 - **Revisit when:** an operator rewrites write-only or mode-0000 files under `-co` on macOS.
@@ -243,7 +243,7 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **What the operator sees:** with output through a pipe (`hpcp ... 2>&1 | tee log`), and on macOS, a pool job's space warning can start after an empty line, as in 9.96 and 9.97; written to a log file on Linux (`> log 2>&1`) it gets none since 9.98, which reads the log's last byte to see whether a line is open.
 - **Why:** a pipe cannot be read back, and the job cannot see the parent's mark of the open line; the only fix is a cell all the workers share marking whether a line is open, the kind of part judged not worth it for the jobs' notes (the entry above).
 - **Revisit when:** an operator minds the empty line.
-- **Approved:** chief's decision, 2026-11-30 (C308) (the user made the chief session their desk on 2026-11-14 and let it decide where it judges they would pick the option nine times in ten; not the user's words, and the user may reverse it; the question as asked is in docs/progress.md's history).
+- **Approved:** chief's decision, 2026-11-30 (C308) (the user made the chief session their desk on 2026-11-14 and let it decide where it judges they would pick the option nine times in ten; not the user's words, and the user may reverse it; the question as asked is in docs/progress.md's history): "known limitation".
 
 ### A stderr that is non-blocking and momentarily full moves its error lines to stdout, and the run ends 120
 - **Kind:** deferred (10.00).
