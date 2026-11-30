@@ -310,7 +310,7 @@ finally:
 
 version = '9.99'
 __version__ = version
-COMMIT_DATE = '2026-11-25'
+COMMIT_DATE = '2026-11-30'
 
 MAGIC_NUMBER = 1.61803398875
 RANDOM_DESTINATION_SELECTION = False
