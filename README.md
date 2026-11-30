@@ -38,7 +38,7 @@ Nothing needs doing to upgrade, unless a script relies on a pooled run ending wh
   - on macOS (and Linux without /proc), a non-root run goes by path below a directory it may search but not read;
   - on Windows with Python 3.6, a `-pfl` listing's counts reach its line as each job returns;
   - a pool job's notes and warnings show when its job returns, as its error lines do.
-  - decided on 2026-11-30: on macOS a non-root `-co` rewrite beside of the runner's own file without owner read keeps the old copy with exit 190 (`chmod u+r` first completes it); through a pipe, and on macOS, a pool job's space warning can still follow an empty line.
+- **Known** (see [docs/limitations.md](docs/limitations.md); decided on 2026-11-30): on macOS a non-root `-co` rewrite beside of the runner's own file without owner read keeps the old copy with exit 190 (`chmod u+r` first completes it); through a pipe, and on macOS, a pool job's space warning can still follow an empty line.
 - **Still open** (see [docs/limitations.md](docs/limitations.md)): a `-co` rerun on macOS compares the data only, so a source whose resource fork or another name of its content alone changed is skipped (planned for 9.99); a stdout that is non-blocking and momentarily full is dropped for good (planned for 9.99); a pooled read of entries' states (a patch build, check or apply, a file-list compare) that stops on a crashed job loses the lines of the jobs that came back with the crashed one and that it had not yet read (planned for 9.99).
 
 ## Upgrading to 9.97 from 9.96
