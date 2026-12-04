@@ -39,11 +39,23 @@ def _read_once_full(r, w, running=lambda: True, made=None):
 	buffer's 8 KiB of them) or has stopped for a second (blocked on the pipe), or ended. (thread, chunks read, [whether the
 	pipe was full]).'''
 	chunks, full = [], []
+	def writable():
+		return bool(select.select([], [w], [], 0)[1])
 	def read():
 		deadline = time.monotonic() + 120
-		while select.select([], [w], [], 0)[1] and running() and time.monotonic() < deadline:
-			time.sleep(0.01)
-		if not select.select([], [w], [], 0)[1]:
+		# Full only once it stays full. A macOS pipe's buffer grows as it is written (16 KiB, then 64 KiB), and select calls it
+		# full for a moment at the 16 KiB step, until the writer's next write grows it (45 to 97 us, median 51, in 100 of 100
+		# runs on macOS 26, 2026-12-04): a look in that moment is not a full pipe. 20 ms is 200 times that moment; the writer
+		# writes without a pause. Once the writer has ended, nothing grows the buffer, so one look is enough.
+		while running() and time.monotonic() < deadline:
+			if not writable():
+				time.sleep(0.02)
+				if not writable():
+					full.append(True)
+					break
+			else:
+				time.sleep(0.01)
+		if not full and not writable():
 			full.append(True)
 		if made is None:
 			time.sleep(0.3)  # the writer goes on meeting the full pipe
