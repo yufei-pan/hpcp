@@ -14,6 +14,12 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Why:** `-rwloff` paces each batch of paths before its jobs run, before a job knows which names it will leave.
 - **Revisit when:** 10.03, starting with a design check of whether `-rwloff`'s jobs need to count at all (counting inside the pool jobs drew the findings of three review rounds).
 
+### A counted removal does not report an entry whose size it could not read
+- **Kind:** deferred (10.03).
+- **What the operator sees:** only with `count_bytes=True`: when the look at a file just before its unlink fails (an I/O error, a stale NFS handle) and the unlink then succeeds, the file is removed but not counted, and nothing names it, so the figure is short without a word. A file named as an argument whose look fails is reported and kept, as before.
+- **Why:** the count's look and the unlink are two steps; the unlink goes ahead so the removal matches the run without the count.
+- **Revisit when:** 10.03, in the same design check as the entry above: report such an entry in `ERRORS`.
+
 ### Removal of trees deeper than the open-files limit
 - **Kind:** known limitation.
 - **What the operator sees:**
