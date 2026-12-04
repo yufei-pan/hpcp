@@ -55,7 +55,7 @@ if __name__ == '__main__':
 
 @pytest.mark.parametrize('method', _start_methods())
 def test_1004_a_stop_on_the_initializer_s_first_line_ends_the_worker_quietly(tmp_path, method):
-	# Fails on 10.03 with fork on Python 3.11+ (the traceback, and the loop went on to exit 0); forkserver and spawn start a
+	# Fails on 10.03 with fork on Python 3.11 and 3.14, as measured (the traceback, and the loop went on to exit 0); forkserver and spawn start a
 	# worker with the stops blocked until its setup, so they guard what 10.03 already does.
 	script = tmp_path / 'start.py'
 	script.write_text(_START % {'root': os.path.dirname(HPCP)})
