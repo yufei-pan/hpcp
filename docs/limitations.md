@@ -4,9 +4,15 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 
 ### A Ctrl-C that reaches a pool worker as it starts prints a traceback
 - **Kind:** deferred (10.03).
-- **What the operator sees:** rarely, a Ctrl-C (or a stop) that reaches a pooled run's worker in the instant after it is forked prints an "Exception in initializer" traceback from Python's process pool before the run ends; the run still stops with exit 130 and nothing else changes. Seen once in a 3.11 test suite run under heavy load (`test_a_stop_inside_futures_wait_ends_the_run`), and forced on 10.01 in 1 of 2,400 runs with 16 at once (0 of 150 alone): older than 10.02.
+- **What the operator sees:** rarely, a Ctrl-C (or a stop) that reaches a pooled run's worker in the instant after it is forked prints an "Exception in initializer" traceback from Python's process pool before the run ends; the run still stops with exit 130 and nothing else changes. Seen once in a 3.11 test suite run under heavy load (`test_a_stop_inside_futures_wait_ends_the_run`), and on 10.01 in 1 of 2,400 runs with 16 at once (0 of 150 alone): older than 10.02. Only where workers start by fork (Linux on Python 3.7 to 3.13, or hpcp's fallback to fork); under forkserver or spawn the stop stays blocked until the worker is ready.
 - **Why:** the worker handles the stop on the first line of its start function, before its `try`; the stop sees a pool worker on the stack and raises, and the pool logs it.
 - **Revisit when:** 10.03: the stop ends a starting worker quietly.
+
+### A counted `-rwloff` removal of a hard-linked tree is slower than a serial one
+- **Kind:** deferred (10.03).
+- **What the operator sees:** only for a library caller that passes `count_bytes=True` with `REMOVE_FILES_WHILE_LISTING=False` (`-rwloff`): a file with more than one name is left by its pool job for the serial walk after the pool, so a tree of hard-linked snapshots is removed at about serial speed or slower (two snapshots of 4,000 names with a 0.3 ms round trip per call: 10.1 s against 6.7 s serial and 3.6 s uncounted), and under `-F` each such name is paced twice (12.1 s against 8.1 s uncounted at `-F 1000`). The count is exact; without `count_bytes` nothing changes. `-pfl` takes one slot per name.
+- **Why:** `-rwloff` paces each batch of paths before its jobs run, before a job knows which names it will leave.
+- **Revisit when:** 10.03, starting with a design check of whether `-rwloff`'s jobs need to count at all (counting inside the pool jobs drew the findings of three review rounds).
 
 ### Removal of trees deeper than the open-files limit
 - **Kind:** known limitation.
