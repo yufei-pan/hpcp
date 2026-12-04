@@ -17,6 +17,10 @@ Block-image functionality is in **beta**. Only available on Linux. Possible use 
 
 hpcp.bat available on github: simple old tk based GUI intended for basic windows functionality.
 
+## Upgrading to 10.04 from 10.03
+
+Nothing needs doing to upgrade. A Ctrl-C (or a stop) that reaches a pool worker just as it starts ends that worker quietly: 10.03 now and then printed an `Exception in initializer` traceback there (2 of 2,400 stopped runs, 16 at once, on Python 3.11; also under forkserver and spawn, measured on Python 3.9 and 3.11). A run stopped by a Ctrl-C still ends 130 with its usual lines.
+
 ## Upgrading to 10.03 from 10.02
 
 Nothing needs doing to upgrade. What changed, only for a program that calls `process_remove(..., count_bytes=True)` (without it nothing changes), or, in the last item, `delete_file_list_parallel()`:

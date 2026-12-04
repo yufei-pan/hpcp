@@ -271,21 +271,19 @@ def test_996_a_pfl_jobs_listing_draws_no_frame(tmp_path, capsys, monkeypatch, re
 
 @posix_only
 @pytest.mark.skipif(sys.platform == 'darwin', reason='forks the pool; macOS starts workers with spawn (fork there can crash a child)')
-def test_996_a_pfl_listing_counts_a_wide_folder_while_its_job_lists_it(tmp_path, capsys, monkeypatch, reset_hpcp_globals):
+@pytest.mark.parametrize('first', ['small', 'wide'])
+def test_996_a_pfl_listing_counts_a_wide_folder_while_its_job_lists_it(tmp_path, capsys, monkeypatch, reset_hpcp_globals, first):
 	'''One -pfl job lists a folder of many entries: its frames name that folder, and the count rises as the job lists it (the job
 	puts what it has listed in its worker's live cells; the parent shows them with what the finished jobs returned). 9.96's frames
 	named the folder a job last finished, with the counts of the finished jobs only, until the wide folder's job returned (9.95's
-	job drew its own frames). Forked workers, so the patches below reach them: the interval 0 (the job publishes at every entry
-	and the parent draws a frame at every pass) and a listing that takes 1 ms an entry (300 entries last 0.3 s). The small folder
-	holds files and two subfolders: no frame counts more than the tree has (what a finished job returned is not counted again
-	from its worker's cells), and a wide folder's frame shows more than the small folder's whole count.'''
+	job drew its own frames). The small folder holds files and two subfolders: no frame counts more than the tree has (what a
+	finished job returned is not counted again from its worker's cells), and a wide folder's frame shows more than the small
+	folder's whole count. A frame names the oldest running job's folder, so both orders of the two jobs are forced (a set's
+	order, random per process, picked one), and the jobs are held, not timed (10.03's CI lost the wide frame, most likely to a
+	stall: a 0.25 s pause of the parent, forced in a copy of the old test, failed it 33 of 33 times with the small folder's job first): forked workers, so the patches reach them, wait in their folders until the parent has drawn the frame each step
+	needs (the interval 0: a job publishes at every entry and the parent draws a frame at every pass).'''
 	import multiprocessing
 	monkeypatch.setattr(hpcp, '_LINE_INTERVAL', 0)
-	real = hpcp.get_file_repr
-	def slow(*args):
-		time.sleep(0.001)
-		return real(*args)
-	monkeypatch.setattr(hpcp, 'get_file_repr', slow)
 	wide, small = tmp_path / 'src' / 'wide', tmp_path / 'src' / 'small'
 	wide.mkdir(parents=True)
 	(small / 's0').mkdir(parents=True)
@@ -294,14 +292,70 @@ def test_996_a_pfl_listing_counts_a_wide_folder_while_its_job_lists_it(tmp_path,
 		(wide / ('f%d' % number)).write_text('x')
 	for number in range(100):
 		(small / ('f%d' % number)).write_text('x')
+	queued = []
+	real_deque = hpcp.deque
+	def queue(*args, **kwargs):
+		# get_file_list_parallel queues the folders below src from a set: sorted here, small or wide first.
+		if args and isinstance(args[0], (set, frozenset)):
+			args = (sorted(args[0], reverse=first == 'wide'),) + args[1:]
+			queued.extend(os.path.basename(folder) for folder in args[0])
+		return real_deque(*args, **kwargs)
+	monkeypatch.setattr(hpcp, 'deque', queue)
 	method = multiprocessing.get_start_method()
 	multiprocessing.set_start_method('fork', force=True)
 	try:
+		small_held, small_go, wide_held, wide_go = [multiprocessing.Event() for _ in range(4)]
+		# Each job, once it has listed `at` files of its folder (its cells count them), waits until the parent lets it go: small
+		# at 50 and wide at 150, so the frame of the two running jobs counts both, and wide's frame after small's result
+		# (100 + 150) lies between small's whole count and the tree's.
+		holds = {str(small): (50, small_held, small_go), str(wide): (150, wide_held, wide_go)}
+		listed = dict.fromkeys(holds, 0)
+		real_repr = hpcp.get_file_repr
+		def held(path, *args):
+			folder = os.path.dirname(path)
+			if folder in holds:
+				at, waiting, go = holds[folder]
+				if listed[folder] == at:
+					waiting.set()
+					# The parent draws a frame at every pass of its loop (well under a millisecond): 10 s is reached only when a
+					# step never comes (a broken loop, or a stall of the parent or the other job past 10 s), and the test then fails
+					# at the steps it checks instead of hanging.
+					go.wait(10)
+				listed[folder] += 1
+			return real_repr(path, *args)
+		monkeypatch.setattr(hpcp, 'get_file_repr', held)
+		taken = set()
+		real_result = hpcp._task_result
+		def result(*args, **kwargs):
+			listing = real_result(*args, **kwargs)
+			taken.update(listing[3])
+			return listing
+		monkeypatch.setattr(hpcp, '_task_result', result)
+		steps = []
+		real_show = hpcp._show_listing
+		def show(path, seconds, files, *args):
+			real_show(path, seconds, files, *args)
+			frame = (os.path.basename(path), files)
+			if not steps and small_held.is_set() and wide_held.is_set():
+				steps.append(frame)
+			elif len(steps) == 1:
+				# Its cells were read after both jobs were held (seen at the frame before): the frame of the two running jobs.
+				steps.append(frame)
+				small_go.set()
+			elif len(steps) == 2 and str(small) in taken:
+				# Drawn after small's result was taken, with wide's job still held.
+				steps.append(frame)
+				wide_go.set()
+		monkeypatch.setattr(hpcp, '_show_listing', show)
 		files, _, _, folders = hpcp.get_file_list_parallel(str(tmp_path / 'src'), max_workers=2)
 	finally:
 		multiprocessing.set_start_method(method, force=True)
 	hpcp._end_line()
 	assert len(files) == 400 and len(folders) == 5
+	assert queued == sorted(['small', 'wide'], reverse=first == 'wide'), 'the job order was not forced: %r' % queued
+	# The frame of the two running jobs names the folder of the oldest (queued first) and counts what both have listed; the one
+	# after small's result names wide, and counts small's whole listing and what wide's job has listed.
+	assert steps[1:] == [(first, 50 + 150), ('wide', 100 + 150)], steps
 	def count(frame, word):
 		found = re.search(word + r': ([\d.]+) ', frame)
 		return float(found.group(1)) if found else 0
