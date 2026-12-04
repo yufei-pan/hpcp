@@ -12,7 +12,7 @@ State at 2026-12-04: v10.02 is the latest release (2026-12-03, the downstream is
 ## Open work
 
 ### hpcp 10.03 (from 10.02's reviews; design check first)
-- **Design check: does a counted removal need to count inside the pool jobs at all** (RULES, "Step back when findings repeat": counting inside the pool jobs drew the findings of 10.02's final review and both fix rounds). It also settles the two counted-removal deferrals in docs/limitations.md ("A counted `-rwloff` removal of a hard-linked tree is slower than a serial one"; "A counted removal does not report an entry whose size it could not read": report such an entry in `ERRORS`). State: not started. From: 10.02's reviews, a deferral, not asked.
+- **Design check: does a counted removal need to count inside the pool jobs at all** (RULES, "Step back when findings repeat": counting inside the pool jobs drew the findings of 10.02's final review and both fix rounds). It also settles the two counted-removal deferrals in docs/limitations.md ("A counted `-rwloff` removal of a hard-linked tree is slower than a serial one"; "A counted removal does not report an entry whose size it could not read": report such an entry in `ERRORS`). State: running (dc1003, started 2026-12-04). From: 10.02's reviews, a deferral, not asked.
 - **A Ctrl-C that reaches a pool worker as it starts prints a traceback** (deferred (10.03) in docs/limitations.md; older than 10.02, found by 10.02's fix round under load): the stop ends a starting worker quietly. State: not started. From: 10.02's fix round, a deferral, not asked.
 
 ### Loose end from an older spec (docs/superpowers/specs/2026-09-08-dd-fs-param-mirroring-design.md)
