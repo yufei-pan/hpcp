@@ -8,6 +8,20 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Why:** the worker handles the stop on the first line of its start function, before its `try`; the stop sees a pool worker on the stack and raises, and the pool logs it.
 - **Revisit when:** 10.04: the stop ends a starting worker quietly.
 
+### A counted parallel removal holds a record of each file with several names it removes a name of
+- **Kind:** known limitation.
+- **What the operator sees:** only for a program that passes `count_bytes=True` to `process_remove()` with `-pfl` or `-rwloff`. Until the call returns, the calling process holds about 100 to 160 bytes for each file with several names that a parallel job unlinks a name of, whether the removal takes all of its names or keeps one: 28 MB for 200,000 such files (with `-pfl` a peak of 28 MB against 0.9 MB in 10.02; Python 3.11), about 1 GB for 10 million (the table alone, measured). Files of one name, the default serial removal and a removal without the count keep no table.
+- **Why:** an exact count across processes needs one place that sees every name's look, as `du` keeps the hard-linked files it met. A job that sees a file's last name cannot tell it from a file that only ever had one name, so dropping the entry would need a record for every file removed. A table on disk or a cap would add parts.
+- **Revisit when:** a counted purge is large enough for the memory to matter.
+- **Approved:** chief's decision 2026-12-04 (C427), option (a): build the tally, for the parallel speed on hard-linked trees.
+
+### A name linked from outside during a counted parallel removal makes the figure over
+- **Kind:** known limitation.
+- **What the operator sees:** only for a program that passes `count_bytes=True` to `process_remove()` with `-pfl` or `-rwloff` while another process hard-links a file of the tree being removed to a place outside it, after the removal unlinked the file's first name: the figure includes that file's bytes, though the new name keeps them on disk (forced: 28,672 bytes returned for 8,192 freed, on Python 3.6, 3.11 and 3.14). 10.02, and 10.03's serial route, counted nothing for that file. Files that already had a name outside are counted right, and nothing on disk is affected. The figure is exact while no other process adds or removes a name of a file being removed (the README says so).
+- **Why:** the parallel jobs each see the names they unlink; once a file's names have all gone, nothing is left to look at, so the calling process cannot tell a name added outside. Being exact here means 10.02's rule (jobs leave a file with several names to the serial walk), 20 to 30 times slower on hard-linked trees over a network filesystem.
+- **Revisit when:** someone's audit figure is over because files are linked out of a tree during its purge.
+- **Approved:** chief's decision 2026-12-04 (C426), option (a), with the README's precondition sentence.
+
 ### Removal of trees deeper than the open-files limit
 - **Kind:** known limitation.
 - **What the operator sees:**
