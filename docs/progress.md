@@ -2,7 +2,7 @@
 
 Open work lives here and nowhere else (RULES, "Long work: the progress file"). Edit rows in place, in the commit that changes the work.
 
-State at 2026-11-30: v10.01 is the latest release (9.98 to 10.01 released the same day, in order). No deferred entry is left; the next version takes what reviews and operators find.
+State at 2026-12-04: v10.02 is the latest release (2026-12-03, the downstream issue #2). 10.03 takes its three deferrals, starting with a design check (rows below).
 
 ## Goal
 - 2026-11-09: "what I want to achieve is just as fast as possible, trust the user, trust the system. report the error if there is some hardware error instead of slowing down regular operations just for the 0.01% chance" (the user, on the 9.86 redesign; the short form "just as fast as possible, trust the user, trust the system" is quoted in docs/limitations.md, "A move's directory fsyncs go by path"). It decides what a guard may cost in a regular run.
@@ -11,11 +11,15 @@ State at 2026-11-30: v10.01 is the latest release (9.98 to 10.01 released the sa
 
 ## Open work
 
+### hpcp 10.03 (from 10.02's reviews; design check first)
+- **Design check: does a counted removal need to count inside the pool jobs at all** (RULES, "Step back when findings repeat": counting inside the pool jobs drew the findings of 10.02's final review and both fix rounds). It also settles the two counted-removal deferrals in docs/limitations.md ("A counted `-rwloff` removal of a hard-linked tree is slower than a serial one"; "A counted removal does not report an entry whose size it could not read": report such an entry in `ERRORS`). State: not started. From: 10.02's reviews, a deferral, not asked.
+- **A Ctrl-C that reaches a pool worker as it starts prints a traceback** (deferred (10.03) in docs/limitations.md; older than 10.02, found by 10.02's fix round under load): the stop ends a starting worker quietly. State: not started. From: 10.02's fix round, a deferral, not asked.
+
 ### Loose end from an older spec (docs/superpowers/specs/2026-09-08-dd-fs-param-mirroring-design.md)
 - **`-dd` does not mirror btrfs data and metadata profiles (`single`, `dup`, `raid*`).** The spec lists it under Non-goals (line 65) as "belong[ing] to a later change"; the code has no profile handling (the btrfs probe reads nodesize, sectorsize, checksum type and features only) and no entry in docs/limitations.md or the README. State: not started, no plan, never scheduled; an idea for a later version, not a promise. From: the 9.59-era spec's non-goals.
 
 ### Standing rows
-- **Deferred work** is in `docs/limitations.md` (entries of kind "deferred"); each names when it is revisited. None now (10.01 closed the last); the four that waited on Q1 to Q4 are known limitations since 2026-11-24 (chief's decisions C225 to C228). Five deferrals had slipped five or six times since the 9.88 plan; the 9.97 design check (2026-11-23) made one a build (released in 9.97) and four questions for you (Q1 to Q4): the macOS copy check on network mounts (no NFS or SMB mount on the Mac to measure), the `-siff` apply (a door that follows a link inside the target once), a move's directory fsyncs (measure the pool form first), the rest of Linux without /proc (no non-following chmod before kernel 6.6), and the read route. None is dropped without the user's word.
+- **Deferred work** is in `docs/limitations.md` (entries of kind "deferred"); each names when it is revisited. Now (2026-12-03, written with 10.02): three entries of kind "deferred (10.03)", the 10.03 rows above. The four that waited on Q1 to Q4 are known limitations since 2026-11-24 (chief's decisions C225 to C228). Five deferrals had slipped five or six times since the 9.88 plan; the 9.97 design check (2026-11-23) made one a build (released in 9.97) and four questions for you (Q1 to Q4): the macOS copy check on network mounts (no NFS or SMB mount on the Mac to measure), the `-siff` apply (a door that follows a link inside the target once), a move's directory fsyncs (measure the pool form first), the rest of Linux without /proc (no non-following chmod before kernel 6.6), and the read route. None is dropped without the user's word.
 - **Known limitations** (kind "known limitation", each with its Approved line) are not open work.
 
 ## Standing decisions
