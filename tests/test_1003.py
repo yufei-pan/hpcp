@@ -21,7 +21,7 @@ pytestmark = pytest.mark.skipif(os.name != 'posix', reason='POSIX: st_blocks, ha
 
 # The allocated size the model's file has: any number; a wrong rule gives 0 or a multiple of it.
 SIZE = 8192
-# Files of up to this many names in the model of the tally (the design check ran the same model on 1 to 6 names).
+# Files of up to this many names in the model of the tally (10.03's design check ran the same model on 1 to 6 names).
 MOST_NAMES = 6
 
 
@@ -53,8 +53,8 @@ def test_1003_the_tally_counts_a_file_once_whatever_the_order():
 	order in which their records reach the parent, one record a call), some in the serial walk after the jobs (its last name,
 	if it sees one name, counts the file), the rest stay outside the removal. The file counts once where every name goes, and
 	not at all where one stays.'''
-	# The model's paths lose no outcome: for 6 jobs on a file of 6 names they give the 132 the design check found by going
-	# through all 7,484,400 interleavings of the 12 steps, one by one.
+	# The model's paths lose no outcome: for 6 jobs on a file of 6 names they give the 132 that 10.03's design check found
+	# going through all 7,484,400 interleavings of the 12 steps, one by one.
 	assert len(_job_outcomes(MOST_NAMES, MOST_NAMES)) == 132
 	checked = 0
 	for names in range(1, MOST_NAMES + 1):
@@ -70,7 +70,7 @@ def test_1003_the_tally_counts_a_file_once_whatever_the_order():
 							hpcp._tally_shared(freed, [(12345, links, SIZE)])
 						assert freed[0] + walk == (0 if kept else SIZE), (names, jobs, walked, direct, arrival)
 						checked += 1
-	# (The design check counted 12,824 arrival orders without the walk.)
+	# (10.03's design check counted 12,824 arrival orders without the walk.)
 	assert checked > 12824
 
 

@@ -13889,11 +13889,13 @@ def _tally_shared(freed, records):
 	"""In process_remove's process, for count_bytes: records from pool jobs (_count_unlinked: the file, the names its lstat
 	saw, its allocated size; one for each name they unlinked of a file that had others then) go into freed[1], {file: the most
 	names seen << 32 | names gone}. A file's size joins freed[0] once as many of its names have gone as the most seen, and its
-	entry goes; a file with a name outside the removal never gets there, and its entry stays to the end. Whatever the order of
-	the looks, the unlinks and the arrivals, a file whose names all go counts once (here, or where a job or the walk saw its
-	last name) and one with a name kept counts nothing: each name has one lstat before its own unlink, so the first look of
-	any set of a file's records saw those names and every other name still there, and the set meets the most seen only where
-	there was none."""
+	entry goes; one that never gets there stays to the end (a name kept outside the removal or excluded; a last name that the
+	walk unlinked, and counted). Whatever the order of the looks, the unlinks and the arrivals, a file whose names all go
+	counts once (here, or where a job or the walk saw its last name) and one with a name kept counts nothing: each name has
+	one lstat before its own unlink, so the first look of any set of a file's records saw those names and every other name
+	still there, and the set meets the most seen only where there was none."""
+	# One int for the key and one for the value, not tuples: the entries of files kept elsewhere stay for the whole call (a
+	# million entries: 110 bytes each, 190 to 206 as tuples; Python 3.11 and 3.14, tracemalloc).
 	tally = freed[1]
 	for key, links, size in records:
 		value = tally.get(key, 0)
