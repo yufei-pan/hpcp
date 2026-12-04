@@ -309,8 +309,9 @@ def test_1002_a_file_that_cannot_be_removed_counts_nothing(tmp_path, monkeypatch
 @pytest.mark.parametrize('options, mode', [PFL, RWLOFF])
 def test_1002_two_jobs_that_read_a_file_s_two_names_at_once_count_it_once(tmp_path, monkeypatch, reset_hpcp_globals, options, mode):
 	'''hard-a/both and hard-b/both, one file, go in two pool jobs that both read their name before either unlinks it (held
-	there by a barrier): what jobs on two hard-linked snapshots do by chance (two snapshots of 6,000 to 9,000 files on a local
-	disk: up to 0.2% of the files; with a network filesystem's round trip, up to 61%). 10.02's first build had each job unlink
+	there by a barrier): what jobs on two hard-linked snapshots do by chance (two snapshots of 6,000 to 9,000 files in small
+	directories on a local disk: up to 0.2% of the files; with a 0.3 ms delay on each call standing in for a network
+	filesystem's round trip, up to 69%). 10.02's first build had each job unlink
 	its name, and neither counted the file; a job now leaves a file with more than one name to the walk after the jobs, which
 	counts it once.'''
 	_route(monkeypatch, mode)
