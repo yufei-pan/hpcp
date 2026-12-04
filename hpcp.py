@@ -13630,8 +13630,8 @@ def process_remove(src_paths: list,single_thread = False, max_workers = multipro
 	nothing (XFS frees a directory's blocks as it is emptied, before its rmdir, so no reading of a directory gives one total
 	both serially and pooled), and blocks still held elsewhere (a file held open, a snapshot, a shared extent) are not told
 	apart. What it does not unlink counts nothing (excluded, gone before its turn, an unlink that failed); a pool job that
-	crashed leaves the count short, and ERRORS names it; a stop raises, with no figure. Without count_bytes nothing more is
-	read than before."""
+	crashed leaves the count short, and ERRORS names it; a stop raises, with no figure, and so can a killed worker (its pool
+	breaks, and the next job handed to it raises BrokenProcessPool). Without count_bytes nothing more is read than before."""
 	freed = [0] if count_bytes else None
 	processedPaths = []
 	for src in src_paths:
@@ -13845,20 +13845,23 @@ def _unlink_failed(name, dir_fd, path, exc):
 	if not _is_directory_now(name, dir_fd, exc):
 		_report_unremoved(path, exc)
 
-def _unlink_counted(name, dir_fd, freed, leave_shared=False):
+def _unlink_counted(name, dir_fd, freed, leave_shared=False, pace=None):
 	"""os.unlink(name, dir_fd=dir_fd), raising what it raises, for process_remove's count_bytes: an lstat just before, and once
 	the unlink is done freed[0] gains the entry's allocated size (_allocated_size) where that was its last name (st_nlink 1);
 	another name keeps the data, and the last one, removed later in the run, counts it. An lstat that fails counts nothing
 	and the unlink goes ahead, so a removal fails and reports as it does without the count. leave_shared (a pool job): an
 	entry with more than one name is left in place for the walk after the jobs, which unlinks and counts it in one process
-	(two jobs that each unlink one of a file's names at once both see two names, and neither counts it). Returns whether it
-	unlinked."""
+	(two jobs that each unlink one of a file's names at once both see two names, and neither counts it). pace (a -pfl job's
+	-F slot, _shared_rate_wait): called just before the unlink, so an entry left to the walk takes its slot there only.
+	Returns whether it unlinked."""
 	try:
 		st = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
 	except OSError:
 		st = None
 	if leave_shared and st is not None and st.st_nlink > 1:
 		return False
+	if pace is not None:
+		pace()
 	os.unlink(name, dir_fd=dir_fd)
 	if st is not None and st.st_nlink == 1:
 		freed[0] += _allocated_size(st)
@@ -14570,11 +14573,11 @@ def _remove_directory_entries(path, expected_id, exclude=None, count_bytes=False
 					continue
 				if is_dir:
 					continue
-			_shared_rate_wait()
 			try:
 				if freed is None:
+					_shared_rate_wait()
 					os.unlink(name, dir_fd=fd)
-				elif not _unlink_counted(name, fd, freed, leave_shared=True):
+				elif not _unlink_counted(name, fd, freed, leave_shared=True, pace=_shared_rate_wait):
 					continue
 				removed += 1
 				if live is not None and clock() >= publish_at:

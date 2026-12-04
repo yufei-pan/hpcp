@@ -41,7 +41,9 @@ MODES = [
 	PFL,
 	RWLOFF,
 ]
-POOLED_MODES = ('pfl', 'rwloff')
+# -rwloff's jobs by path (a platform without dir_fd), for the test of two jobs: its workers fork, so they see the patch.
+RWLOFF_BY_PATH = pytest.param(POOLED, 'rwloff-no-descriptors', id='rwloff-no-descriptors')
+POOLED_MODES = ('pfl', 'rwloff', 'rwloff-no-descriptors')
 
 
 def _entries(*paths):
@@ -110,18 +112,19 @@ def _tree(tmp_path):
 
 
 def _route(monkeypatch, mode):
-	'''Set the removal's route up. Returns the entries the unknown-type route handed the walk (it read them through it).'''
+	'''Set the removal's route up. Returns a list that the unknown-type route fills, while the removal runs, with the entries it
+	hands the walk (it stays empty on the other routes).'''
 	ran = []
-	if mode == 'no-descriptors':
+	if mode in ('no-descriptors', 'rwloff-no-descriptors'):
 		monkeypatch.setattr(hpcp, '_DIR_FD_WALK', False)
-	elif mode == 'unknown-type':
+	if mode == 'unknown-type':
 		real_dir_entries = hpcp._dir_entries
 		def dir_entries(*args, **kwargs):
 			entries = [(name, None) for name, _ in real_dir_entries(*args, **kwargs)]
 			ran.extend(entries)
 			return entries
 		monkeypatch.setattr(hpcp, '_dir_entries', dir_entries)
-	elif mode == 'rwloff':
+	if mode in ('rwloff', 'rwloff-no-descriptors'):
 		monkeypatch.setattr(hpcp, 'REMOVE_FILES_WHILE_LISTING', False)
 	return ran
 
@@ -306,7 +309,7 @@ def test_1002_a_file_that_cannot_be_removed_counts_nothing(tmp_path, monkeypatch
 	assert any('stays' in error for error in hpcp.ERRORS), hpcp.ERRORS
 
 
-@pytest.mark.parametrize('options, mode', [PFL, RWLOFF])
+@pytest.mark.parametrize('options, mode', [PFL, RWLOFF, RWLOFF_BY_PATH])
 def test_1002_two_jobs_that_read_a_file_s_two_names_at_once_count_it_once(tmp_path, monkeypatch, reset_hpcp_globals, options, mode):
 	'''hard-a/both and hard-b/both, one file, go in two pool jobs that both read their name before either unlinks it (held
 	there by a barrier): what jobs on two hard-linked snapshots do by chance (two snapshots of 6,000 to 9,000 files in small
@@ -317,21 +320,26 @@ def test_1002_two_jobs_that_read_a_file_s_two_names_at_once_count_it_once(tmp_pa
 	_route(monkeypatch, mode)
 	root, _ = _tree(tmp_path)
 	want = _freed_by_rule(root)
+	both = os.lstat(str(root / 'hard-a' / 'both'))
 	with _workers_see_patches(mode):
 		barrier = multiprocessing.Barrier(2, timeout=BARRIER_SECONDS)
 		met = multiprocessing.Value('i', 0)
-		parent, real_stat = os.getpid(), os.stat
-		def stat_then_wait(path, *args, **kwargs):
-			result = real_stat(path, *args, **kwargs)
-			if path == 'both' and os.getpid() != parent:
-				with met.get_lock():
-					met.value += 1
-					first_two = met.value <= 2
-				if first_two:
-					with contextlib.suppress(threading.BrokenBarrierError):
-						barrier.wait()
-			return result
-		monkeypatch.setattr(os, 'stat', stat_then_wait)
+		parent = os.getpid()
+		def then_wait(real):
+			# A worker's first two reads of the file, by any name or descriptor, wait for each other.
+			def call(*args, **kwargs):
+				result = real(*args, **kwargs)
+				if (result.st_dev, result.st_ino) == (both.st_dev, both.st_ino) and os.getpid() != parent:
+					with met.get_lock():
+						met.value += 1
+						first_two = met.value <= 2
+					if first_two:
+						with contextlib.suppress(threading.BrokenBarrierError):
+							barrier.wait()
+				return result
+			return call
+		for name in ('stat', 'lstat', 'fstat'):
+			monkeypatch.setattr(os, name, then_wait(getattr(os, name)))
 		freed = hpcp.process_remove([str(root)], remove_force=True, count_bytes=True, **options)
 	monkeypatch.undo()
 	# Both jobs read their name before either went on.
@@ -339,6 +347,30 @@ def test_1002_two_jobs_that_read_a_file_s_two_names_at_once_count_it_once(tmp_pa
 	assert not os.path.lexists(str(root))
 	assert freed == want
 	assert not hpcp.ERRORS
+
+
+@pytest.mark.parametrize('count', [False, True], ids=['without', 'with'])
+@pytest.mark.parametrize('options, mode', [PFL])
+def test_1002_under_F_each_name_removed_takes_one_slot(tmp_path, monkeypatch, reset_hpcp_globals, options, mode, count):
+	'''-F paces each name once: a -pfl job takes a slot of the shared count only for a name it unlinks, so a file with several
+	names that a counting job leaves takes its slot in the walk after alone. 10.02's first fix took one in the job as well,
+	and a counted removal of hard-linked snapshots took twice as long under -F (8.0 s against 4.0 s, 4,000 names at -F 1000).'''
+	_route(monkeypatch, mode)
+	# Paced, with no wait to speak of: a slot every microsecond.
+	monkeypatch.setattr(hpcp, 'FILES_RATE_LIMIT', 1000000)
+	limiters = []
+	real_new = hpcp._new_rate_limiter
+	def new_rate_limiter():
+		limiters.append(real_new())
+		return limiters[-1]
+	monkeypatch.setattr(hpcp, '_new_rate_limiter', new_rate_limiter)
+	root, _ = _tree(tmp_path)
+	names = len(_entries(root))
+	extra = {'count_bytes': True} if count else {}
+	hpcp.process_remove([str(root)], remove_force=True, **options, **extra)
+	assert not os.path.lexists(str(root))
+	# One pace, its count carried from the jobs' shared count into the walk after.
+	assert [limiter['count'] for limiter in limiters] == [names]
 
 
 def _record_reads(monkeypatch, entries, log, paused):
