@@ -17,6 +17,12 @@ Block-image functionality is in **beta**. Only available on Linux. Possible use 
 
 hpcp.bat available on github: simple old tk based GUI intended for basic windows functionality.
 
+## Upgrading to 10.02 from 10.01
+
+Nothing needs doing to upgrade. What changed:
+
+- **A program that calls `process_remove()` can get the disk space the removal freed:** `process_remove(paths, ..., count_bytes=True)` returns it, in bytes, counted in the same walk. Each file or link it unlinks is read once just before (one `lstat`, only when asked) and counts its allocated size, what `du` counts (a sparse file's blocks, not its length), when that was its last name: a file with another name outside the removal frees nothing and counts nothing, and one with several names inside it counts once. Directories count nothing. What is not removed (excluded, gone before its turn, an unlink that failed) counts nothing. Without `count_bytes` it returns `None` and reads nothing more than 10.01 did. The command line is unchanged.
+
 ## Upgrading to 10.01 from 10.00
 
 Nothing needs doing to upgrade. What changed:
@@ -500,7 +506,7 @@ It runs only after a copy that reported no errors: if a source path could not be
 
 ## Remove Feature Note
 
-`-rm --remove` can remove files in bulk. This might be helpful on distributed file systems like Lustre: without a destination it walks each tree once, by directory descriptors (one open and one listing per directory, no stat per file), and with `-pfl` empties the directories in parallel jobs; `-rwloff` lists the trees first and then removes the listed files in parallel jobs. Every removal (plain `-rm`, a move, `-rme`) goes by directory descriptors from each source or destination, recorded before the confirmation prompt, without following symlinks: a source or destination replaced, or a directory in it swapped for a symlink, while hpcp runs (a tree other users can write to, with hpcp running as root) is not removed through, and is reported. Excluded paths stay, with the directories that hold them. As with `rm --preserve-root`, `hpcp -rm /` (or a bind mount of `/`) is refused (`Invalid arguments`, 241). Every removal prints a progress line every 0.5 s while it works (`/data/tree/d1 | iteration:1 | Removed: 151.00  Folders: 1.00`): plain `-rm`, with `-pfl` too, and a move's and `-rme`'s removal; the parallel jobs of a move, of `-rme` and of `-rwloff` show the `Deleted` bar instead (with `-rwloff` the line comes from the walk after its jobs; see [Upgrading to 9.95](#upgrading-to-995-from-994) and [9.96](#upgrading-to-996-from-995)).
+`-rm --remove` can remove files in bulk. This might be helpful on distributed file systems like Lustre: without a destination it walks each tree once, by directory descriptors (one open and one listing per directory, no stat per file), and with `-pfl` empties the directories in parallel jobs; `-rwloff` lists the trees first and then removes the listed files in parallel jobs. Every removal (plain `-rm`, a move, `-rme`) goes by directory descriptors from each source or destination, recorded before the confirmation prompt, without following symlinks: a source or destination replaced, or a directory in it swapped for a symlink, while hpcp runs (a tree other users can write to, with hpcp running as root) is not removed through, and is reported. Excluded paths stay, with the directories that hold them. As with `rm --preserve-root`, `hpcp -rm /` (or a bind mount of `/`) is refused (`Invalid arguments`, 241). Every removal prints a progress line every 0.5 s while it works (`/data/tree/d1 | iteration:1 | Removed: 151.00  Folders: 1.00`): plain `-rm`, with `-pfl` too, and a move's and `-rme`'s removal; the parallel jobs of a move, of `-rme` and of `-rwloff` show the `Deleted` bar instead (with `-rwloff` the line comes from the walk after its jobs; see [Upgrading to 9.95](#upgrading-to-995-from-994) and [9.96](#upgrading-to-996-from-995)). A program that calls `process_remove()` gets the disk space the removal freed with `count_bytes=True` (see [Upgrading to 10.02](#upgrading-to-1002-from-1001)).
 
 A removal (a forced patch apply, `-siff` with `-fa`, too) holds one directory descriptor per level of the tree, so a tree deeper than the open-files limit stops with "Too many open files" errors and leaves its deep part; see [docs/limitations.md](docs/limitations.md).
 
