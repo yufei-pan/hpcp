@@ -1,6 +1,6 @@
 '''hpcp 10.03: a counted pooled removal (process_remove's count_bytes with -pfl or -rwloff) counts a file with several names
 in the calling process: its pool jobs unlink every name, as they do uncounted, and report each name of such a file, and the
-caller counts the file once as many of its names have gone as the most any look saw (10.02's jobs left such a file to the
+caller counts the file once as many of its names have gone as the most any job's look saw (10.02's jobs left such a file to the
 serial walk after them: serial speed on hard-linked trees, and -rwloff paced each such name twice under -F). And a size that
 cannot be read before an unlink is reported (10.02 left the file out of the count without a word). Each test fails on 10.02
 unless it says it guards what 10.02 already does.'''
@@ -89,7 +89,8 @@ def test_1003_records_of_several_files_in_one_call_are_counted_apart():
 def test_1003_two_files_of_one_inode_number_on_two_devices_are_counted_apart():
 	'''A job's record names a file by its device and inode (_count_unlinked): two files of two names each that share an inode
 	number on two filesystems (a removal across a mount) are two files to the tally. Keyed by the inode alone, the first names
-	of the two would meet as both names of one file: one file counted early, and the other twice.'''
+	of the two would meet as both names of one file: one file counted early while its other name is still there, and so twice,
+	and the other not at all.'''
 	first = types.SimpleNamespace(st_dev=1, st_ino=77, st_nlink=2, st_blocks=16)
 	second = types.SimpleNamespace(st_dev=2, st_ino=77, st_nlink=2, st_blocks=48)
 	sizes = hpcp._allocated_size(first), hpcp._allocated_size(second)

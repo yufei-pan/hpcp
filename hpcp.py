@@ -13633,11 +13633,11 @@ def process_remove(src_paths: list,single_thread = False, max_workers = multipro
 	(_tally_shared). Each unlink has one lstat just before it. A walk in this process counts an entry its lstat shows with
 	one name (st_nlink 1). Pool jobs (-pfl, -rwloff) unlink every name, as they do uncounted, count an entry of one name,
 	and report each name of a file with more; this process counts that file once as many of its names have gone as the
-	most any lstat saw (_tally_shared), keeping a record of the file until then. Such a file keeps it to the end of the
-	call unless the jobs looked at its last two names before either went: one with a name outside the removal never gets
-	there, and one whose names all go has its last name counted where it is unlinked (seen alone, st_nlink 1) and not
-	reported. An entry whose lstat fails (an I/O error; not a name already gone) is left by its pool job and looked at
-	again by the walk after; a walk whose look fails unlinks it uncounted, and ERRORS names it.
+	most any pool job's lstat saw (_tally_shared), keeping a record of the file until then. Such a file mostly keeps it (one at most) to
+	the end of the call: one with a name outside the removal never gets there, and one whose names all go mostly has its
+	last name counted where it is unlinked (seen alone, st_nlink 1) and not reported. An entry whose lstat fails (an I/O error; not a name already gone) is left by its pool job and looked at
+	again by the walk after; a descriptor walk whose look fails unlinks it uncounted, and ERRORS names it (a walk by path,
+	with no directory descriptors, keeps it and reports it).
 	Directories count nothing (XFS frees a directory's blocks as it is emptied, before its rmdir, so no reading of a
 	directory gives one total both serially and pooled), and blocks still held elsewhere (a file held open, a snapshot, a
 	shared extent) are not told apart. What it does not unlink counts nothing (excluded, gone before its turn, an unlink
@@ -13893,12 +13893,14 @@ def _tally_shared(freed, records):
 	saw, its allocated size; one for each name they unlinked of a file that had others then) go into freed[1], {file: the most
 	names seen << 32 | names gone}. A file's size joins freed[0] once as many of its names have gone as the most seen, and its
 	entry goes; one that never gets there stays to the end: a name kept outside the removal or excluded, or a last name that a
-	job or the walk saw alone (st_nlink 1) and counted there, with no record, which is how a file whose names all go ends
-	unless the jobs looked at its last two names before either went. Whatever the order of the looks, the unlinks and the
+	job or the walk saw alone (st_nlink 1) and counted there, with no record, which is how a file whose names all go mostly
+	ends (a record that arrives after its file was counted starts an entry that stays too: one entry a file at most).
+	Whatever the order of the looks, the unlinks and the
 	arrivals, a file whose names all go counts once (here, or where a job or the walk saw its last name) and one with a name
 	kept counts nothing, while no other process adds or removes a name of the file: each name has one lstat before its own
-	unlink, so the first look of any set of a file's records saw those names and every other name still there, and the set
-	meets the most seen only where there was none. (A name linked to the file from outside after its first unlink lets the
+	unlink, so the first look of any set of a file's records saw those names and every other name not yet unlinked then
+	(a name unlinked before it, a file named as an argument or a record still on its way, is one the set does not need),
+	and the set meets the most seen only where no other name was left. (A name linked to the file from outside after its first unlink lets the
 	later records meet the most seen with that name still there; a file made in the tree during the removal can take a
 	removed file's inode and meet its entry.)"""
 	# One int for the key and one for the value, not tuples: a file with several names can keep its entry for the whole call
