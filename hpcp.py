@@ -308,9 +308,9 @@ finally:
 	if _IMPORT_MASK is not None and _signal.SIGINT not in _IMPORT_MASK:
 		_signal.pthread_sigmask(_signal.SIG_UNBLOCK, (_signal.SIGINT,))
 
-version = '10.02'
+version = '10.03'
 __version__ = version
-COMMIT_DATE = '2026-12-03'
+COMMIT_DATE = '2026-12-04'
 
 MAGIC_NUMBER = 1.61803398875
 RANDOM_DESTINATION_SELECTION = False
@@ -4552,13 +4552,15 @@ def delete_file_bulk(paths, exclude=None):
 	endTime = time.monotonic()
 	return total_size, endTime - start_time, removed
 
-def delete_file_list_parallel(file_list, max_workers, verbose=False,files_per_job=1,init_size=0,remover=None,report=True):
+def delete_file_list_parallel(file_list, max_workers, verbose=False,files_per_job=1,init_size=0,remover=None,report=True,collect=None):
 	"""Delete file_list in pool jobs; remover (a worker body taking a list of paths, returning (bytes, seconds, how many it
 	removed)) is delete_file_bulk unless given. Without report the jobs' error lines and errors are left out (_task_result): the
 	caller's next step meets and reports what they could not remove. Returns (paths handled: the "Deleted" bar's count, bytes,
 	the sum of what the jobs' removers counted: paths for delete_file_bulk, files and links unlinked for _remove_listed_files; a
-	job that died part way counts none, its unlinks left out), and a fourth where the jobs' removers gave one (the bytes
-	_remove_listed_files freed under process_remove's count_bytes): their sum, kept out of the bar's size and -L's pace."""
+	job that died part way counts none, its unlinks left out), and a fourth where the jobs' removers gave one and collect is
+	None: their sum, kept out of the bar's size and -L's pace. collect: called in this process with the values a job's remover
+	returned past its third, as each such job comes back (process_remove's -rwloff jobs with count_bytes: the bytes and the
+	records of _remove_listed_files); a job that died part way gives none. With collect the return is the three values."""
 	remover = remover or delete_file_bulk
 	freed = None
 	global FILES_RATE_LIMIT
@@ -4606,7 +4608,9 @@ def delete_file_list_parallel(file_list, max_workers, verbose=False,files_per_jo
 				# line and the exit status stand.)
 				rmSize, rmTime, rmCount, *counted = _task_result(doneTask, (0, 0, 0), 'Remove process exception', report=report)
 				removed += rmCount
-				if counted:
+				if counted and collect is not None:
+					collect(*counted)
+				elif counted:
 					freed = (freed or 0) + counted[0]
 				current_iteration_total_run_time += rmTime
 				apb.update(num_files=deleted_files_count_this_run,cpSize=rmSize,cpTime=rmTime,files_per_job=files_per_job)
@@ -13624,15 +13628,24 @@ def process_remove(src_paths: list,single_thread = False, max_workers = multipro
 
 	Returns None, or with count_bytes (for a program that calls this; the command line has no flag for it) the bytes freed:
 	the allocated size (_allocated_size: what du counted, a sparse file's blocks and not its length) of each file, link or
-	other entry whose last name it unlinked (st_nlink 1 in an lstat just before the unlink), so a file with another name
-	outside the removal counts nothing and one with several names inside it counts once. Pool jobs (-pfl, -rwloff) leave an
-	entry with more than one name to the walk after them, which unlinks and counts it in one process. Directories count
-	nothing (XFS frees a directory's blocks as it is emptied, before its rmdir, so no reading of a directory gives one total
-	both serially and pooled), and blocks still held elsewhere (a file held open, a snapshot, a shared extent) are not told
-	apart. What it does not unlink counts nothing (excluded, gone before its turn, an unlink that failed); a pool job that
-	crashed leaves the count short, and ERRORS names it; a stop raises, with no figure, and so can a killed worker (its pool
-	breaks, and the next job handed to it raises BrokenProcessPool). Without count_bytes nothing more is read than before."""
-	freed = [0] if count_bytes else None
+	other entry whose last name it unlinked, so a file with another name outside the removal counts nothing and one with
+	several names inside it counts once, while no other process adds or removes a name of a file being removed
+	(_tally_shared). Each unlink has one lstat just before it. A walk in this process counts an entry its lstat shows with
+	one name (st_nlink 1). Pool jobs (-pfl, -rwloff) unlink every name, as they do uncounted, count an entry of one name,
+	and report each name of a file with more; this process counts that file once as many of its names have gone as the
+	most any pool job's lstat saw (_tally_shared), keeping a record of the file until then. Such a file mostly keeps it (one at most) to
+	the end of the call: one with a name outside the removal never gets there, and one whose names all go mostly has its
+	last name counted where it is unlinked (seen alone, st_nlink 1) and not reported. An entry whose lstat fails (an I/O error; not a name already gone) is left by its pool job and looked at
+	again by the walk after; a descriptor walk whose look fails unlinks it uncounted, and ERRORS names it (a walk by path,
+	with no directory descriptors, keeps it and reports it).
+	Directories count nothing (XFS frees a directory's blocks as it is emptied, before its rmdir, so no reading of a
+	directory gives one total both serially and pooled), and blocks still held elsewhere (a file held open, a snapshot, a
+	shared extent) are not told apart. What it does not unlink counts nothing (excluded, gone before its turn, an unlink
+	that failed); a pool job that crashed leaves the count short, and ERRORS names it; a stop raises, with no figure, and
+	so can a killed worker (its pool breaks, and the next job handed to it raises BrokenProcessPool). Without count_bytes
+	nothing more is read than before."""
+	# [bytes, the tally of files with other names whose names pool jobs unlinked (_tally_shared)]
+	freed = [0, {}] if count_bytes else None
 	processedPaths = []
 	for src in src_paths:
 		if not os.path.lexists(src):
@@ -13799,10 +13812,11 @@ def _parent_below(root, root_id, rel):
 		return None, name, None
 	return _descend(_open_source_root(root, root_id), [] if parent_rel in ('', '.') else parent_rel.split(os.sep), _BELOW_FLAGS), name, None
 
-def _remove_one_listed(root, root_id, rel, freed=None, leave_shared=False):
+def _remove_one_listed(root, root_id, rel, freed=None, shared=None):
 	"""Unlink one listed entry relative to its directory's descriptor (_parent_below), never a directory. For the root
 	itself (rel '.') and for platforms without descriptor support; _remove_listed_files does the rest. freed (process_remove's
-	count_bytes): gains what the unlink frees, from the lstat this makes anyway (_unlink_counted's rule, leave_shared too)."""
+	count_bytes): gains what the unlink frees, from the lstat this makes anyway (_count_unlinked; shared: a pool job's
+	records). Its lstat failing reports the entry and keeps it, counted or not."""
 	path = root if rel in ('', '.') else os.path.join(root, rel)
 	fd = None
 	try:
@@ -13810,14 +13824,14 @@ def _remove_one_listed(root, root_id, rel, freed=None, leave_shared=False):
 		st = os.stat(name, dir_fd=fd, follow_symlinks=False) if fd is not None else os.lstat(path)
 		if identity is not None and (st.st_dev, st.st_ino) != tuple(identity):
 			raise _replaced(path)
-		if stat.S_ISDIR(st.st_mode) or (leave_shared and st.st_nlink > 1):
+		if stat.S_ISDIR(st.st_mode):
 			return False
 		if fd is not None:
 			os.unlink(name, dir_fd=fd)
 		else:
 			os.unlink(path)
-		if freed is not None and st.st_nlink == 1:
-			freed[0] += _allocated_size(st)
+		if freed is not None:
+			_count_unlinked(st, freed, shared)
 		return True
 	except FileNotFoundError:
 		pass
@@ -13845,27 +13859,62 @@ def _unlink_failed(name, dir_fd, path, exc):
 	if not _is_directory_now(name, dir_fd, exc):
 		_report_unremoved(path, exc)
 
-def _unlink_counted(name, dir_fd, freed, leave_shared=False, pace=None):
-	"""os.unlink(name, dir_fd=dir_fd), raising what it raises, for process_remove's count_bytes: an lstat just before, and once
-	the unlink is done freed[0] gains the entry's allocated size (_allocated_size) where that was its last name (st_nlink 1);
-	another name keeps the data, and the last one, removed later in the run, counts it. An lstat that fails counts nothing
-	and the unlink goes ahead, so a removal fails and reports as it does without the count. leave_shared (a pool job): an
-	entry with more than one name is left in place for the walk after the jobs, which unlinks and counts it in one process
-	(two jobs that each unlink one of a file's names at once both see two names, and neither counts it). pace (a -pfl job's
-	-F slot, _shared_rate_wait): called just before the unlink, so an entry left to the walk takes its slot there only.
-	Returns whether it unlinked."""
+def _unlink_counted(name, dir_fd, path, freed, shared=None):
+	"""os.unlink(name, dir_fd=dir_fd) for process_remove's count_bytes, raising what it raises (a name already gone too), with
+	one lstat just before it, counted once the unlink is done (_count_unlinked; shared: a pool job's records). An lstat that
+	fails otherwise (an I/O error, a stale handle): a pool job (shared) leaves the entry, and the walk after the jobs looks
+	again; the walk unlinks it uncounted, and once that is done ERRORS names it (path). Returns whether it unlinked."""
 	try:
 		st = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
-	except OSError:
-		st = None
-	if leave_shared and st is not None and st.st_nlink > 1:
-		return False
-	if pace is not None:
-		pace()
+	except FileNotFoundError:
+		raise
+	except OSError as exc:
+		if shared is not None:
+			return False
+		os.unlink(name, dir_fd=dir_fd)
+		eprint(f'Remove process exception: removed {path} without reading its size, so the bytes freed may be short: {exc}')
+		return True
 	os.unlink(name, dir_fd=dir_fd)
-	if st is not None and st.st_nlink == 1:
-		freed[0] += _allocated_size(st)
+	_count_unlinked(st, freed, shared)
 	return True
+
+def _count_unlinked(st, freed, shared=None):
+	"""process_remove's count_bytes, for an entry just unlinked, from its lstat just before: its last name (st_nlink 1) adds
+	its allocated size (_allocated_size) to freed[0]. A name of a file that had others: in a pool job (shared, the job's list)
+	a record (the file, the names seen, the size) for the parent's tally (_tally_shared); in the parent (the files named as
+	arguments, before any pool; the walk, after it) nothing: its other names go later, where the file is counted, or stay."""
+	if st.st_nlink == 1:
+		freed[0] += _allocated_size(st)
+	elif shared is not None:
+		shared.append(((st.st_dev << 64) | st.st_ino, st.st_nlink, _allocated_size(st)))
+
+def _tally_shared(freed, records):
+	"""In process_remove's process, for count_bytes: records from pool jobs (_count_unlinked: the file, the names its lstat
+	saw, its allocated size; one for each name they unlinked of a file that had others then) go into freed[1], {file: the most
+	names seen << 32 | names gone}. A file's size joins freed[0] once as many of its names have gone as the most seen, and its
+	entry goes; one that never gets there stays to the end: a name kept outside the removal or excluded, or a last name that a
+	job or the walk saw alone (st_nlink 1) and counted there, with no record, which is how a file whose names all go mostly
+	ends (a record that arrives after its file was counted starts an entry that stays too: one entry a file at most).
+	Whatever the order of the looks, the unlinks and the
+	arrivals, a file whose names all go counts once (here, or where a job or the walk saw its last name) and one with a name
+	kept counts nothing, while no other process adds or removes a name of the file: each name has one lstat before its own
+	unlink, so the first look of any set of a file's records saw those names and every other name not yet unlinked then
+	(a name unlinked before it, a file named as an argument or a record still on its way, is one the set does not need),
+	and the set meets the most seen only where no other name was left. (A name linked to the file from outside after its first unlink lets the
+	later records meet the most seen with that name still there; a file made in the tree during the removal can take a
+	removed file's inode and meet its entry.)"""
+	# One int for the key and one for the value, not tuples: a file with several names can keep its entry for the whole call
+	# (above; a million entries: 110 bytes each, 190 to 206 as tuples; Python 3.11 and 3.14, tracemalloc).
+	tally = freed[1]
+	for key, links, size in records:
+		value = tally.get(key, 0)
+		gone = (value & 0xFFFFFFFF) + 1
+		most = max(value >> 32, links)
+		if gone >= most:
+			freed[0] += size
+			tally.pop(key, None)
+		else:
+			tally[key] = (most << 32) | gone
 
 class _HeldDirs:
 	"""The directories on the path a removal walk or cursor (the copy's door, _dest_directory) is at, by descriptor, from a
@@ -13912,14 +13961,15 @@ def _remove_listed_files(items, rmdir=False, rate_limiter=None, one_filesystem=F
 	device than its root (a filesystem mounted below it that mountinfo did not list, a btrfs subvolume: as rsync -x) is
 	not entered, with a note. progress (_RemoveProgress; a serial removal, in the parent): shown when it is due, checked
 	once an entry, and given the counts at the end. Returns (bytes, seconds, files and links unlinked) as delete_file_bulk
-	does (a remover of delete_file_list_parallel), bytes not counted; with count_bytes (process_remove's -rwloff jobs) a
-	fourth, the bytes the unlinks freed (_unlink_counted: an lstat each), an entry with more than one name left in place for
-	the walk after the jobs (leave_shared)."""
+	does (a remover of delete_file_list_parallel), bytes not counted; with count_bytes (process_remove's -rwloff jobs, an
+	lstat before each unlink: _unlink_counted) a fourth and a fifth, the bytes of the entries whose last name went and the
+	records of names of files that had others (for _tally_shared)."""
 	start_time = time.monotonic()
 	clock = time.monotonic
 	# What this call removed, for progress: files and links unlinked, directories removed (one already gone counts, as in the walks).
 	removed = folders = 0
 	freed = [0] if count_bytes else None
+	shared = [] if count_bytes else None
 	def say(text):
 		# A note of its own on stdout: the progress line, if open, ends first (_line).
 		_line(text + '\n', sys.stdout)
@@ -13934,7 +13984,7 @@ def _remove_listed_files(items, rmdir=False, rate_limiter=None, one_filesystem=F
 					_file_list_rate_limit(rate_limiter)
 				if freed is None:
 					os.unlink(name, dir_fd=fd)
-				elif not _unlink_counted(name, fd, freed, leave_shared=True):
+				elif not _unlink_counted(name, fd, path, freed, shared):
 					return
 				removed += 1
 		except FileNotFoundError:
@@ -13974,7 +14024,7 @@ def _remove_listed_files(items, rmdir=False, rate_limiter=None, one_filesystem=F
 		nonlocal removed, folders
 		if not rmdir:
 			_file_list_rate_limit(rate_limiter)
-			if _remove_one_listed(root, root_id, rel, freed, leave_shared=freed is not None):
+			if _remove_one_listed(root, root_id, rel, freed, shared):
 				removed += 1
 			return
 		e = _rmdir_below(root, root_id, rel)
@@ -14005,7 +14055,7 @@ def _remove_listed_files(items, rmdir=False, rate_limiter=None, one_filesystem=F
 			if progress is not None:
 				progress.files += removed
 				progress.folders += folders
-		return (0, time.monotonic() - start_time, removed) + (() if freed is None else (freed[0],))
+		return (0, time.monotonic() - start_time, removed) + (() if freed is None else (freed[0], shared))
 	# held: the directories down to the current one, from the root (_HeldDirs); None before the first root.
 	held, current_root = None, None
 	# (root, components) of a directory that could not be entered: nothing listed below it is removed.
@@ -14087,7 +14137,7 @@ def _remove_listed_files(items, rmdir=False, rate_limiter=None, one_filesystem=F
 		if progress is not None:
 			progress.files += removed
 			progress.folders += folders
-	return (0, time.monotonic() - start_time, removed) + (() if freed is None else (freed[0],))
+	return (0, time.monotonic() - start_time, removed) + (() if freed is None else (freed[0], shared))
 
 _SCANDIR_FD = os.scandir in os.supports_fd
 # Python 3.6 has no scandir on a descriptor. On Linux /proc/self/fd/N is the very directory descriptor N is open on (no
@@ -14211,23 +14261,27 @@ def _remove_items(items, single_thread=False, max_workers=1, verbose=False, file
 	job). With one_filesystem (-rme) nothing on another filesystem than its root is removed. progress (_RemoveProgress):
 	the line in this process (the pool's jobs show the "Deleted" bar instead). report: see delete_file_list_parallel
 	(-rwloff: the walk after the jobs reports). freed (process_remove's count_bytes, for -rwloff): gains the bytes the
-	unlinks freed; an entry with more than one name is left for the walk after (_remove_listed_files). Returns the number
-	of files and links unlinked (not the ones that could not be; a pool job that died part way counts none, its unlinks
-	left out, and none of its bytes)."""
+	unlinks freed, through its tally (_tally_shared) for files with other names. Returns the number of files and links
+	unlinked (not the ones that could not be; a pool job that died part way counts none, its unlinks left out, and none of
+	its bytes)."""
 	if not items:
 		return 0
+	collect = None
+	if freed is not None:
+		def collect(counted, records):
+			freed[0] += counted
+			_tally_shared(freed, records)
 	if single_thread or max_workers <= 1:
 		result = _remove_listed_files(items, rate_limiter=_new_rate_limiter(), one_filesystem=one_filesystem, progress=progress,
 			count_bytes=freed is not None)
+		if collect is not None:
+			collect(*result[3:])
 	else:
 		job_size = files_per_job if FILES_RATE_LIMIT > 0 else max(files_per_job, min(256, len(items) // (max_workers * 4) or 1))
 		remover = functools.partial(_remove_listed_files, one_filesystem=True) if one_filesystem else _remove_listed_files
 		if freed is not None:
 			remover = functools.partial(remover, count_bytes=True)
-		result = delete_file_list_parallel(items, max_workers, verbose, job_size, remover=remover, report=report)
-	if freed is not None:
-		# (No fourth where every job crashed.)
-		freed[0] += sum(result[3:])
+		result = delete_file_list_parallel(items, max_workers, verbose, job_size, remover=remover, report=report, collect=collect)
 	return result[2]
 
 def _dir_entries(fd, progress=None, path=None, files=0, folders=0):
@@ -14407,7 +14461,7 @@ def _remove_tree_fd(root, root_id, exclude=None, remove_files=False, rate_limite
 					if freed is None:
 						os.unlink(entry, dir_fd=fd)
 					else:
-						_unlink_counted(entry, fd, freed)
+						_unlink_counted(entry, fd, child, freed)
 					removed += 1
 				except FileNotFoundError:
 					pass
@@ -14455,7 +14509,7 @@ def _remove_tree_fd(root, root_id, exclude=None, remove_files=False, rate_limite
 							if freed is None:
 								os.unlink(entry, dir_fd=held.top())
 							else:
-								_unlink_counted(entry, held.top(), freed)
+								_unlink_counted(entry, held.top(), child, freed)
 							removed += 1
 						except FileNotFoundError:
 							pass
@@ -14529,12 +14583,14 @@ def _shared_rate_wait():
 def _remove_directory_entries(path, expected_id, exclude=None, count_bytes=False):
 	"""Worker body for the parallel plain -rm (-pfl): unlink the entries of directory path that are no directories,
 	relative to its descriptor, and return (entries unlinked, [(subdirectory path, its identity)]) for the caller to
-	queue, and with count_bytes (process_remove's) a third, the bytes the unlinks freed (_unlink_counted), an entry with more
-	than one name left in place for the walk after the jobs (leave_shared). path is opened with O_NOFOLLOW and must still be
+	queue, and with count_bytes (process_remove's: an lstat before each unlink, _unlink_counted) a third and a fourth, the
+	bytes of the entries whose last name went and the records of names of files that had others (for _tally_shared). Each
+	unlink takes its -F slot first (_shared_rate_wait), before the lstat. path is opened with O_NOFOLLOW and must still be
 	expected_id, what its parent's listing (or the root's pin) saw: reached through a directory swapped for a symlink it is
 	another directory, refused and reported."""
 	freed = [0] if count_bytes else None
-	nothing = (0, []) if freed is None else (0, [], 0)
+	shared = [] if count_bytes else None
+	nothing = (0, []) if freed is None else (0, [], 0, [])
 	try:
 		fd = os.open(path, _BELOW_FLAGS)
 	except FileNotFoundError:
@@ -14574,10 +14630,10 @@ def _remove_directory_entries(path, expected_id, exclude=None, count_bytes=False
 				if is_dir:
 					continue
 			try:
+				_shared_rate_wait()
 				if freed is None:
-					_shared_rate_wait()
 					os.unlink(name, dir_fd=fd)
-				elif not _unlink_counted(name, fd, freed, leave_shared=True, pace=_shared_rate_wait):
+				elif not _unlink_counted(name, fd, child, freed, shared):
 					continue
 				removed += 1
 				if live is not None and clock() >= publish_at:
@@ -14601,7 +14657,7 @@ def _remove_directory_entries(path, expected_id, exclude=None, count_bytes=False
 		os.close(fd)
 	if live is not None:
 		live[cell] += removed - published
-	return (removed, subdirectories) + (() if freed is None else (freed[0],))
+	return (removed, subdirectories) + (() if freed is None else (freed[0], shared))
 
 def _remove_trees_parallel(trees, max_workers, exclude=None, rate_limiter=None, progress=None, freed=None):
 	"""-pfl: empty the directories of trees ([(root, its identity)]) in pool jobs, one directory each
@@ -14610,9 +14666,9 @@ def _remove_trees_parallel(trees, max_workers, exclude=None, rate_limiter=None, 
 	each unlink from one shared count (_shared_rate_wait), and the count carries on into the walk after. progress
 	(_RemoveProgress): the loop shows it when it is due, for the directory the oldest running job empties, with what the workers
 	have unlinked so far (their live counts: a job on a wide directory counts as it goes), and is given the jobs' count at the end.
-	freed (process_remove's count_bytes): gains the bytes the jobs' unlinks freed (a job that crashed: none of them); an
-	entry with more than one name is left for _remove_tree_fd. Returns the entries unlinked; the directories themselves are
-	left for _remove_tree_fd."""
+	freed (process_remove's count_bytes): gains the bytes the jobs' unlinks freed, through its tally (_tally_shared) for files
+	with other names (a job that crashed: none of them). Returns the entries unlinked; the directories themselves are left
+	for _remove_tree_fd."""
 	queue = deque(trees)
 	futures = {}
 	removed = 0
@@ -14643,8 +14699,9 @@ def _remove_trees_parallel(trees, max_workers, exclude=None, rate_limiter=None, 
 				count, subdirectories, *counted = _task_result(future, (0, []), 'Remove process exception', report=False)
 				removed += count
 				queue.extend(subdirectories)
-				if freed is not None:
-					freed[0] += sum(counted)
+				if counted:
+					freed[0] += counted[0]
+					_tally_shared(freed, counted[1])
 			if progress is not None and time.monotonic() >= progress.due:
 				if rate_limiter:
 					rate_limiter['count'] = counter.value

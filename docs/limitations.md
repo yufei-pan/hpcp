@@ -3,22 +3,24 @@
 Approved known limitations and deferrals. Reviewers: read this first, and don't raise these again.
 
 ### A Ctrl-C that reaches a pool worker as it starts prints a traceback
-- **Kind:** deferred (10.03).
+- **Kind:** deferred (10.04).
 - **What the operator sees:** rarely, a Ctrl-C (or a stop) that reaches a pooled run's worker in the instant after it is forked prints an "Exception in initializer" traceback from Python's process pool before the run ends; the run still stops with exit 130 and nothing else changes. Seen once in a 3.11 test suite run under heavy load (`test_a_stop_inside_futures_wait_ends_the_run`), and on 10.01 in 1 of 2,400 runs with 16 at once (0 of 150 alone): older than 10.02. Only where workers start by fork (Linux on Python 3.7 to 3.13, or hpcp's fallback to fork); under forkserver or spawn the stop stays blocked until the worker is ready.
 - **Why:** the worker handles the stop on the first line of its start function, before its `try`; the stop sees a pool worker on the stack and raises, and the pool logs it.
-- **Revisit when:** 10.03: the stop ends a starting worker quietly.
+- **Revisit when:** 10.04: the stop ends a starting worker quietly.
 
-### A counted `-rwloff` removal of a hard-linked tree is slower than a serial one
-- **Kind:** deferred (10.03).
-- **What the operator sees:** only for a library caller that passes `count_bytes=True` with `REMOVE_FILES_WHILE_LISTING=False` (`-rwloff`): a file with more than one name is left by its pool job for the serial walk after the pool, so a tree of hard-linked snapshots is removed at about serial speed or slower (two snapshots of 4,000 names with a 0.3 ms round trip per call: 10.1 s against 6.7 s serial and 3.6 s uncounted), and under `-F` each such name is paced twice (12.1 s against 8.1 s uncounted at `-F 1000`). The count is exact; without `count_bytes` nothing changes. `-pfl` takes one slot per name.
-- **Why:** `-rwloff` paces each batch of paths before its jobs run, before a job knows which names it will leave.
-- **Revisit when:** 10.03, starting with a design check of whether `-rwloff`'s jobs need to count at all (counting inside the pool jobs drew the findings of three review rounds).
+### A counted parallel removal holds a record of each file with several names it removes a name of
+- **Kind:** known limitation.
+- **What the operator sees:** only for a program that passes `count_bytes=True` to `process_remove()` with `-pfl` or `-rwloff`. Until the call returns, the calling process holds about 100 to 160 bytes for each file with several names that a parallel job unlinks a name of, whether the removal takes all of its names or keeps one: 28 MB for 200,000 such files (with `-pfl` a peak of 28 MB against 0.9 MB in 10.02; Python 3.11), about 1 GB for 10 million (the table alone, measured). Files of one name, the default serial removal and a removal without the count keep no table.
+- **Why:** an exact count across processes needs one place that sees every name's look, as `du` keeps the hard-linked files it met. A job that sees a file's last name cannot tell it from a file that only ever had one name, so dropping the entry would need a record for every file removed. A table on disk or a cap would add parts.
+- **Revisit when:** a counted purge is large enough for the memory to matter.
+- **Approved:** chief's decision 2026-12-04 (C427), option (a): build the tally, for the parallel speed on hard-linked trees.
 
-### A counted removal does not report an entry whose size it could not read
-- **Kind:** deferred (10.03).
-- **What the operator sees:** only with `count_bytes=True`: when the look at a file just before its unlink fails (an I/O error, a stale NFS handle) and the unlink then succeeds, the file is removed but not counted, and nothing names it, so the figure is short without a word. A file named as an argument whose look fails is reported and kept, as before.
-- **Why:** the count's look and the unlink are two steps; the unlink goes ahead so the removal matches the run without the count.
-- **Revisit when:** 10.03, in the same design check as the entry above: report such an entry in `ERRORS`.
+### A name linked from outside during a counted parallel removal makes the figure over
+- **Kind:** known limitation.
+- **What the operator sees:** only for a program that passes `count_bytes=True` to `process_remove()` with `-pfl` or `-rwloff` while another process hard-links a file of the tree being removed to a place outside it, after the removal unlinked the file's first name: the figure includes that file's bytes, though the new name keeps them on disk (forced: 28,672 bytes returned for 8,192 freed, on Python 3.6, 3.11 and 3.14). 10.02, and 10.03's serial route, counted nothing for that file. Files that already had a name outside are counted right, and nothing on disk is affected. The figure is exact while no other process adds or removes a name of a file being removed (the README says so).
+- **Why:** the parallel jobs each see the names they unlink; once a file's names have all gone, nothing is left to look at, so the calling process cannot tell a name added outside. Being exact here means 10.02's rule (jobs leave a file with several names to the serial walk), 20 to 30 times slower on hard-linked trees over a network filesystem.
+- **Revisit when:** someone's audit figure is over because files are linked out of a tree during its purge.
+- **Approved:** chief's decision 2026-12-04 (C426), option (a), with the README's precondition sentence.
 
 ### Removal of trees deeper than the open-files limit
 - **Kind:** known limitation.
