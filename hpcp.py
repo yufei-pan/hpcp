@@ -308,7 +308,7 @@ finally:
 	if _IMPORT_MASK is not None and _signal.SIGINT not in _IMPORT_MASK:
 		_signal.pthread_sigmask(_signal.SIG_UNBLOCK, (_signal.SIGINT,))
 
-version = '10.03'
+version = '10.04'
 __version__ = version
 COMMIT_DATE = '2026-12-04'
 
@@ -1222,10 +1222,11 @@ def _stop(signum, frame):
 		# would wait in the pool's queue for good, and the pool's shutdown with it. SystemExit unwinds through the queue's
 		# locks, letting go of the one it holds while it waits (killed holding it, the other workers could never read the
 		# pool's shutdown), and multiprocessing ends a worker on it without a traceback. At a task's start or end, _run_task
-		# ends the worker on it (_STOPPED). Every such stop raises while the pool's worker loop runs: it can take one for a
-		# task's error, or (3.7+) a result's, and go on. Outside that loop (starting before it, or ending after it: threading's
-		# shutdown, multiprocessing's exit work, where Python prints a raise as 'Exception ignored' with its traceback) there
-		# is nothing of the pool's to let go of, and the worker ends at once, quietly.
+		# ends the worker on it (_STOPPED). Every such stop raises inside a call the pool's worker loop makes: it can take one
+		# for a task's error, or (3.7+) a result's, and go on. Elsewhere (starting before that loop; in its own lines or its
+		# initializer's, where a raise around the initializer is printed as its failure, with a traceback; ending after it:
+		# threading's shutdown, multiprocessing's exit work, where Python prints a raise as 'Exception ignored' with its
+		# traceback) there is nothing of the pool's to let go of, and the worker ends at once, quietly (_in_pool_loop).
 		if _STOPPED_PID != os.getpid():
 			_STOPPED, _STOPPED_PID = signum, os.getpid()
 		if _in_message_read(frame):
@@ -1275,14 +1276,20 @@ def _in_dropping_call(frame):
 		frame = frame.f_back
 	return False
 
-# The pool's worker loop (concurrent.futures.process._process_worker, Python 3.6 to 3.14): a worker's stop raises only while
-# it runs (_stop). Unknown (a Python that renamed it), or no frame to look at: every stop raises, as in 9.86.
+# The pool's worker loop (concurrent.futures.process._process_worker, Python 3.6 to 3.14): a worker's stop raises only inside
+# the calls it makes (_stop). Unknown (a Python that renamed it), or no frame to look at: every stop raises, as in 9.86.
 _POOL_LOOP = getattr(getattr(concurrent.futures.process, '_process_worker', None), '__code__', None)
 
 def _in_pool_loop(frame):
-	"""Whether the code a stop interrupted (frame) runs inside the pool's worker loop."""
+	"""Whether the code a stop interrupted (frame) runs in a call the pool's worker loop makes (its queues' reads and writes,
+	whose locks a raise lets go of, or a job). Not in the loop's own lines or in its initializer's (_pool_worker_start):
+	nothing of the pool's is held there, and the loop takes a raise around its initializer for the initializer's failure
+	('Exception in initializer', with a traceback). 10.03 raised there, for a stop handled on the initializer's first line
+	(before its try) or in the loop as the initializer returns (Python 3.9 to 3.11 check for one there)."""
 	if _POOL_LOOP is None or frame is None:
 		return True
+	if frame.f_code is _POOL_LOOP or frame.f_code is _pool_worker_start.__code__:
+		return False
 	while frame is not None:
 		if frame.f_code is _POOL_LOOP:
 			return True
@@ -1532,7 +1539,8 @@ def _slot_state(in_task):
 def _pool_worker_start(slots, space_array, rate_share):
 	"""A pool's initializer (Python 3.7+, every start method; 3.6 without fork, _initializer_36): the pool's slots and shares,
 	then the worker's setup (_init_worker; under fork multiprocessing's after-fork hook has run it already, with the slots it
-	inherited). A stop from here on ends the worker; nothing raises out of an initializer."""
+	inherited). A stop from here on, on its first line too (_in_pool_loop), ends the worker; nothing raises out of an
+	initializer."""
 	global _SLOTS
 	try:
 		if slots is not None:

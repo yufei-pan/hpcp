@@ -2,12 +2,6 @@
 
 Approved known limitations and deferrals. Reviewers: read this first, and don't raise these again.
 
-### A Ctrl-C that reaches a pool worker as it starts prints a traceback
-- **Kind:** deferred (10.04).
-- **What the operator sees:** rarely, a Ctrl-C (or a stop) that reaches a pooled run's worker in the instant after it is forked prints an "Exception in initializer" traceback from Python's process pool before the run ends; the run still stops with exit 130 and nothing else changes. Seen once in a 3.11 test suite run under heavy load (`test_a_stop_inside_futures_wait_ends_the_run`), and on 10.01 in 1 of 2,400 runs with 16 at once (0 of 150 alone): older than 10.02. Only where workers start by fork (Linux on Python 3.7 to 3.13, or hpcp's fallback to fork); under forkserver or spawn the stop stays blocked until the worker is ready.
-- **Why:** the worker handles the stop on the first line of its start function, before its `try`; the stop sees a pool worker on the stack and raises, and the pool logs it.
-- **Revisit when:** 10.04: the stop ends a starting worker quietly.
-
 ### A counted parallel removal holds a record of each file with several names it removes a name of
 - **Kind:** known limitation.
 - **What the operator sees:** only for a program that passes `count_bytes=True` to `process_remove()` with `-pfl` or `-rwloff`. Until the call returns, the calling process holds about 100 to 160 bytes for each file with several names that a parallel job unlinks a name of, whether the removal takes all of its names or keeps one: 28 MB for 200,000 such files (with `-pfl` a peak of 28 MB against 0.9 MB in 10.02; Python 3.11), about 1 GB for 10 million (the table alone, measured). Files of one name, the default serial removal and a removal without the count keep no table.
