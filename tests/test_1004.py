@@ -33,6 +33,10 @@ def start():
 	concurrent.futures.process._process_worker(None, None, hpcp._pool_worker_start, args)
 	print('the loop went on', flush=True)
 if __name__ == '__main__':
+	# A test run in the background of a shell that is not interactive inherits SIGINT ignored, and _install_stops leaves an
+	# ignored stop alone: give it its default and let it in, as test_1001's stoppable runs do.
+	signal.signal(signal.SIGINT, signal.SIG_DFL)
+	signal.pthread_sigmask(signal.SIG_UNBLOCK, [signal.SIGINT])
 	hpcp._MAIN_PID = os.getpid()
 	hpcp._install_stops()
 	hpcp._register_worker_start()
@@ -61,8 +65,8 @@ def test_1004_a_stop_on_the_initializer_s_first_line_ends_the_worker_quietly(tmp
 	assert output.strip() == 'worker exit %d' % -signal.SIGINT, output
 
 
-def test_1004_a_stop_in_the_pool_loop_s_own_lines_ends_the_worker(monkeypatch):
-	# Python 3.9 to 3.11 check for a stop again as the initializer returns, in the loop's own frame, inside the try that takes
+def test_1004_a_stop_in_the_pool_loop_as_its_initializer_returns_ends_the_worker(monkeypatch):
+	# Python 3.7 to 3.11 check for a stop again as the initializer returns, in the loop's own frame, inside the try that takes
 	# a raise for the initializer's failure (on 3.11, a stop sent from C as the initializer's argument was freed printed the
 	# traceback there); 3.12+ return past that check. The handler gets the loop's frame there, as here.
 	ended = []
@@ -74,7 +78,7 @@ def test_1004_a_stop_in_the_pool_loop_s_own_lines_ends_the_worker(monkeypatch):
 		ended.append(signum)
 		raise Ended  # in place of the process's end: the loop takes it for the initializer's failure, and returns
 	for name, value in (('_STOPPED', None), ('_STOPPED_PID', None), ('_MAIN_PID', os.getpid() + 1), ('_IN_TASK', False),
-			('_RESULT_OUT', False), ('_end_by', end_by)):
+			('_RESULT_OUT', False), ('_ENDING', False), ('_end_by', end_by)):
 		monkeypatch.setattr(hpcp, name, value)
 
 	def initializer():

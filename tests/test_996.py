@@ -279,8 +279,8 @@ def test_996_a_pfl_listing_counts_a_wide_folder_while_its_job_lists_it(tmp_path,
 	job drew its own frames). The small folder holds files and two subfolders: no frame counts more than the tree has (what a
 	finished job returned is not counted again from its worker's cells), and a wide folder's frame shows more than the small
 	folder's whole count. A frame names the oldest running job's folder, so both orders of the two jobs are forced (a set's
-	order, random per process, picked one), and the jobs are held, not timed (10.03's CI lost the wide frame to a stall of about
-	0.25 s): forked workers, so the patches reach them, wait in their folders until the parent has drawn the frame each step
+	order, random per process, picked one), and the jobs are held, not timed (10.03's CI lost the wide frame, most likely to a
+	stall: a 0.25 s pause of the parent, forced in a copy of the old test, failed it 33 of 33 times): forked workers, so the patches reach them, wait in their folders until the parent has drawn the frame each step
 	needs (the interval 0: a job publishes at every entry and the parent draws a frame at every pass).'''
 	import multiprocessing
 	monkeypatch.setattr(hpcp, '_LINE_INTERVAL', 0)
@@ -317,8 +317,9 @@ def test_996_a_pfl_listing_counts_a_wide_folder_while_its_job_lists_it(tmp_path,
 				at, waiting, go = holds[folder]
 				if listed[folder] == at:
 					waiting.set()
-					# The parent draws a frame at every pass of its loop (well under a millisecond): 10 s is reached only when it
-					# draws none (a broken loop), and the test then fails instead of hanging.
+					# The parent draws a frame at every pass of its loop (well under a millisecond): 10 s is reached only when a
+					# step never comes (a broken loop, or a stall of the parent or the other job past 10 s), and the test then fails
+					# at the steps it checks instead of hanging.
 					go.wait(10)
 				listed[folder] += 1
 			return real_repr(path, *args)

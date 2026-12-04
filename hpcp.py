@@ -1285,7 +1285,7 @@ def _in_pool_loop(frame):
 	whose locks a raise lets go of, or a job). Not in the loop's own lines or in its initializer's (_pool_worker_start):
 	nothing of the pool's is held there, and the loop takes a raise around its initializer for the initializer's failure
 	('Exception in initializer', with a traceback). 10.03 raised there, for a stop handled on the initializer's first line
-	(before its try) or in the loop as the initializer returns (Python 3.9 to 3.11 check for one there)."""
+	(before its try) or in the loop as the initializer returns (Python 3.7 to 3.11 check for one there)."""
 	if _POOL_LOOP is None or frame is None:
 		return True
 	if frame.f_code is _POOL_LOOP or frame.f_code is _pool_worker_start.__code__:
