@@ -10,6 +10,7 @@ import itertools
 import multiprocessing
 import os
 import threading
+import types
 
 import pytest
 
@@ -56,7 +57,7 @@ def test_1003_the_tally_counts_a_file_once_whatever_the_order():
 	# The model's paths lose no outcome: for 6 jobs on a file of 6 names they give the 132 that 10.03's design check found
 	# going through all 7,484,400 interleavings of the 12 steps, one by one.
 	assert len(_job_outcomes(MOST_NAMES, MOST_NAMES)) == 132
-	checked = 0
+	checked = without_walk = 0
 	for names in range(1, MOST_NAMES + 1):
 		for jobs in range(1, names + 1):
 			for walked in range(names - jobs + 1):
@@ -70,18 +71,47 @@ def test_1003_the_tally_counts_a_file_once_whatever_the_order():
 							hpcp._tally_shared(freed, [(12345, links, SIZE)])
 						assert freed[0] + walk == (0 if kept else SIZE), (names, jobs, walked, direct, arrival)
 						checked += 1
-	# (10.03's design check counted 12,824 arrival orders without the walk.)
-	assert checked > 12824
+						without_walk += not walked
+	# 10.03's design check went through the same 12,824 arrival orders without the walk; the walk adds more.
+	assert without_walk == 12824 and checked > without_walk
 
 
 def test_1003_records_of_several_files_in_one_call_are_counted_apart():
-	'''One job's records hold names of several files, in any mix: each file is kept apart by its device and inode, and an entry
-	goes once its file is counted.'''
+	'''One job's records hold names of several files, in any mix: each file is kept apart by its key (its device and inode:
+	the test below), and an entry goes once its file is counted.'''
 	freed = [0, {}]
 	hpcp._tally_shared(freed, [(1, 2, 100), (2, 3, 1000), (1, 2, 100), (2, 3, 1000), (3, 2, 10)])
 	assert freed[0] == 100 and set(freed[1]) == {2, 3}
 	hpcp._tally_shared(freed, [(2, 2, 1000), (3, 2, 10)])
 	assert freed[0] == 1110 and freed[1] == {}
+
+
+def test_1003_two_files_of_one_inode_number_on_two_devices_are_counted_apart():
+	'''A job's record names a file by its device and inode (_count_unlinked): two files of two names each that share an inode
+	number on two filesystems (a removal across a mount) are two files to the tally. Keyed by the inode alone, the first names
+	of the two would meet as both names of one file: one file counted early, and the other twice.'''
+	first = types.SimpleNamespace(st_dev=1, st_ino=77, st_nlink=2, st_blocks=16)
+	second = types.SimpleNamespace(st_dev=2, st_ino=77, st_nlink=2, st_blocks=48)
+	sizes = hpcp._allocated_size(first), hpcp._allocated_size(second)
+	# A job unlinks one name of each, both seen with their two names.
+	job, records = [0], []
+	hpcp._count_unlinked(first, job, records)
+	hpcp._count_unlinked(second, job, records)
+	assert job == [0] and len(records) == 2
+	freed = [0, {}]
+	hpcp._tally_shared(freed, records)
+	# Neither file has lost all of its names.
+	assert freed[0] == 0 and len(freed[1]) == 2
+	# The first file's other name, looked at before its first went (two names seen), in another job: it counts once, here.
+	records = []
+	hpcp._count_unlinked(first, job, records)
+	hpcp._tally_shared(freed, records)
+	assert freed[0] == sizes[0] and len(freed[1]) == 1
+	# The second file's last name, seen alone, in a third job: counted there, with no record.
+	job, records = [0], []
+	hpcp._count_unlinked(types.SimpleNamespace(st_dev=2, st_ino=77, st_nlink=1, st_blocks=48), job, records)
+	assert job == [sizes[1]] and records == []
+	assert freed[0] + job[0] == sum(sizes)
 
 
 def _shared_tree(tmp_path, names, kept):
@@ -310,14 +340,22 @@ def test_1003_delete_file_list_parallel_still_sums_a_remover_s_fourth_value(tmp_
 	assert not any(os.path.lexists(path) for path in paths)
 
 
-def test_1003_delete_file_list_parallel_hands_collect_what_each_job_gave_past_three(tmp_path, reset_hpcp_globals):
+def test_1003_delete_file_list_parallel_hands_collect_what_each_job_gave_past_three(tmp_path, monkeypatch, reset_hpcp_globals):
 	'''collect is called with what each job's remover gave past its third value, as the job comes back, and the return is then
 	the three values.'''
 	paths = _files(tmp_path, 6)
-	collected = []
+	collected, jobs = [], []
+	real_submit = hpcp._submit_task
+
+	def submit(executor, func, delete_files, *args, **kwargs):
+		# The paths of each job it hands out (it grows its jobs as they come back fast).
+		jobs.append(len(delete_files))
+		return real_submit(executor, func, delete_files, *args, **kwargs)
+	monkeypatch.setattr(hpcp, '_submit_task', submit)
 	with _workers_see_patches('pfl'):
 		result = hpcp.delete_file_list_parallel(paths, 2, remover=_four_values, collect=lambda *extra: collected.append(extra))
 	assert len(result) == 3 and result[0] == 6 and result[2] == 6
 	# One call a job, each with that job's paths' worth.
-	assert all(len(extra) == 1 and extra[0] % 7 == 0 and extra[0] > 0 for extra in collected), collected
-	assert sum(extra[0] for extra in collected) == 42
+	assert sum(jobs) == 6
+	assert all(len(extra) == 1 for extra in collected), collected
+	assert sorted(extra[0] for extra in collected) == sorted(7 * paths_of_job for paths_of_job in jobs), (collected, jobs)

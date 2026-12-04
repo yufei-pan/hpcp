@@ -399,9 +399,10 @@ def test_1002_a_removal_reads_a_file_only_when_asked_to_count(tmp_path, monkeypa
 	'''Without count_bytes a removal reads no more of the tree's files than 10.01 does (an os.stat, os.lstat or os.fstat that
 	answers about one, by any name or descriptor), and returns None; it guards that, and passes on 10.01: none on the
 	descriptor routes (-rwloff's listing aside, which reads each file in 10.01 too), and on the walk by path the lstat it makes
-	before each unlink, and one of the link to a directory. With it: one lstat for each name unlinked on every route, none
-	more on the walk by path (it counts from its own). (10.02's pool jobs read each name of a file with several names and left
-	it to the walk after them, which read it again: one more each.)'''
+	before each unlink, and one of the link to a directory. With it: one lstat for each name unlinked on every route here, none
+	more on the walk by path (it counts from its own). Not run here: a -pfl job reads an entry with no file type twice with
+	the count (the look that tells a directory, then the count's lstat). (10.02's pool jobs read each name of a file with
+	several names and left it to the walk after them, which read it again: one more each.)'''
 	_route(monkeypatch, mode)
 	root, _ = _tree(tmp_path)
 	entries = _entries(root)

@@ -13629,12 +13629,15 @@ def process_remove(src_paths: list,single_thread = False, max_workers = multipro
 	Returns None, or with count_bytes (for a program that calls this; the command line has no flag for it) the bytes freed:
 	the allocated size (_allocated_size: what du counted, a sparse file's blocks and not its length) of each file, link or
 	other entry whose last name it unlinked, so a file with another name outside the removal counts nothing and one with
-	several names inside it counts once. Each unlink has one lstat just before it. A walk in this process counts an entry
-	its lstat shows with one name (st_nlink 1). Pool jobs (-pfl, -rwloff) unlink every name, as they do uncounted, count
-	an entry of one name, and report each name of a file with more; this process counts that file once as many of its
-	names have gone as the most any lstat saw (_tally_shared), keeping a record of the file until then (to the end, for a
-	file with a name outside the removal). An entry whose lstat fails (an I/O error; not a name already gone) is left by its
-	pool job and looked at again by the walk after; a walk whose look fails unlinks it uncounted, and ERRORS names it.
+	several names inside it counts once, while no other process adds or removes a name of a file being removed
+	(_tally_shared). Each unlink has one lstat just before it. A walk in this process counts an entry its lstat shows with
+	one name (st_nlink 1). Pool jobs (-pfl, -rwloff) unlink every name, as they do uncounted, count an entry of one name,
+	and report each name of a file with more; this process counts that file once as many of its names have gone as the
+	most any lstat saw (_tally_shared), keeping a record of the file until then. Nearly every such file keeps it to the end
+	of the call: one with a name outside the removal never gets there, and one whose names all go has its last name counted
+	where it is unlinked (seen alone, st_nlink 1) and not reported; only a file whose last two names the jobs looked at
+	before either went loses its record early. An entry whose lstat fails (an I/O error; not a name already gone) is left
+	by its pool job and looked at again by the walk after; a walk whose look fails unlinks it uncounted, and ERRORS names it.
 	Directories count nothing (XFS frees a directory's blocks as it is emptied, before its rmdir, so no reading of a
 	directory gives one total both serially and pooled), and blocks still held elsewhere (a file held open, a snapshot, a
 	shared extent) are not told apart. What it does not unlink counts nothing (excluded, gone before its turn, an unlink
@@ -13889,13 +13892,17 @@ def _tally_shared(freed, records):
 	"""In process_remove's process, for count_bytes: records from pool jobs (_count_unlinked: the file, the names its lstat
 	saw, its allocated size; one for each name they unlinked of a file that had others then) go into freed[1], {file: the most
 	names seen << 32 | names gone}. A file's size joins freed[0] once as many of its names have gone as the most seen, and its
-	entry goes; one that never gets there stays to the end (a name kept outside the removal or excluded; a last name that the
-	walk unlinked, and counted). Whatever the order of the looks, the unlinks and the arrivals, a file whose names all go
-	counts once (here, or where a job or the walk saw its last name) and one with a name kept counts nothing: each name has
-	one lstat before its own unlink, so the first look of any set of a file's records saw those names and every other name
-	still there, and the set meets the most seen only where there was none."""
-	# One int for the key and one for the value, not tuples: the entries of files kept elsewhere stay for the whole call (a
-	# million entries: 110 bytes each, 190 to 206 as tuples; Python 3.11 and 3.14, tracemalloc).
+	entry goes; one that never gets there stays to the end: a name kept outside the removal or excluded, or a last name that a
+	job or the walk saw alone (st_nlink 1) and counted there, with no record, which is how nearly every file whose names all
+	go ends (its entry goes early only where the jobs looked at its last two names before either went). Whatever the order
+	of the looks, the unlinks and the arrivals, a file whose names all go counts once (here, or where a job or the walk saw
+	its last name) and one with a name kept counts nothing, while no other process adds or removes a name of the file: each
+	name has one lstat before its own unlink, so the first look of any set of a file's records saw those names and every
+	other name still there, and the set meets the most seen only where there was none. (A name linked to the file from
+	outside after its first unlink lets the later records meet the most seen with that name still there; a file made in the
+	tree during the removal can take a removed file's inode and meet its entry.)"""
+	# One int for the key and one for the value, not tuples: the entries of nearly every file with several names stay for the
+	# whole call (above; a million entries: 110 bytes each, 190 to 206 as tuples; Python 3.11 and 3.14, tracemalloc).
 	tally = freed[1]
 	for key, links, size in records:
 		value = tally.get(key, 0)
