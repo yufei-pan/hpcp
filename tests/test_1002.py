@@ -315,8 +315,8 @@ def test_1002_two_jobs_that_read_a_file_s_two_names_at_once_count_it_once(tmp_pa
 	there by a barrier): what jobs on two hard-linked snapshots do by chance (two snapshots of 6,000 to 9,000 files in small
 	directories on a local disk: up to 0.2% of the files; with a 0.3 ms delay on each call standing in for a network
 	filesystem's round trip, up to 69%). 10.02's first build had each job unlink
-	its name, and neither counted the file; a job now leaves a file with more than one name to the walk after the jobs, which
-	counts it once.'''
+	its name, and neither counted the file; 10.02 left a file with more than one name to the walk after the jobs, which counted
+	it once; 10.03's jobs unlink both names and the calling process counts the file once both have gone (test_1003).'''
 	_route(monkeypatch, mode)
 	root, _ = _tree(tmp_path)
 	want = _freed_by_rule(root)
@@ -352,9 +352,9 @@ def test_1002_two_jobs_that_read_a_file_s_two_names_at_once_count_it_once(tmp_pa
 @pytest.mark.parametrize('count', [False, True], ids=['without', 'with'])
 @pytest.mark.parametrize('options, mode', [PFL])
 def test_1002_under_F_each_name_removed_takes_one_slot(tmp_path, monkeypatch, reset_hpcp_globals, options, mode, count):
-	'''-F paces each name once: a -pfl job takes a slot of the shared count only for a name it unlinks, so a file with several
-	names that a counting job leaves takes its slot in the walk after alone. 10.02's first fix took one in the job as well,
-	and a counted removal of hard-linked snapshots took twice as long under -F (8.0 s against 4.0 s, 4,000 names at -F 1000).'''
+	'''-F paces each name once: a -pfl job takes a slot of the shared count for each name it unlinks, and the walk after the
+	jobs for each it unlinks. 10.02's first fix took one in the job for a name it left to the walk as well, and a counted
+	removal of hard-linked snapshots took twice as long under -F (8.0 s against 4.0 s, 4,000 names at -F 1000).'''
 	_route(monkeypatch, mode)
 	# Paced, with no wait to speak of: a slot every microsecond.
 	monkeypatch.setattr(hpcp, 'FILES_RATE_LIMIT', 1000000)
@@ -399,13 +399,12 @@ def test_1002_a_removal_reads_a_file_only_when_asked_to_count(tmp_path, monkeypa
 	'''Without count_bytes a removal reads no more of the tree's files than 10.01 does (an os.stat, os.lstat or os.fstat that
 	answers about one, by any name or descriptor), and returns None; it guards that, and passes on 10.01: none on the
 	descriptor routes (-rwloff's listing aside, which reads each file in 10.01 too), and on the walk by path the lstat it makes
-	before each unlink, and one of the link to a directory. With it: one lstat for each name unlinked, none more on the walk
-	by path (it counts from its own), and on the pooled routes one more for each name of a file with several names (a job
-	reads it and leaves it to the walk after).'''
+	before each unlink, and one of the link to a directory. With it: one lstat for each name unlinked on every route, none
+	more on the walk by path (it counts from its own). (10.02's pool jobs read each name of a file with several names and left
+	it to the walk after them, which read it again: one more each.)'''
 	_route(monkeypatch, mode)
 	root, _ = _tree(tmp_path)
 	entries = _entries(root)
-	several = sum(os.lstat(path).st_nlink > 1 for path in entries)
 	want = _freed_by_rule(root)
 	log = str(tmp_path / 'reads')
 	open(log, 'w').close()
@@ -432,7 +431,7 @@ def test_1002_a_removal_reads_a_file_only_when_asked_to_count(tmp_path, monkeypa
 		assert freed is None and len(reads) == by_path, reads
 	else:
 		assert freed == want
-		assert len(reads) == (by_path or len(entries) + (several if mode in POOLED_MODES else 0)), reads
+		assert len(reads) == (by_path or len(entries)), reads
 
 
 def _masked(text, run):
@@ -467,7 +466,7 @@ def test_1002_what_the_removal_prints_is_the_same_with_the_count(tmp_path, monke
 
 def test_1002_delete_file_list_parallel_returns_three_values_without_a_counting_remover(tmp_path, reset_hpcp_globals):
 	'''Its three values (paths handled, bytes, what the jobs removed) are public; a fourth comes only from a remover that
-	counts (process_remove's -rwloff jobs with count_bytes). It guards that, and passes on 10.01.'''
+	gives one (test_1003). It guards that, and passes on 10.01.'''
 	paths = []
 	for number in range(4):
 		(tmp_path / ('f%d' % number)).write_bytes(b'x' * 100)
