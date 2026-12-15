@@ -19,7 +19,7 @@ hpcp.bat available on github: simple old tk based GUI intended for basic windows
 
 ## Upgrading to 10.05 from 10.04
 
-Nothing needs doing to upgrade. The embedded multiCMD is 1.83 (1.70 before), which runs wherever no multiCMD 1.83 or later is installed. What shows in hpcp: a `cp` that runs long (a large file) is watched with far fewer wakeups, about 10 a second once it has run a minute, where 1.70 woke about 590 times (multiCMD 1.80); a copy of many small files takes as long and as much CPU as with 1.70.
+Nothing needs doing to upgrade. The embedded multiCMD is 1.83 (1.70 before), which runs wherever no multiCMD 1.83 or later is installed. What shows in hpcp: a `cp` that runs long (a large file) is watched with far fewer wakeups, about 10 a second once it has run a minute, where 1.70 woke about 590 times a second (multiCMD 1.80); a copy of many small files takes as long and as much CPU as with 1.70.
 
 ## Upgrading to 10.04 from 10.03
 

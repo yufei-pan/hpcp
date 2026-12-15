@@ -22,7 +22,7 @@ def _run_with_embedded_multicmd(tmp_path, code):
 	("'1.81'", False),   # older still: an exit while a command's output was still shown could abort (1.82)
 	("'1.80'", False),   # older still: no libgcc_s.so.1 loaded at import, so a thread ending with no descriptor free could abort (1.81)
 	("'1.70'", False),   # older still: hpcp 9.97 to 10.04's copy
-	("'1.69'", False),   # older still: a bar that keeps its percent beside hpcp's count only from 135 columns (1.70: 110)
+	("'1.69'", False),   # older still: hpcp's copy bar showed its percent at 99.9% and none at the total (1.70)
 	("'1.68'", False),   # older still: a bar of fewer than 10 cells, a line left open at its total (1.69)
 	("'1.67'", False),   # older still: a frame wider than the terminal, which wraps (1.68)
 	("'1.66'", False),   # older than the embedded copy, whose format_bytes counts '4.1G' as 4100000000 bytes (1.66 gives 4099999999)
