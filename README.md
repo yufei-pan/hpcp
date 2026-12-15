@@ -422,7 +422,7 @@ On EL7 and EL8, run `python3 -m pip install --user -U pip` once before a `--user
 
 **Note**:  
 - On Python 3.7 and later `pip` also installs the hashing library [xxhash](https://github.com/Cyan4973/xxHash), which can reduce CPU usage for partial hashing and increase performance when using `-fh --full_hash`. On Python 3.6 (EL7 and EL8) it does not, because building it there needs a compiler: hpcp uses blake2b instead. To add it, upgrade pip first (`pip3 install -U pip`, then `pip3 install xxhash`): on stock pip 9.0.3 it fails there.  
-- hpcp carries [multiCMD](https://github.com/yufei-pan/multiCMD), used to issue commands and provide helper functions: its built-in copy is the full multiCMD (1.70 in 9.97). An installed multiCMD is used when it is at least as new as that copy, and the built-in one otherwise (older, missing, or one that does not import). Since 9.89 `pip` installs none for hpcp.
+- hpcp carries [multiCMD](https://github.com/yufei-pan/multiCMD), used to issue commands and provide helper functions: its built-in copy is the full multiCMD (1.83 in 10.05). An installed multiCMD is used when it is at least as new as that copy, and the built-in one otherwise (older, missing, or one that does not import). Since 9.89 `pip` installs none for hpcp.
 
 ## Disk Imaging Feature Note
 
