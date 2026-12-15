@@ -48,6 +48,34 @@ if sys.version_info < (3, 7):
 	subprocess.run = _run_for_python_36
 
 
+def _in_a_vm():
+	"""Whether this machine is a virtual one: x86's CPUID hypervisor bit, which Linux lists among /proc/cpuinfo's flags. A
+	KVM guest (the test VM), Hyper-V, Xen or VMware sets it; bare metal does not, nor a container there, which shares its
+	host's CPU. Where it cannot be read, or another CPU lists no such flag (ARM), the answer is no."""
+	try:
+		with open('/proc/cpuinfo') as f:
+			return any(line.startswith('flags') and 'hypervisor' in line.split() for line in f)
+	except OSError:
+		return False
+
+
+# As root the tests make loop devices and mounts (images, a bind mount below a destination), and one writes below /.
+# Loop devices and mounts are the whole machine's: one a crashed run leaves stays, and a later removal of the temporary
+# tree (pytest's own of older runs, or by hand) deletes through a bind mount into what it shows. So as root the suite runs
+# only in a VM, whose kernel is its own; elsewhere (on bare metal, in a container there) every test skips, not only the
+# ones that need root: they are some 40 checks in 18 files, and a list would miss the next test that asks os.geteuid()
+# itself. As any other user nothing changes.
+_ROOT_OUTSIDE_A_VM = hasattr(os, 'geteuid') and os.geteuid() == 0 and not _in_a_vm()
+
+
+def pytest_collection_modifyitems(config, items):
+	if _ROOT_OUTSIDE_A_VM:
+		skip = pytest.mark.skip(reason='as root these tests run only in a VM: their loop devices and mounts are the whole '
+			"machine's (run them here as a user other than root)")
+		for item in items:
+			item.add_marker(skip)
+
+
 _REAL_SCANDIR_FD = hpcp._SCANDIR_FD
 
 
