@@ -70,10 +70,10 @@ _ROOT_OUTSIDE_A_VM = hasattr(os, 'geteuid') and os.geteuid() == 0 and not _in_a_
 
 def pytest_collection_modifyitems(config, items):
 	if _ROOT_OUTSIDE_A_VM:
-		skip = pytest.mark.skip(reason='as root these tests run only in a VM: their loop devices and mounts are the whole '
-			"machine's (run them here as a user other than root)")
+		skip = pytest.mark.skipif(True, reason='as root these tests run only in a VM: their loop devices and mounts are the '
+			"whole machine's (run them here as a user other than root)")
 		for item in items:
-			item.add_marker(skip)
+			item.add_marker(skip, append=False)  # ahead of a test's own skipif: every test gives this reason
 
 
 _REAL_SCANDIR_FD = hpcp._SCANDIR_FD
