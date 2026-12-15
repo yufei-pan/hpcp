@@ -17,6 +17,10 @@ Block-image functionality is in **beta**. Only available on Linux. Possible use 
 
 hpcp.bat available on github: simple old tk based GUI intended for basic windows functionality.
 
+## Upgrading to 10.05 from 10.04
+
+Nothing needs doing to upgrade. The embedded multiCMD is 1.83 (1.70 before), which runs wherever no multiCMD 1.83 or later is installed. What shows in hpcp: a `cp` that runs long (a large file) is watched with far fewer wakeups, about 10 a second once it has run a minute, where 1.70 woke about 590 times a second (multiCMD 1.80); a copy of many small files takes about as long and as much CPU as with 1.70.
+
 ## Upgrading to 10.04 from 10.03
 
 Nothing needs doing to upgrade. A Ctrl-C (or a stop) that reaches a pool worker just as it starts ends that worker quietly: 10.03 now and then printed an `Exception in initializer` traceback there (2 of 2,400 stopped runs, 16 at once, on Python 3.11; also under forkserver and spawn, measured on Python 3.9 and 3.11). A run stopped by a Ctrl-C still ends 130 with its usual lines.
@@ -422,7 +426,7 @@ On EL7 and EL8, run `python3 -m pip install --user -U pip` once before a `--user
 
 **Note**:  
 - On Python 3.7 and later `pip` also installs the hashing library [xxhash](https://github.com/Cyan4973/xxHash), which can reduce CPU usage for partial hashing and increase performance when using `-fh --full_hash`. On Python 3.6 (EL7 and EL8) it does not, because building it there needs a compiler: hpcp uses blake2b instead. To add it, upgrade pip first (`pip3 install -U pip`, then `pip3 install xxhash`): on stock pip 9.0.3 it fails there.  
-- hpcp carries [multiCMD](https://github.com/yufei-pan/multiCMD), used to issue commands and provide helper functions: its built-in copy is the full multiCMD (1.70 in 9.97). An installed multiCMD is used when it is at least as new as that copy, and the built-in one otherwise (older, missing, or one that does not import). Since 9.89 `pip` installs none for hpcp.
+- hpcp carries [multiCMD](https://github.com/yufei-pan/multiCMD), used to issue commands and provide helper functions: its built-in copy is the full multiCMD (1.83 in 10.05). An installed multiCMD is used when it is at least as new as that copy, and the built-in one otherwise (older, missing, or one that does not import). Since 9.89 `pip` installs none for hpcp.
 
 ## Disk Imaging Feature Note
 
