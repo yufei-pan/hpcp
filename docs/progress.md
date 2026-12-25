@@ -2,7 +2,7 @@
 
 Open work lives here and nowhere else (RULES, "Long work: the progress file"). Edit rows in place, in the commit that changes the work.
 
-State at 2026-12-21: v10.05 is the latest release (2026-12-14), pinned by cas-toolbox 2026.52.1. No next version is queued.
+State at 2026-12-24: v10.05 is the latest release (2026-12-14), pinned by cas-toolbox 2026.52.1. 10.06 comes from the rows below.
 
 ## Goal
 - 2026-11-09: "what I want to achieve is just as fast as possible, trust the user, trust the system. report the error if there is some hardware error instead of slowing down regular operations just for the 0.01% chance" (the user, on the 9.86 redesign; the short form "just as fast as possible, trust the user, trust the system" is quoted in docs/limitations.md, "A move's directory fsyncs go by path"). It decides what a guard may cost in a regular run.
@@ -12,7 +12,10 @@ State at 2026-12-21: v10.05 is the latest release (2026-12-14), pinned by cas-to
 ## Open work
 
 ### Loose end from an older spec (docs/superpowers/specs/2026-09-08-dd-fs-param-mirroring-design.md)
-- **`-dd` does not mirror btrfs data and metadata profiles (`single`, `dup`, `raid*`).** The spec lists it under Non-goals (line 65) as "belong[ing] to a later change"; the code has no profile handling (the btrfs probe reads nodesize, sectorsize, checksum type and features only) and no entry in docs/limitations.md or the README. State: not started, no plan, never scheduled; an idea for a later version, not a promise. From: the 9.59-era spec's non-goals.
+- **`-dd` does not mirror btrfs data and metadata profiles (`single`, `dup`, `raid*`).** The spec lists it under Non-goals (line 65) as "belong[ing] to a later change"; the code has no profile handling (the btrfs probe reads nodesize, sectorsize, checksum type and features only) and no entry in docs/limitations.md or the README. State: looked at from the top since 2026-12-24: whether it should be done at all, and how. From: the 9.59-era spec's non-goals.
+
+### After 10.05
+- **What a new reading of docs/limitations.md and a review of the whole tool bring:** entries that are no longer true or end with a small change. State: both begun 2026-12-24; what is built goes into 10.06, with a row of its own. From: chief's order of 2026-12-24.
 
 ### Standing rows
 - **Deferred work** is in `docs/limitations.md` (entries of kind "deferred"); each names when it is revisited. Now (2026-12-04): none (10.03 and 10.04 settled the three 10.02 left). The four that waited on Q1 to Q4 are known limitations since 2026-11-24 (chief's decisions C225 to C228). Five deferrals had slipped five or six times since the 9.88 plan; the 9.97 design check (2026-11-23) made one a build (released in 9.97) and four questions for you (Q1 to Q4): the macOS copy check on network mounts (no NFS or SMB mount on the Mac to measure), the `-siff` apply (a door that follows a link inside the target once), a move's directory fsyncs (measure the pool form first), the rest of Linux without /proc (no non-following chmod before kernel 6.6), and the read route. None is dropped without the user's word.
