@@ -38,7 +38,6 @@ The user's rulings on how the cas repos are worked, one line each; a line change
 
 ## Questions waiting for the user
 - Decided and answered questions, and the Calls to confirm of older releases, are in docs/progress/questions-decided.md (moved there word for word on 2026-12-25).
-- **Q10. `-lt`: may a run of root's follow a link that belongs to another user to a place outside of every destination?** (Written 2026-12-24 by the main session, from the review of the whole tool; it narrows what README says, so it is your question; chief may pass it on. 10.06 does not wait for it.) What the operator sees today: with `-lt`, hpcp also copies what a link points to, to the place that the link names from its own new place, and README says that this can lie outside of the destination. It does not say that the owner of the link chooses that place, also when root copies their tree. Options: **(a) outside of every `-d`, a run follows only links that belong to root or to the runner, with a note for the others (recommended: no cost, the owner is known already)** / (b) leave it, and say it in README in plain words. Your words it touches: "trust the user, trust the system" (2026-11-09).
 
 ## Closed
 - Closed rows, one line each, newest first: docs/progress-closed.md.
