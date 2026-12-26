@@ -1809,10 +1809,10 @@ def test_process_get_diff_image_claims_every_volume_name(trees, hpcp_mod, tmp_pa
 	monkeypatch.setattr(hpcp_mod, '_plan_dest_images', lambda init_size, dest_image_size=0: (2, 1 << 20))
 
 	def fail(*args, **kwargs):
-		raise AssertionError('create_image must not be reached')
+		raise AssertionError('nothing is attached')
 
-	monkeypatch.setattr(hpcp_mod, 'create_image', fail)
-	with pytest.raises(RuntimeError, match=r'p_1\.img already exists'):
+	monkeypatch.setattr(hpcp_mod, 'create_loop_device', fail)
+	with pytest.raises(RuntimeError, match=r'^Diff image error: output .*p_1\.img already exists$'):
 		with _mount_session(hpcp_mod) as (mount_points, loop_devices):
 			hpcp_mod.process_get_diff_image([str(new)], None, [str(base)], None, str(out), mount_points, loop_devices, max_workers=1)
 	assert second.read_text() == 'keep me'
@@ -4338,6 +4338,18 @@ def test_a_patch_of_a_tree_that_a_link_leads_to_is_made_beside_a_general_list(hp
 	rows = _rows_before_mkfs(hpcp_mod, monkeypatch, [str(tmp_path / 'data' / 'new')], None, [str(base)], None, str(tmp_path / 'p.img'), [], [],
 		exclude=hpcp_mod.format_exclude([str(tmp_path / 'mnt') + pattern]), max_workers=1)
 	assert _ops(rows) >= {('A', 'added'), ('A', 'sub/x'), ('D', 'gone')}
+
+
+def test_a_patch_is_made_from_the_tree_that_a_copy_would_read(hpcp_mod, tmp_path, monkeypatch):
+	"""now/../new, with now a link: the new beside what now leads to, as cp reads it. (10.06 read the one that the text names.)"""
+	_write(tmp_path / 'real' / 'new' / 'right', 'r')
+	_write(tmp_path / 'app' / 'new' / 'wrong', 'w')
+	_write(tmp_path / 'base' / 'gone', 'g')
+	(tmp_path / 'real' / 'v3').mkdir()
+	os.symlink('../real/v3', str(tmp_path / 'app' / 'now'))
+	rows = _rows_before_mkfs(hpcp_mod, monkeypatch, [str(tmp_path / 'app' / 'now' / '..' / 'new')], None, [str(tmp_path / 'base')], None,
+		str(tmp_path / 'p.img'), [], [], max_workers=1)
+	assert _ops(rows) >= {('A', 'right'), ('D', 'gone')} and ('A', 'wrong') not in _ops(rows)
 
 
 def test_refuse_root_exclude_helper(hpcp_mod):

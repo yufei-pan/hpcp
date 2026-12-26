@@ -496,28 +496,61 @@ import os, sys
 sys.path.insert(0, sys.argv[1])
 import hpcp
 root = sys.argv[2]
-hpcp._IN_TASK = True  # a pool task: it cannot see the parent's mark
 hpcp._mount_type = lambda dev: 'tmpfs'
 hpcp._claim_space = lambda dev: True
+hpcp._SPACE_WARNED = hpcp._space_share()  # the run's, which carries the parent's mark
+def warn():
+	hpcp._IN_TASK = True  # a pool task
+	hpcp._space_warning(os.path.join(root, 'out'), os.path.join(root, 'f'), 1, 2, 0)
+	hpcp._IN_TASK = False
 sys.stdout.write('Processing 1 files with 32 workers\n')
 sys.stdout.flush()
-hpcp._space_warning(os.path.join(root, 'out'), os.path.join(root, 'f'), 1, 2, 0)
-sys.stdout.write('\r[a frame]')  # the parent's frame, its line left open
+warn()
+bar = hpcp.Adaptive_Progress_Bar(total_count=3, total_size=3)  # the parent's frame, its line left open
+bar.update(1, 1, 1)
+bar.print_progress()
 sys.stdout.flush()
-hpcp._space_warning(os.path.join(root, 'out'), os.path.join(root, 'f'), 1, 2, 0)
+warn()
+warn()  # another filesystem's: the one before it ended the frame's line
 '''
 
 
 @pytest.mark.skipif(not sys.platform.startswith('linux'), reason='the space warning is Linux only (_mount_type)')
-def test_998_a_task_s_space_warning_in_a_combined_log_starts_a_line_only_where_one_is_open(tmp_path):
+@pytest.mark.parametrize('to', ['log', 'pipe'])
+def test_998_a_task_s_space_warning_in_a_combined_log_starts_a_line_only_where_one_is_open(tmp_path, to):
 	# hpcp big -d /small/out/ > log 2>&1: an empty line between 'Processing ...' and 'Space warning: ...' where no frame was
-	# open (9.96 and 9.97: a task took the line start for an open line whatever the parent's mark said). The log's last byte
-	# says it; after a frame the warning still ends the frame's line first.
+	# open (9.96 and 9.97: a task took the line start for an open line whatever the parent's mark said; 9.98 to 10.05 still so
+	# through a pipe, 2>&1 | tee log). The parent's mark, in the run's space slots, says it; after a frame the warning still
+	# ends the frame's line first.
 	_write(tmp_path / 'f')
 	log = tmp_path / 'log'
 	with open(str(log), 'w') as out:  # > log 2>&1: one write-only description for both
-		subprocess.run([sys.executable, '-c', _SPACE_IN_A_TASK, os.path.dirname(HPCP), str(tmp_path)], stdout=out, stderr=out,
-			stdin=subprocess.DEVNULL, timeout=120, check=True)
-	text = log.read_bytes().decode()  # (read_text would turn the frame's carriage return into a line end)
+		done = subprocess.run([sys.executable, '-c', _SPACE_IN_A_TASK, os.path.dirname(HPCP), str(tmp_path)],
+			stdout=out if to == 'log' else subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, timeout=120, check=True)
+	# (bytes: read_text would turn the frame's carriage return into a line end)
+	text = (log.read_bytes() if to == 'log' else done.stdout).decode()
 	assert text.startswith('Processing 1 files with 32 workers\nSpace warning: '), text
-	assert text.count('\r[a frame]\nSpace warning: ') == 1 and '\n\n' not in text, text
+	assert '\r' in text and text.count('Space warning: ') == 3 == text.count('\nSpace warning: ') and '\n\n' not in text, text
+
+
+_MARK_IN_A_WORKER = r'''
+import sys
+sys.path.insert(0, sys.argv[1])
+import hpcp
+hpcp._SPACE_WARNED = hpcp._space_share()
+starts = []
+with hpcp._copy_pool(1) as pool:
+	for is_open in (False, True, False):
+		hpcp._mark_line(is_open)
+		starts.append(pool.submit(hpcp._task_line_start).result())
+print(starts)
+'''
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='the space warning is Linux only (_mount_type)')
+def test_998_the_parent_s_mark_reaches_a_copy_s_workers():
+	# Under this Python's own start method (fork: the inherited mapping; forkserver, 3.14's default: the Array through the
+	# pool's initializer), marked after the worker started too, as a run's frames are.
+	done = subprocess.run([sys.executable, '-c', _MARK_IN_A_WORKER, os.path.dirname(HPCP)], stdout=subprocess.PIPE,
+		stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, timeout=120, check=True)
+	assert done.stdout.decode().splitlines()[-1] == repr(['', '\n', '']), done.stdout

@@ -177,6 +177,26 @@ def test_995_the_walk_adds_to_what_the_pfl_jobs_removed(tmp_path, capsys, monkey
 	assert all(float(re.search(r'Overall: ([\d.]+) ', frame).group(1)) >= float(re.search(r'Removed: ([\d.]+) ', frame).group(1)) for frame in frames if 'Removed:' in frame), frames
 
 
+def test_1007_the_overall_count_is_read_after_the_jobs_counts(tmp_path, capsys, monkeypatch, reset_hpcp_globals):
+	'''A job adds each unlink to the shared count (-F) before it does it, and to its own count after: read the other way round, a
+	frame could show Overall behind Removed. Here 100 more entries are counted between the two reads of the first frame.'''
+	monkeypatch.setattr(hpcp, '_LINE_INTERVAL', 0)
+	monkeypatch.setattr(hpcp, 'FILES_RATE_LIMIT', 100000)
+	shared, ahead, value = [], [], hpcp.multiprocessing.Value
+	monkeypatch.setattr(hpcp.multiprocessing, 'Value', lambda *args, **kwargs: shared.append(value(*args, **kwargs)) or shared[-1])
+	def live_sum(live, cell=0):
+		if not ahead:
+			ahead.append(100)
+			shared[-1].value += 100
+		return int(shared[-1].value)
+	monkeypatch.setattr(hpcp, '_live_sum', live_sum)
+	_tree(tmp_path / 'src', directories=4, per_directory=5)
+	hpcp.process_remove([str(tmp_path / 'src')], single_thread=False, max_workers=2, parallel_file_listing=True, remove_force=True)
+	frames = [frame for frame in _frames(_before_the_summary(capsys.readouterr().out, 20)) if 'Removed:' in frame]
+	counts = [(float(re.search(r'Overall: ([\d.]+) ', frame).group(1)), float(re.search(r'Removed: ([\d.]+) ', frame).group(1))) for frame in frames]
+	assert counts and all(overall >= removed for overall, removed in counts), frames
+
+
 def test_995_pfl_with_no_pace_draws_while_its_jobs_unlink(tmp_path, capsys, monkeypatch, reset_hpcp_globals):
 	'''-pfl without -F (the default: no pace, no shared count): the loop shows the line while the jobs unlink too, not only the walk
 	after them. A run that outlasts 0.5 s with no pace is the machine's doing, so the interval is 0 (the parent draws; the jobs

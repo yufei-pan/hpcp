@@ -710,10 +710,10 @@ def _shared(path, name, mode, mtime_ns):
 
 
 @posix_only
-@pytest.mark.parametrize('workers', [['-s'], ['-j', '4']], ids=['serial', 'pool'])
+@pytest.mark.parametrize('workers', [['-s'], ['-j', '4'], ['-s', '-nb'], ['-j', '4', '-nb']], ids=['serial', 'pool', 'serial-nb', 'pool-nb'])
 def test_merged_sources_sync_a_shared_directory_once_from_the_later(tmp_path, workers):
 	# 9.87: out/x got a sync and a finish record from each source, so every rerun set its mode and times twice (its ctime moved
-	# each run), and in a pool which source's metadata won was not fixed. The later source's, as merged files go.
+	# each run), and in a pool which source's metadata won was not fixed. The later source's, as merged files go. (-nb did so to 10.05.)
 	_shared(tmp_path / 'a' / 'x', 'a', 0o750, T1)
 	_shared(tmp_path / 'b' / 'x', 'b', 0o700, T2)
 	rc, output = run(['a/', 'b/', '-d', 'out/'] + workers, tmp_path)
@@ -725,7 +725,7 @@ def test_merged_sources_sync_a_shared_directory_once_from_the_later(tmp_path, wo
 
 
 @posix_only
-@pytest.mark.parametrize('workers', [['-s'], ['-j', '4']], ids=['serial', 'pool'])
+@pytest.mark.parametrize('workers', [['-s'], ['-j', '4'], ['-s', '-nb'], ['-j', '4', '-nb']], ids=['serial', 'pool', 'serial-nb', 'pool-nb'])
 def test_a_merged_source_s_root_wins_over_an_earlier_source_s_folder(tmp_path, workers):
 	# hpcp a/ b -d out/ with a/b/ there: out/b is a/b's folder and b's root. 9.87 synced b's root first and a/b in the pool
 	# after it, so the earlier source's metadata won, and a rerun set it twice.

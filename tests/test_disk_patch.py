@@ -1532,9 +1532,9 @@ def test_raw_area_too_large_for_one_volume_suggests_a_dis_that_passes(tmp_path, 
 	suggested = hpcp_mod.format_bytes(f'{match.group(1)}MiB', to_int=True)
 	assert suggested == int(match.group(1)) << 20
 	count, volume_size = hpcp_mod._plan_dest_images(size + 440, suggested)
-	assert count == 1 or size <= int(volume_size * 0.90) - (16 << 20)
+	assert count == 1 or size <= hpcp_mod._volume_room(volume_size)
 	# One MiB less would not always do: the suggestion is rounded up, never down.
-	assert int(hpcp_mod._align_up(suggested - (1 << 20)) * 0.90) - (16 << 20) < size
+	assert hpcp_mod._volume_room(hpcp_mod._align_up(suggested - (1 << 20))) < size
 	# The refusal comes right after the raw hashes, before the change summary is printed or any volume is created.
 	assert 'Disk changes:' not in capsys.readouterr().out
 	assert '/dev/new2' in hashed
@@ -1584,6 +1584,52 @@ def test_disk_generation_passes_each_sections_scan_to_its_payload(tmp_path, hpcp
 	new, old, out = _fake_disk_paths(tmp_path)
 	assert hpcp_mod.process_get_disk_diff_image([new], [old], out, [], [], max_workers=1) == out
 	assert seen == [(root, root) for root in (str(tmp_path / 'new1') + os.sep, str(tmp_path / 'new3') + os.sep)]
+
+
+@pytest.mark.parametrize('listed, failed', [('new1', 'old'), ('live1', 'new and old')], ids=['the-first-again', 'the-mounted-one'])
+def test_a_btrfs_mounted_twice_as_one_filesystem_is_not_taken_for_the_other_disk(tmp_path, hpcp_mod, reset_hpcp_globals, monkeypatch, capsys, listed, failed):
+	"""Two disks whose btrfs has one UUID: Linux 6.1 mostly refuses the second mount, and 2 times in 6 showed the first
+	filesystem again: 10.05 said 'No differences' of two disks that differ. Or both show a btrfs with their UUID that is mounted here.
+	sysfs stands for the kernel's list of the devices of the mounted filesystem (listed), one directory for both mounts."""
+	parts = lambda side: {1: _part(fs_type='btrfs', device=f'/dev/{side}1')}
+	new, old, out = _fake_disk_paths(tmp_path)
+	_fake_generation(hpcp_mod, monkeypatch, tmp_path, parts('new'), parts('old'))
+	monkeypatch.setattr(hpcp_mod, '_BTRFS_SYSFS', str(tmp_path / 'sys'), raising=False)
+	monkeypatch.setattr(hpcp_mod, '_btrfs_temp_fsid_supported', lambda: False)
+	(tmp_path / 'sys' / 'F1' / 'devices' / listed).mkdir(parents=True)
+	released = []
+	monkeypatch.setattr(hpcp_mod, '_mount_partition', lambda device, read_only, mount_points: str(tmp_path) + os.sep)
+	monkeypatch.setattr(hpcp_mod, '_release_mount', lambda mount_point, mount_points: released.append(mount_point))
+	monkeypatch.setattr(hpcp_mod, '_partition_changes', lambda *args, **kwargs: pytest.fail('compared with itself'))
+	monkeypatch.setattr(hpcp_mod, '_hash_area', lambda *a: 'h')
+	assert hpcp_mod.process_get_disk_diff_image([new], [old], out, [], [], max_workers=1) is None
+	assert f'partition 1 (btrfs) could not be mounted on the {failed} side; comparing it as a raw area' in capsys.readouterr().err
+	assert released == [str(tmp_path) + os.sep] * 2
+
+
+@pytest.mark.parametrize('fs_type, new_shows, old_shows, warned', [('btrfs', '259', '259', True), ('btrfs', '5', '259', True), ('btrfs', '5', '5', False),
+	('btrfs', '', '', False), ('ext4', None, None, False)])
+def test_disk_generation_says_that_it_compares_one_subvolume_of_a_btrfs(tmp_path, hpcp_mod, reset_hpcp_globals, monkeypatch, capsys, fs_type,
+		new_shows, old_shows, warned):
+	"""openSUSE's default subvolume is the root filesystem's, with /home and /var beside it: a patch left out what changed there
+	without a word. '' stands for a btrfs that cannot be asked (no btrfs program): nothing is said, and nothing recorded."""
+	parts = lambda side: {1: _part(fs_type=fs_type, device=f'/dev/{side}1')}
+	_fake_generation(hpcp_mod, monkeypatch, tmp_path, parts('new'), parts('old'))
+	monkeypatch.setattr(hpcp_mod, '_mount_partition', lambda device, read_only, mount_points: device[5:] + os.sep)
+	monkeypatch.setattr(hpcp_mod, '_release_mount', lambda mount_point, mount_points: None)
+	monkeypatch.setattr(hpcp_mod, '_partition_changes', lambda *args, **kwargs: [])
+	monkeypatch.setattr(hpcp_mod, '_hash_area', lambda *a: 'h')
+	def run(command, **kwargs):
+		assert fs_type == 'btrfs' and command[:3] == ['btrfs', 'inspect-internal', 'rootid']
+		shown = {'new1/': new_shows, 'old1/': old_shows}[command[3]]
+		if not shown:
+			hpcp_mod.ERRORS.append("Command not found: Command 'btrfs' not found.")
+		return [shown] if shown else []
+	monkeypatch.setattr(hpcp_mod, 'run_command_in_multicmd_with_path_check', run)
+	new, old, out = _fake_disk_paths(tmp_path)
+	assert hpcp_mod.process_get_disk_diff_image([new], [old], out, [], [], max_workers=1) is None
+	assert ('Warning: partition 1 (btrfs) is compared from the subvolume' in capsys.readouterr().err) is warned
+	assert hpcp_mod.ERRORS == []
 
 
 @pytest.mark.parametrize('fs_type, expected', [
@@ -3380,6 +3426,7 @@ def test_get_partition_details_anchors_each_sgdisk_field(hpcp_mod, reset_hpcp_gl
 	assert details['unique_partition_guid'] == '11111111-1111-1111-1111-111111111111'
 	assert details['partition_attrs'] == '0000000000000004'
 	assert details['size'] == 2048 * 512
+	assert details['first_sector'] == 2048  # (what the BIOS-boot warning of a clone goes by)
 
 
 def test_exfat_serial_is_passed_in_exfatlabel_form(hpcp_mod):

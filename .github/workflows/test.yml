@@ -7,10 +7,11 @@ permissions:
   contents: read
 # ubuntu-latest is moving to 26.04, where actions/setup-python has no Python 3.9
 # 3.11 is what the user's CentOS 7 site runs (2026-11-12)
+# 60 minutes: since 10.06 a job takes 17 to 23, and a slower runner passed 30 (3.14 stopped there at 83%)
 jobs:
   pytest:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -27,7 +28,7 @@ jobs:
   # setup-python no longer ships 3.6, the oldest Python hpcp supports: it runs in a container
   pytest-py36:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     # pinned by digest: the image is not rebuilt under us (python:3.6 is end of life)
     container: python:3.6@sha256:f8652afaf88c25f0d22354d547d892591067aa4026a7fa9a6819df9f300af6fc
     steps:

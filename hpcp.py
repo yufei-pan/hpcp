@@ -355,7 +355,7 @@ finally:
 	if _IMPORT_MASK is not None and _signal.SIGINT not in _IMPORT_MASK:
 		_signal.pthread_sigmask(_signal.SIG_UNBLOCK, (_signal.SIGINT,))
 
-version = '10.06'
+version = '10.07'
 __version__ = version
 COMMIT_DATE = '2026-12-26'
 
@@ -371,6 +371,7 @@ NO_DIRECTORY_SYNC = False  # -nds: no directory sync says an -ncd refusal's 213 
 CONTENT_ONLY = False
 WRITE_BESIDE = False  # -wb: every rewrite goes beside the old file, renamed over it once whole (_cp_beside)
 READ_FIRST = False  # -rbw: the source is read to its end before a rewrite in place (_read_through)
+MAKE_HOLES = False  # -S: cp makes a hole of every long run of zeros in every file; else only where the source takes less room than its size (_cp_once)
 # True in a move (-rm with a destination): a copy is on disk before it is reported copied (_sync_landing), so no source goes
 # while its copy may be only in memory.
 SYNC_COPIES = False
@@ -526,30 +527,29 @@ def _bar_line_start():
 
 def _task_line_start():
 	"""_line_start for a line a pool task writes itself (the space warning), which cannot see the parent's mark (_BAR_DRAWN):
-	where stdout and stderr are one regular file (> log 2>&1), its last byte says whether a line is open (a frame ends with
-	none), read through a descriptor of its own (the shell's is write-only); a line end only then. Elsewhere _line_start's
-	answer: a terminal's clear-and-start harms no line, and a pipe's line end is an empty line where none is open (9.97 so in a
-	log too). A frame drawn between the look and the write lands the line on it."""
+	where stdout and stderr are one file (> log 2>&1, 2>&1 | tee log), a line end only while the parent's cell in the run's
+	space slots says a frame's line is open (_mark_line), cleared here as that line end ends it. A terminal's clear-and-start
+	harms no line. A frame drawn between the look and the write lands the line on it."""
 	start = _line_start()
-	if start == '\n' and sys.platform.startswith('linux'):
-		with contextlib.suppress(Exception):
-			err = sys.stderr.fileno()
-			if stat.S_ISREG(os.fstat(err).st_mode):
-				fd = os.open('/proc/self/fd/%d' % err, os.O_RDONLY | getattr(os, 'O_CLOEXEC', 0))
-				try:
-					size = os.fstat(fd).st_size
-					if size == 0 or os.pread(fd, 1, size - 1) == b'\n':
-						start = ''
-				finally:
-					os.close(fd)
+	if start == '\n' and _SPACE_WARNED is not None:
+		cells = _SPACE_WARNED[1]
+		if not cells[_SPACE_SLOTS]:
+			return ''
+		cells[_SPACE_SLOTS] = 0
 	return start
+
+def _mark_line(is_open):
+	"""Set the mark of stdout's line (_BAR_DRAWN), in the parent, and the cell a copy's workers read it from (_space_share)."""
+	global _BAR_DRAWN
+	_BAR_DRAWN = is_open
+	if _SPACE_WARNED is not None:
+		_SPACE_WARNED[1][_SPACE_SLOTS] = is_open
 
 def _end_line():
 	"""End stdout's line where a progress frame left it open (_BAR_DRAWN), so what is printed next starts a line of its own."""
-	global _BAR_DRAWN
 	if _BAR_DRAWN:
 		print()
-		_BAR_DRAWN = False
+		_mark_line(False)
 
 # How often a progress line (the listing's, the removal's) draws a frame while its work goes on: 9.73's and the listing's
 # interval; twice a second is live to the eye, and a line each is nothing to a terminal or a log.
@@ -651,7 +651,6 @@ def _error_line(text, out=None):
 	stderr that is full for a moment waits for room, and one that cannot be written has its descriptor pointed at stdout's file,
 	where the line is written (_stderr_gone). Where stderr is not that stream (closed, 2>&-; or something put in its place) and
 	its write fails, the line goes to stdout behind 'Error: Cannot print to stderr'."""
-	global _BAR_DRAWN
 	if out is None:
 		out = sys.stderr
 	start = _bar_line_start() if out is sys.stderr else ''
@@ -664,7 +663,7 @@ def _error_line(text, out=None):
 		out.write(start + text)
 		out.flush()
 		if start and _LINE_START[2]:
-			_BAR_DRAWN = False
+			_mark_line(False)
 	except Exception as e:
 		with contextlib.suppress(Exception):
 			print(f"Error: Cannot print to stderr: {e}")
@@ -789,16 +788,14 @@ class Adaptive_Progress_Bar:
 			suffix += f' {format_time(remaining_time)}'
 		callArgs = (self.item_counter, self.total_count, prefix, suffix)
 		if callArgs != self.last_call_args:
-			global _BAR_DRAWN
 			self.last_call_args = callArgs
 			multiCMD.print_progress_bar(*callArgs)
 			# The frame leaves its line open for the next error line to start off, but the frame at the total ends it
 			# (print_progress_bar's newline).
-			_BAR_DRAWN = not (self.total_count > 0 and self.item_counter == self.total_count)
+			_mark_line(not (self.total_count > 0 and self.item_counter == self.total_count))
 	def stop(self):
-		global _BAR_DRAWN
 		self.stop_flag = True
-		_BAR_DRAWN = False
+		_mark_line(False)
 	def update(self, num_files, cpSize, cpTime= 0 , files_per_job=1):
 		self.item_counter += num_files
 		self.size_counter += cpSize
@@ -869,7 +866,7 @@ def check_path(program_name):
 	return False
 
 _binCalled = {'lsblk', 'losetup', 'sgdisk', 'blkid', 'umount', 'mount','dd','cp', 'xcopy',
-			  'truncate', 'df', 'partx', 'fsutil', 'mkfs.ext4', 'mkfs.hfs',
+			  'df', 'partx', 'fsutil', 'mkfs.ext4', 'mkfs.hfs',
 			  'mkfs', 'mkfs.btrfs', 'mkfs.xfs', 'mkfs.f2fs', 'mkfs.ntfs', 'mkfs.vfat', 'mkfs.exfat', 'mkfs.hfsplus',
 			  'mkudffs', 'mkfs.jfs', 'mkfs.reiserfs', 'newfs', 'mkfs.bfs', 'mkfs.minix', 'mkswap',
 			  'e2fsck', 'btrfs', 'xfs_repair', 'xfs_info', 'fsck.f2fs', 'dump.f2fs', 'ntfsfix', 'ntfsinfo',
@@ -1415,10 +1412,10 @@ def _stderr_gone(fd, error):
 	(_devnull), so a process at its descriptor limit points fd there too. Nothing is left for the last flush of stderr to fail
 	on, and nothing is raised: the run ends with its own exit status. Raw (os.write, os.dup2): _say runs in a signal handler,
 	where a print raises 'reentrant call'."""
-	global _BAR_DRAWN
 	out = sys.stdout
 	_flush(out)
-	line_end, _BAR_DRAWN = '\n' if _BAR_DRAWN else '', False
+	line_end = '\n' if _BAR_DRAWN else ''
+	_mark_line(False)
 	reason = error.strerror or error
 	target = None
 	try:
@@ -1677,7 +1674,7 @@ RUN_ID = None
 # never follows a swap of it for a link to another directory. One the run makes later is pinned by each process's open. The
 # parent keeps each pin's descriptor open for the run (_named_ids), so a mount below a destination cannot expire meanwhile.
 NAMED_IDS = {}
-_TASK_SETTINGS = ('NAMED_DESTS', 'RUN_ID', 'NAMED_IDS', 'CONTENT_ONLY', 'WRITE_BESIDE', 'READ_FIRST', 'NO_CREATE_DIR', 'NO_DIRECTORY_SYNC', 'SYNC_COPIES', 'RANDOM_DESTINATION_SELECTION', 'HASH_SIZE', 'COMMAND_TIMEOUT',
+_TASK_SETTINGS = ('NAMED_DESTS', 'RUN_ID', 'NAMED_IDS', 'CONTENT_ONLY', 'WRITE_BESIDE', 'READ_FIRST', 'MAKE_HOLES', 'NO_CREATE_DIR', 'NO_DIRECTORY_SYNC', 'SYNC_COPIES', 'RANDOM_DESTINATION_SELECTION', 'HASH_SIZE', 'COMMAND_TIMEOUT',
 	'BYTES_RATE_LIMIT', 'FILES_RATE_LIMIT', 'MIRROR_FS_PARAMS', 'REMOVE_FILES_WHILE_LISTING')
 
 def _submit_task(executor, func, *args, **kwargs):
@@ -1722,7 +1719,7 @@ def _run_task(settings, func, *args, **kwargs):
 		finally:
 			if _STOPPED_PID == os.getpid() and not _RESULT_OUT:
 				# A stop came during the task, and the worker ends below with no result to carry this job's lines to the parent:
-				# written here (a temporary file it could not remove, a sparse retry's 'Error copying', the FAT attributes line),
+				# written here (a temporary file it could not remove, a crash's traceback, the FAT attributes line),
 				# as 9.96 wrote them, as they happened. Still in the task (_IN_TASK), so the second stop a Ctrl-C brings (the
 				# terminal's, then the parent's pass-on, _pass_stop_on) is ignored by _stop and does not end the worker partway.
 				_write_task_lines()
@@ -1837,15 +1834,15 @@ def _new_slots(count):
 	"""Slots for a pool of count workers: (the parent's (lock, slots), what the initializer hands a worker), or (None, None)
 	where none can be made (its workers then count as always in a task). Forked workers inherit an anonymous shared mapping
 	and a lock, which leave no file (nothing to hand: a pool given another start method than the default gets no slots);
-	forkserver and spawn ones get an Array through the initializer (as _space_share), from Python 3.7 (3.6's Array takes no
-	'q')."""
+	forkserver and spawn ones get an Array through the initializer (3.6's: _initializer_36), its C type named (3.6's Array
+	takes no 'q')."""
 	with contextlib.suppress(OSError, ImportError, ValueError, TypeError):
 		if multiprocessing.get_start_method() == 'fork':
 			import mmap
 			return (multiprocessing.Lock(), memoryview(mmap.mmap(-1, 16 * count)).cast('q')), None
-		if sys.version_info >= (3, 7):
-			array = multiprocessing.Array('q', 2 * count)
-			return (array.get_lock(), array.get_obj()), array
+		import ctypes
+		array = multiprocessing.Array(ctypes.c_longlong, 2 * count)
+		return (array.get_lock(), array.get_obj()), array
 	return None, None
 
 # The live counts a worker keeps (_new_live): a listing job's files, links and folders (a removal job uses the first).
@@ -1858,14 +1855,12 @@ def _new_live(count):
 	the line then shows what the jobs return. Made as _new_slots makes its mapping, and for the same reason: Python 3.6 backs
 	a multiprocessing.Array with a file in the temporary directory, which a full disk (the case -rm is for) cannot take, so
 	forked workers inherit an anonymous shared mapping, which leaves no file; the other start methods get an Array through the
-	initializer, from Python 3.7: on 3.6 their workers get no slot (_new_slots) to find their row by, so none is made there
-	(9.96 made one for nothing)."""
+	initializer."""
 	with contextlib.suppress(OSError, ImportError, ValueError, TypeError):
 		if multiprocessing.get_start_method() == 'fork':
 			import mmap
 			return memoryview(mmap.mmap(-1, 8 * _LIVE_CELLS * count)).cast('d')
-		if sys.version_info >= (3, 7):
-			return multiprocessing.Array('d', _LIVE_CELLS * count, lock=False)
+		return multiprocessing.Array('d', _LIVE_CELLS * count, lock=False)
 	return None
 
 def _my_live():
@@ -2006,8 +2001,8 @@ class _pool:
 
 	def _print_unread(self):
 		"""The lines the loop held (_HELD_LINES), then those of each job that is done and that no loop has taken: a job that
-		returned a moment before a stop is read by nobody once the loop raises it, and its lines (a sparse retry's 'Error
-		copying', a warning, an error line, its crash) come back only with its result. Whatever its loop reports (a stop skips the
+		returned a moment before a stop is read by nobody once the loop raises it, and its lines (a warning, an error
+		line, its crash) come back only with its result. Whatever its loop reports (a stop skips the
 		step that meets again what a job could not do); a job that failed or was cancelled has none to give. Printed, not
 		recorded: the run's error list is its loop's."""
 		held = _HELD_LINES or []
@@ -2568,9 +2563,9 @@ def _strip_dash_o(args):
 	_EXT_CURATED_FEATURES / _BTRFS_CURATED_FEATURES below), and a single feature
 	name the local mkfs does not recognise makes it reject the ENTIRE argument
 	set - block size, inode size, -m, -i, FAT width and all - not just -O.
-	_build_ext now drops names local mke2fs does not parse, so this fallback is
-	the last resort for invalid *combinations* rather than unknown names
-	(common leftover: e2fsprogs < 1.46/1.47, btrfs-progs < 6.1/6.7).
+	_build_ext and _build_btrfs drop the names the local mkfs does not know, so
+	this fallback is the last resort for invalid *combinations* rather than
+	unknown names.
 	"""
 	stripped = []
 	found = False
@@ -2868,6 +2863,14 @@ def _probe_btrfs(device):
 			current = None
 	return params
 
+def _btrfs_mkfs_features():
+	"""The names of _BTRFS_CURATED_FEATURES the local mkfs.btrfs takes in -O, by its own list ('-O list-all', on stderr, a name
+	first on each line): one it does not know (^squota before btrfs-progs 6.5.2) makes it reject every option. All of them
+	where it gives no list."""
+	task = multiCMD.run_commands([[_bin('mkfs.btrfs'), '-O', 'list-all']], timeout=COMMAND_TIMEOUT, max_threads=1, return_object=True, quiet=True,
+		extra_env=_C_LOCALE)[0]
+	return {line.split(' ')[0] for line in task.stdout + task.stderr}.intersection(_BTRFS_CURATED_FEATURES) or _BTRFS_CURATED_FEATURES
+
 def _build_btrfs(params):
 	"""Translate probed btrfs parameters into mkfs.btrfs arguments."""
 	args = []
@@ -2875,13 +2878,18 @@ def _build_btrfs(params):
 		args.extend(['-n', str(params['nodesize'])])
 	if params.get('sectorsize'):
 		args.extend(['-s', str(params['sectorsize'])])
-	if params.get('csum_type'):
+	if params.get('csum_type') and params['csum_type'] != 'crc32c':
+		# crc32c is every mkfs.btrfs's default, and btrfs-progs 4.9 (EL7) has no --csum
 		args.extend(['--csum', params['csum_type']])
 	flags = list(params.get('incompat_flags', [])) + list(params.get('compat_ro_flags', []))
 	if flags:
 		src_features = {_BTRFS_FLAG_TO_MKFS[f] for f in flags if f in _BTRFS_FLAG_TO_MKFS}
 		feature_opts = sorted(src_features) + ['^' + f for f in _BTRFS_CURATED_FEATURES if f not in src_features]
-		args.extend(['-O', ','.join(feature_opts)])
+		known = _btrfs_mkfs_features()
+		dropped = [opt for opt in feature_opts if opt.lstrip('^') not in known]
+		if dropped:
+			eprint(f"FS param warning: mkfs.btrfs does not recognise -O feature(s), dropping: {', '.join(dropped)}")
+		args.extend(['-O', ','.join(opt for opt in feature_opts if opt not in dropped)])
 	return args
 
 _FS_PARAM_PROBES['btrfs'] = _probe_btrfs
@@ -3205,7 +3213,18 @@ def fix_fs(target_partition, fs_type=None):
 		return False
 	return True
 
-def create_loop_device(image_path,read_only=False):
+# Asks a loop device what it holds (linux/loop.h): a struct loop_info64 of 232 bytes, whose first two numbers are its file's st_dev and st_ino.
+_LOOP_GET_STATUS64 = 0x4C05
+
+def _loop_holds(loop_device, fd):
+	"""Whether loop_device is attached to the file that fd is open on."""
+	import fcntl
+	with open(loop_device, 'rb') as device:
+		info = fcntl.ioctl(device.fileno(), _LOOP_GET_STATUS64, bytes(232))
+	st = os.fstat(fd)
+	return struct.unpack_from('QQ', info) == (st.st_dev, st.st_ino)
+
+def create_loop_device(image_path,read_only=False,held=None):
 	"""
 	Create a loop device for the image file. Every image a run attaches comes through here, and one it would write must not be
 	attached already (_refuse_if_image_in_use).
@@ -3213,6 +3232,8 @@ def create_loop_device(image_path,read_only=False):
 	Args:
 		image_path (str): The path to the image file.
 		read_only (bool, optional): Whether to create the loop device in read-only mode. Defaults to False.
+		held (int, optional): A descriptor of the file that the run makes there. losetup goes by the name, and whoever may write in
+			that folder can have put another file at it: the device is then given back, and nothing is written.
 
 	Returns:
 		str: The path to the created loop device.
@@ -3224,6 +3245,9 @@ def create_loop_device(image_path,read_only=False):
 		loop_device_dest = run_command_in_multicmd_with_path_check(["losetup", '--partscan', '--find', '--show', '--read-only', image_path],strict=True)[0].strip()
 	else:
 		loop_device_dest = run_command_in_multicmd_with_path_check(["losetup", '--partscan', '--find', '--show', image_path],strict=True)[0].strip()
+	if held is not None and not _loop_holds(loop_device_dest, held):
+		detach_loop_device(loop_device_dest)
+		raise RuntimeError(f'Destination image broken: another file was put in the place of {image_path} as it was made; nothing is written to that')
 	#run_command_in_multicmd_with_path_check(f'partprobe {loop_device_dest}')
 	print(f"Loop device {loop_device_dest} created.")
 	return loop_device_dest
@@ -3315,6 +3339,8 @@ def get_partition_details(device, partition,sector_size=512, identity=True):
 			rtnDic['partition_name'] = line[first + 1:last] if last > first else ''
 		elif field.startswith("attribute flags:"):
 			rtnDic['partition_attrs'] = line.split(":")[1].strip()
+		elif field.startswith('first sector:'):
+			rtnDic['first_sector'] = int(line.split(':')[1].split()[0])
 		elif field.startswith('partition size:'):
 			rtnDic['size'] = int(line.split(':')[1].split()[0].strip()) * int(sector_size)
 	# Also get the fs type, use parted
@@ -3456,6 +3482,11 @@ def write_partition_info(image, partition_infos, partition_name):
 			fs_uuid = partition_infos[partition_name]['fs_uuid']
 			fs_params = partition_infos[partition_name].get('fs_params') or {}
 			param_args = build_mkfs_params(fs_type, fs_params) if MIRROR_FS_PARAMS else []
+			if check_path('wipefs'):
+				# 'sgdisk --clear' leaves what the partition held: an old filesystem there makes some mkfs refuse, and where none is made
+				# (a mkfs that fails, a type hpcp makes none of) the run would mount the old one and copy over its files. Erased, the
+				# partition is as on a new disk, where such a one is copied with dd.
+				run_command_in_multicmd_with_path_check(['wipefs', '--all', target_partition],strict=False)
 			if param_args:
 				print(f"Mirroring source {fs_type} parameters onto {target_partition}: {' '.join(param_args)}")
 			if fs_type in ('ext4', 'ext3', 'ext2'):
@@ -3473,7 +3504,7 @@ def write_partition_info(image, partition_infos, partition_name):
 					delayed_commands.extend(_fs_identity_commands(fs_type, target_partition, uuid=fs_uuid))
 				_run_mkfs_with_fallback(command, param_args, target_partition, fs_type)
 			elif fs_type == 'btrfs':
-				command = ['mkfs.btrfs']
+				command = ['mkfs.btrfs', '-f']
 				if fs_label:
 					command.extend(['-L', fs_label])
 				# Not delayed: btrfstune -U refuses a UUID the attached source carries; -U at mkfs needs temp_fsid to mount next to it.
@@ -3484,7 +3515,7 @@ def write_partition_info(image, partition_infos, partition_name):
 						f"{target_partition} gets a new btrfs UUID; set {fs_uuid} with btrfstune -U once no attached device carries {fs_uuid}", file=sys.stderr)
 				_run_mkfs_with_fallback(command, param_args, target_partition, fs_type)
 			elif fs_type == 'xfs':
-				command = ['mkfs.xfs']
+				command = ['mkfs.xfs', '-f']
 				if fs_label:
 					command.extend(['-L', fs_label])
 				if fs_uuid:
@@ -3538,7 +3569,7 @@ def write_partition_info(image, partition_infos, partition_name):
 					delayed_commands.extend(_fs_identity_commands(fs_type, target_partition, uuid=fs_uuid))
 				_run_mkfs_with_fallback(command, param_args, target_partition, fs_type)
 			elif fs_type == 'jfs':
-				command = ['mkfs.jfs']
+				command = ['mkfs.jfs', '-q']  # it asks before it writes, as mkfs.reiserfs does, and nothing answers
 				if fs_label:
 					command.extend(['-L', fs_label])
 				_run_mkfs_with_fallback(command, param_args, target_partition, fs_type)
@@ -3546,7 +3577,7 @@ def write_partition_info(image, partition_infos, partition_name):
 					#run_command_in_multicmd_with_path_check(["jfs_tune", '-U', fs_uuid, target_partition],strict=False)
 					delayed_commands.extend(_fs_identity_commands(fs_type, target_partition, uuid=fs_uuid))
 			elif fs_type == 'reiserfs':
-				command = ['mkfs.reiserfs']
+				command = ['mkfs.reiserfs', '-q']
 				if fs_label:
 					command.extend(['-l', fs_label])
 				if fs_uuid:
@@ -3607,8 +3638,12 @@ def write_partition_info(image, partition_infos, partition_name):
 		eprint("Partition copy error: An error occurred while copying partition information:", e)
 	return delayed_commands
 
-def create_partition_table(image, partition_infos,sorted_partitions):
-	"""Create a partition table in the image file that will match the source device and sort the partitions by size.
+# The type of the partition that holds the second part of GRUB for a legacy BIOS.
+_BIOS_BOOT_GUID = '21686148-6449-6E6F-744E-656564454649'
+
+def create_partition_table(image, partition_infos,sorted_partitions,held=None):
+	"""Create a partition table in the image file that will match the source device and sort the partitions by size. held: a descriptor
+	of an image file, which is what is written until it is attached (create_loop_device), whatever is at its name.
 
 	Returns:
 		tuple: (delayed_commands, loop_device). loop_device is the losetup device created for an
@@ -3616,21 +3651,33 @@ def create_partition_table(image, partition_infos,sorted_partitions):
 			must detach it (typically via loop_devices / clean_up); it is not queued for detach here.
 	"""
 	# Create a partition table in the image file
-	run_command_in_multicmd_with_path_check(["sgdisk", '--clear', image])
+	disk, given = (image, ()) if held is None else (_HELD_NAME % held, (held,))
+	run_command_in_multicmd_with_path_check(["sgdisk", '--clear', disk], pass_fds=given)
 	src_disk_path = sorted_partitions.pop()
 	# set the disk identifier ( disk UUID )
-	run_command_in_multicmd_with_path_check(["sgdisk", f'--disk-guid={partition_infos[src_disk_path]["disk_identifier"]}', image])
+	run_command_in_multicmd_with_path_check(["sgdisk", f'--disk-guid={partition_infos[src_disk_path]["disk_identifier"]}', disk], pass_fds=given)
+	# what a legacy BIOS starts (--clear zeroed it, and every sgdisk after this keeps it)
+	_write_area(disk, src_disk_path, 0, _MBR_BOOTCODE_SIZE)
 	# Create the filesystem, need to mount the image first if it is a image
 	loop_device = None
 	try:
-		if not pathlib.Path(image).resolve().is_block_device():
-			loop_device = create_loop_device(image)
+		# (A held file is an image, whatever its name leads to by now.)
+		if held is not None or not pathlib.Path(image).resolve().is_block_device():
+			loop_device = create_loop_device(image, held=held)
 			image = loop_device
+		# A table counts in its own disk's sectors: those of an image are 512 bytes, whatever its source's are.
+		sector_size = partition_infos[src_disk_path]['sector_size']
+		with contextlib.suppress(OSError), open(image, 'rb') as disk:
+			sector_size = _logical_block_size(disk.fileno(), sector_size)
 		# Create the partitions
 		delayed_commands = []
 		for partition in sorted_partitions:
 			start_sector = int(run_command_in_multicmd_with_path_check(["sgdisk", '--first-aligned-in-largest', image], extra_env=_C_LOCALE)[0].strip())
-			end_sector = start_sector + int(partition_infos[partition]['size']/partition_infos[src_disk_path]['sector_size']) -1
+			end_sector = start_sector - (-partition_infos[partition]['size'] // sector_size) - 1  # whole sectors, the last one too
+			if (partition_infos[partition].get('partition_guid_code', '').upper() == _BIOS_BOOT_GUID
+					and start_sector != partition_infos[partition].get('first_sector', start_sector)):
+				print(f"Warning: the BIOS-boot partition {partition} starts at sector {start_sector} on the copy, not {partition_infos[partition]['first_sector']}: "
+					"the boot code finds it by its sector, so a legacy BIOS starts the copy only after a grub-install on it", file=sys.stderr)
 			# Create the partition
 			run_command_in_multicmd_with_path_check(["sgdisk", f'--new={partition}:{start_sector}:{end_sector}', image])
 			# Copy the partition information
@@ -3638,29 +3685,20 @@ def create_partition_table(image, partition_infos,sorted_partitions):
 		# Fix the partition table
 		run_command_in_multicmd_with_path_check(["sgdisk", '--verify', image])
 		return delayed_commands, loop_device
-	except Exception:
-		# If setup fails after attaching a loop, detach it so the caller does not leak it.
+	except BaseException:
+		# If setup fails after attaching a loop, or a stop ends it (a mkfs can take minutes), detach it so the caller does not leak it.
 		if loop_device:
 			detach_loop_device(loop_device)
 		raise
 
-def resize_image(image_name, image_file_size):
-	"""Resize the image file to the calculated size."""
-	# use truncate to create a file if the image is not a block device
-	if not pathlib.Path(image_name).resolve().is_block_device():
-		image_file_size = format_bytes(image_file_size,to_int=True)
-		try:
-			run_command_in_multicmd_with_path_check(["truncate", f'--size={image_file_size}', image_name],strict=True)
-		except Exception:
-			# use python native method to allocate the space
-			eprint("truncate not available, using python native method to allocate space")
-			with open(image_name, 'wb') as f:
-				f.seek(image_file_size-1)
-				f.write(b'\0')
-
 # Filesystem overhead reserved when sizing a -di dest image. Also the floor for
 # -dis: an image smaller than this cannot hold a journal plus the copy.
 _FS_IMAGE_SLAG = 50 * 1024 * 1024
+# A larger image is an xfs, where mkfs.xfs is there (create_image), and one of up to 1.3 GiB keeps 80 to 105 MiB to itself (measured with
+# xfsprogs 6.1: a log of 64 MiB, and room that it holds back). The 5% and the slag cover that from 1.1 GiB of content on. The image file is
+# sparse: room that is not used costs nothing.
+_XFS_IMAGE_FROM = 300 * 1024 * 1024
+_XFS_OWN = 100 * 1024 * 1024
 _IMAGE_BLOCK = 4096
 
 def _align_up(size, block=_IMAGE_BLOCK):
@@ -3679,6 +3717,17 @@ def _split_dest_image_name(dest_image, index):
 			return dest_image[:-len(suffix)] + f'_{index}' + suffix
 	return dest_image + f'_{index}'
 
+def _image_size_for(content):
+	"""The size of one image that is to hold content (bytes)."""
+	size = _align_up(int(1.05 * content + _FS_IMAGE_SLAG))
+	return size + _XFS_OWN if size > _XFS_IMAGE_FROM else size
+
+def _volume_room(size):
+	"""What one of several volumes of size holds for sure. (50 MiB slag pads a single auto-sized image: a volume's journal is much
+	smaller, and 50 MiB on every piece over-counted them.)"""
+	room = min(int(size * 0.90), size - _XFS_OWN) if size > _XFS_IMAGE_FROM else int(size * 0.90)
+	return room - (16 * 1024 * 1024)
+
 def _plan_dest_images(init_size, dest_image_size=0):
 	"""Plan how many -di images to create and how large each one is.
 
@@ -3688,7 +3737,7 @@ def _plan_dest_images(init_size, dest_image_size=0):
 		RuntimeError: dest_image_size is positive but too small to hold a filesystem.
 	"""
 	init_size = int(init_size or 0)
-	needed = _align_up(int(1.05 * init_size + _FS_IMAGE_SLAG))
+	needed = _image_size_for(init_size)
 	dest_image_size = int(dest_image_size or 0)
 	if dest_image_size <= 0:
 		return 1, needed
@@ -3697,9 +3746,7 @@ def _plan_dest_images(init_size, dest_image_size=0):
 		return 1, dest_image_size
 	if dest_image_size <= _FS_IMAGE_SLAG:
 		raise RuntimeError(f"Destination image size too small: Estimated file system bloat size {format_bytes(_FS_IMAGE_SLAG)}B is larger than destination image size {format_bytes(dest_image_size)}B, exiting")
-	# 50 MiB slag pads a *single* auto-sized image. Per split volume the journal
-	# is much smaller; reserving 50 MiB on every piece over-counted volumes.
-	usable = int(dest_image_size * 0.90) - (16 * 1024 * 1024)
+	usable = _volume_room(dest_image_size)
 	if usable <= 0:
 		raise RuntimeError(f"Destination image size too small: Estimated file system bloat size {format_bytes(_FS_IMAGE_SLAG)}B is larger than destination image size {format_bytes(dest_image_size)}B, exiting")
 	payload = max(int(1.05 * init_size), 1)
@@ -4303,7 +4350,8 @@ def _as_listed(fd, st, listed):
 	too long to be told), the walk a move's removal takes decides, from the root down and through no link (_parent_below)."""
 	root, root_id, below = listed
 	with contextlib.suppress(OSError):
-		if os.path.dirname(os.readlink('/proc/self/fd/%d' % fd)) == os.path.dirname(os.path.join(root, below)):
+		there, was = os.readlink('/proc/self/fd/%d' % fd), os.path.join(root, below)
+		if there == was or os.path.dirname(there) == os.path.dirname(was):
 			return True
 	parent = None
 	try:
@@ -6172,7 +6220,8 @@ def _claim_device(target, st, named, src_path):
 _SPACE_TYPES = frozenset(('ext2', 'ext3', 'ext4', 'xfs', 'tmpfs'))
 # One slot per destination filesystem that warns in a run; past them one warns once per file: it bounds extra lines only.
 _SPACE_SLOTS = 64
-# A run's slots, shared by its copy workers (lock, slots, the Array for a pool's initializer or None); None outside a run.
+# A run's slots, shared by its copy workers (lock, slots, the Array for a pool's initializer or None); None outside a run. Past
+# them, at _SPACE_SLOTS, one more cell: whether the parent's progress line is open (_mark_line), for the warning's line start.
 _SPACE_WARNED = None
 _MOUNT_TYPES = {}  # (major, minor): its type, per process (_mount_type)
 
@@ -6183,9 +6232,9 @@ def _space_share():
 	with contextlib.suppress(OSError, ImportError, ValueError, TypeError):
 		if multiprocessing.get_start_method() == 'fork':
 			import mmap
-			return multiprocessing.Lock(), memoryview(mmap.mmap(-1, 8 * _SPACE_SLOTS)).cast('Q'), None
+			return multiprocessing.Lock(), memoryview(mmap.mmap(-1, 8 * (_SPACE_SLOTS + 1))).cast('Q'), None
 		if sys.version_info >= (3, 7):
-			array = multiprocessing.Array('Q', _SPACE_SLOTS)
+			array = multiprocessing.Array('Q', _SPACE_SLOTS + 1)
 			return array.get_lock(), array.get_obj(), array
 	return None
 
@@ -6225,7 +6274,7 @@ def _claim_space(dev):
 		return True
 	try:
 		slots, mark = share[1], dev + 1  # 0 is an empty slot
-		for index in range(len(slots)):
+		for index in range(_SPACE_SLOTS):
 			if slots[index] in (0, mark):
 				claimed, slots[index] = slots[index] == 0, mark
 				return claimed
@@ -6460,7 +6509,7 @@ def _cp_held(command, src_path, target, fd, fst, space, through_link, new=False,
 		if now & cleared:
 			os.fchmod(fd, now & ~cleared)
 	if not CONTENT_ONLY and not new:
-		_remove_stale_xattrs(src, fd)
+		_remove_stale_xattrs(src, fd, fst.st_dev)
 		if held is not None:
 			_label_like(src, fd)
 	return os.fstat(fd).st_blocks * 512
@@ -6761,6 +6810,10 @@ def _cp_beside(command, src_path, target, st, why, space, src_st=None, base=None
 			return get_file_size(*_at(base, name), **_fd_of(base))
 		finally:
 			if fd is not None:
+				if not renamed and hasattr(os, 'chflags'):
+					# (cp gave it its source's flags, and a locked file, uchg, could not be taken away.)
+					with contextlib.suppress(OSError):
+						_fchflags(fd, 0)
 				os.close(fd)
 			if not renamed:
 				_discard_temp(temp, base)
@@ -6768,7 +6821,7 @@ def _cp_beside(command, src_path, target, st, why, space, src_st=None, base=None
 		if old is not None:
 			os.close(old)
 
-def _cp_once(src_path, dest_path, cp_flags, sparse, space=None, look=None, src_st=None, base=None, landing=None, src_fd=None):
+def _cp_once(src_path, dest_path, cp_flags, space=None, look=None, src_st=None, base=None, landing=None, src_fd=None, last=False):
 	"""One attempt at copying src_path to dest_path (copy_file); the size copied. Raises _Refused for what this run will not
 	write, _KeptOld for a rewrite that kept what is there. space: (free, need) when the room is short (_space_warning). By
 	what is at the landing (_landing_of): nothing, or a FIFO or device the operator named: cp writes the name (_cp_to). A
@@ -6783,8 +6836,9 @@ def _cp_once(src_path, dest_path, cp_flags, sparse, space=None, look=None, src_s
 	everything the copy takes comes from (_cp_source; None: by its path). base: the door's result for the landing's directory
 	(copy_file's), every name below it made, looked at and written relative to it; None: the door is asked here (made, not
 	under -ncd). landing: _landing_path(dest_path) as copy_file worked it out once for the file, so a retry's look and a
-	re-look go where the first attempt went (a -d link retargeted since is not followed again). An OSError raised out names
-	its file by the logical path."""
+	re-look go where the first attempt went (a -d link retargeted since is not followed again). last: no attempt follows this one, so
+	what else would be asked once one has failed is asked now (_takes_data_only). An OSError raised out names its file by the
+	logical path."""
 	try:
 		landing = landing or _landing_path(dest_path)
 		if base is None:
@@ -6794,8 +6848,13 @@ def _cp_once(src_path, dest_path, cp_flags, sparse, space=None, look=None, src_s
 				base = directory
 		target, st, named = look or _landing_of(dest_path, base, landing)
 		_judge_landing(dest_path, target, st, named)
-		data_only = _takes_data_only(base, st, named, src_st, again=look is None)
-		command = ["cp", "-f" if data_only else cp_flags] + (["--sparse=always"] if sparse and cp_supports_sparse() else [])
+		data_only = _takes_data_only(base, st, named, src_st, again=last or look is None)
+		# A source that takes less room than its size has holes, and cp is told to make them, as with -S, of every long run of zeros.
+		# Its filesystem may not show where they are (NFS before 4.2), and cp would write them whole. Where it shows them, cp still
+		# leaves what XFS preallocates in a hole that follows a long run of data, unless told to punch it (cp 9.1, Linux 6.1: 512 MiB of data
+		# and as much hole took 1 GiB). A swap file, or one with room reserved for it, takes all its size.
+		holes = MAKE_HOLES or src_st is not None and _allocated_size(src_st) < src_st.st_size
+		command = ["cp", "-f" if data_only else cp_flags] + (["--sparse=always"] if holes and cp_supports_sparse() else [])
 		# A name that appears at a first copy's landing between the look and hpcp's create is looked at again, judged as the
 		# first look was, and the route that fits it taken; 3 times, the door's bound for the same race.
 		for _ in range(3):
@@ -7139,7 +7198,7 @@ def _settle_identical(src_path, src_st, dest, look, base=None, src_fd=None, read
 		if xattrs:
 			listxattr, getxattr, setxattr, removexattr = _XATTRS
 			try:
-				src_names = listxattr(src, **src_how)
+				src_names = _with_acls(listxattr(src, **src_how), src, src_st.st_dev, **src_how)
 			except OSError as e:
 				if e.errno not in _XATTR_SKIPPED:
 					raise
@@ -7162,7 +7221,7 @@ def _settle_identical(src_path, src_st, dest, look, base=None, src_fd=None, read
 			dest_names = ()  # (a source whose names cannot be listed gives none and takes none away)
 			try:
 				if src_names is not None:
-					dest_names = listxattr(xpath, **xhow)
+					dest_names = _with_acls(listxattr(xpath, **xhow), xpath, now.st_dev, **xhow)
 				src_names = src_names or ()
 			except OSError as e:
 				if e.errno not in _XATTR_SKIPPED:
@@ -7192,7 +7251,7 @@ def _settle_identical(src_path, src_st, dest, look, base=None, src_fd=None, read
 						raise
 		# As cp -a: no set-user-ID / set-group-ID bit for an owner / group not kept. A chown may have cleared them: set again.
 		mode = stat.S_IMODE(src_st.st_mode) & ~((0 if owner_kept else stat.S_ISUID) | (0 if group_kept else stat.S_ISGID))
-		if chowned or stat.S_IMODE(now.st_mode) != mode:
+		if chowned and (owner_kept or group_kept) or stat.S_IMODE(now.st_mode) != mode:
 			# a node by its name in base: not through a link put at it where chmod can say so (macOS's lchmod; Linux has none,
 			# so there, without /proc, the mode follows one)
 			_chmod(path, mode, **(how if os.chmod in os.supports_follow_symlinks else _fd_of(base) if fd is None else {}))
@@ -7536,56 +7595,46 @@ def _copy_file(src_path, dest_paths, full_hash, verbose, concurrent_processes, b
 						continue
 				if verbose:
 					print(f'\nTrying to copy from {src_path} to {dest_path}')
-				# The forced pass tries once more without --sparse. Its attempts may run short of room: the warning (_space_warning)
-				# comes before cp, and cp still tries, as GNU cp does.
+				# The forced pass's attempt may run short of room: the warning (_space_warning) comes before cp, and cp still tries, as
+				# GNU cp does.
 				space = (dest_free_space, src_size) if dest_free_space < src_size else None
-				for sparse in [True] + ([False] if using_bak_paths else []):
-					try:
-						if os.name == 'posix':
-							if bases.get(dest_path) is None:
-								# Missing at the look: judged as the look is (a dangling link the operator named makes no directory),
-								# then the door makes it (not under -ncd) and holds it for the copy (one door call a landing otherwise).
-								_judge_landing(dest_path, *(looks.get(dest_path) or _landing_of(dest_path, None, landings[dest_path])))
-								base = _dest_directory(os.path.dirname(landings[dest_path][0]), make=not NO_CREATE_DIR, source_file=src_path)
-								if keep and base.__class__ is int:
-									base = owned[dest_path] = os.dup(base)
-								bases[dest_path] = base
-							# The first attempt at a destination acts on its look; a later one looks again.
-							copiedSize = _cp_once(src_path, dest_path, cp_flags, sparse, space, look=looks.pop(dest_path, None), src_st=src_st,
-								base=bases[dest_path], landing=landings[dest_path], src_fd=src_fd)
-						elif CONTENT_ONLY:
-							shutil.copy(src_path, dest_path, follow_symlinks=False)
-						else:
-							shutil.copy2(src_path, dest_path, follow_symlinks=False)
-						if SYNC_COPIES:
-							_sync_landing(dest_path, bases.get(dest_path))
-						copied = True
-						break
-					except _Refused as e:
-						# What is there will not be written, by any attempt.
-						failures[dest_path] = e
-						break
-					except _WrittenThrough as e:
-						failures[dest_path] = e
-						for paths in (dest_paths, bak_dest_paths):
-							paths[:] = [path for path in paths if path != dest_path]
-						break
-					except Exception as e:
-						if not (isinstance(e, _KeptOld) and dest_path in failures):  # (what an attempt has written is not as it was)
-							failures[dest_path] = e
-						if again and src_fd is not None and _can_open(_source_io(src_fd)[0], src_st) is None:
-							# gone from its server since it was opened above: looked at again, and this attempt's errors go
-							ERRORS[copy_error_start:] = [error for error in ERRORS[copy_error_start:] if error.startswith('Space warning:')]
-							return None
-						if os.name != 'posix':
-							break
-						if sparse and using_bak_paths and not dest_paths and not verbose:
-							_line(f'Error copying {src_path} to {dest_path}, {e}\n', sys.stdout)
-							_line(f'Trying to copy from {src_path} to {dest_path} without sparse\n', sys.stdout)
-						elif verbose:
-							print(f'Error copying {src_path} to {dest_path}, {e}')
-				if copied:
+				try:
+					if os.name == 'posix':
+						if bases.get(dest_path) is None:
+							# Missing at the look: judged as the look is (a dangling link the operator named makes no directory),
+							# then the door makes it (not under -ncd) and holds it for the copy (one door call a landing otherwise).
+							_judge_landing(dest_path, *(looks.get(dest_path) or _landing_of(dest_path, None, landings[dest_path])))
+							base = _dest_directory(os.path.dirname(landings[dest_path][0]), make=not NO_CREATE_DIR, source_file=src_path)
+							if keep and base.__class__ is int:
+								base = owned[dest_path] = os.dup(base)
+							bases[dest_path] = base
+						# The first attempt at a destination acts on its look; a later one looks again.
+						copiedSize = _cp_once(src_path, dest_path, cp_flags, space, look=looks.pop(dest_path, None), src_st=src_st,
+							base=bases[dest_path], landing=landings[dest_path], src_fd=src_fd, last=using_bak_paths)
+					elif CONTENT_ONLY:
+						shutil.copy(src_path, dest_path, follow_symlinks=False)
+					else:
+						shutil.copy2(src_path, dest_path, follow_symlinks=False)
+					if SYNC_COPIES:
+						_sync_landing(dest_path, bases.get(dest_path))
+					copied = True
 					break
+				except _Refused as e:
+					# What is there will not be written, by any attempt.
+					failures[dest_path] = e
+				except _WrittenThrough as e:
+					failures[dest_path] = e
+					for paths in (dest_paths, bak_dest_paths):
+						paths[:] = [path for path in paths if path != dest_path]
+				except Exception as e:
+					if not (isinstance(e, _KeptOld) and dest_path in failures):  # (what an attempt has written is not as it was)
+						failures[dest_path] = e
+					if again and src_fd is not None and _can_open(_source_io(src_fd)[0], src_st) is None:
+						# gone from its server since it was opened above: looked at again, and this attempt's errors go
+						ERRORS[copy_error_start:] = [error for error in ERRORS[copy_error_start:] if error.startswith('Space warning:')]
+						return None
+					if verbose:
+						print(f'Error copying {src_path} to {dest_path}, {e}')
 				if not dest_paths and (using_bak_paths or not bak_dest_paths):
 					for failure in failures.values():
 						if isinstance(failure, _Refused):
@@ -7625,6 +7674,11 @@ def _copy_file(src_path, dest_paths, full_hash, verbose, concurrent_processes, b
 	endTime = time.monotonic()
 	return copiedSize, endTime - start_time , symLinks #, task_to_run
 
+def _path_below(path, root):
+	"""path, one that a listing of root gave, relative to root: what os.path.relpath says, which takes both apart anew for each file."""
+	head = os.path.join(root, '')
+	return path[len(head):] or os.curdir if path.startswith(head) else os.path.relpath(path, root)
+
 def copy_files_bulk(src_files, dst_files,src_path, full_hash=False, verbose=False, concurrent_processes=0):
 	"""
 	Copy multiple files from source to destination.
@@ -7660,7 +7714,7 @@ def copy_files_bulk_batch(current_jobs, full_hash=False, verbose=False, concurre
 	symLinks = {}
 	# tasks_to_run = []
 	for (src_path, dest_paths, f, root) in current_jobs:
-		source_relative_path = os.path.relpath(f, src_path)
+		source_relative_path = _path_below(f, src_path)
 		if source_relative_path == '.':
 			dests = dest_paths
 		else:
@@ -8029,7 +8083,7 @@ def copy_files_serial(src_path, dest_paths, full_hash=False, verbose=False,exclu
 	apb = Adaptive_Progress_Bar(total_count=total_files,total_size=init_size,last_num_job_for_stats=1,process_word='Copied',suppress_all_output=verbose,bytes_rate_limit=BYTES_RATE_LIMIT,files_rate_limit=FILES_RATE_LIMIT)
 	for file in _path_order(file_list):
 		_check_stop()
-		srcRelativePath = os.path.relpath(file, src_path)
+		srcRelativePath = _path_below(file, src_path)
 		size, cpTime ,rtnSymLinks = copy_file(file, [os.path.join(dest_path, srcRelativePath) for dest_path in dest_paths],full_hash = full_hash, verbose=verbose,
 			listed=root and root + (srcRelativePath,))
 		#update_progress_bar(copy_counter, copy_size_counter, total_files, start_time)
@@ -8044,7 +8098,7 @@ def copy_files_serial(src_path, dest_paths, full_hash=False, verbose=False,exclu
 
 def _link_dests(links, src_path, dest_paths):
 	"""{link: [where it goes in each dest]} for the symlinks a listing of src_path found."""
-	return {link: [os.path.join(dest_path, os.path.relpath(link, src_path)) for dest_path in dest_paths] for link in links}
+	return {link: [os.path.join(dest_path, _path_below(link, src_path)) for dest_path in dest_paths] for link in links}
 
 def copy_files_serial_batch(jobs, full_hash=False, verbose=False,exclude=None,exit_not_enough_space=False,dropped=None):
 	# skip if src path or dest path is longer than 4096 characters
@@ -8101,7 +8155,7 @@ def copy_files_serial_batch(jobs, full_hash=False, verbose=False,exclude=None,ex
 		root = _LISTED_ROOTS.get(src_path)
 		for file in _path_order(file_list):
 			_check_stop()
-			srcRelativePath = os.path.relpath(file, src_path)
+			srcRelativePath = _path_below(file, src_path)
 			size, cpTime ,rtnSymLinks = copy_file(file, [os.path.join(dest_path, srcRelativePath) for dest_path in dest_paths],full_hash = full_hash, verbose=verbose,
 				listed=root and root + (srcRelativePath,))
 			#update_progress_bar(copy_counter, copy_size_counter, total_files, start_time)
@@ -8169,11 +8223,11 @@ class copy_scheduler:
 				#self.total_file_list.update(trim_paths(rtnSymLinks.keys(),src))
 			print(f'Total files copied:     {copy_counter}')
 			print(f'Total size copied:      {format_bytes(copy_size_counter)}B')
-			print(f'Total files discovered: {len(self.total_file_list)}')
 			self.copy_counter += copy_counter
 			self.copy_size_counter += copy_size_counter
 			self.total_sym_links.update(rtnSymLinks)
 			self.total_file_list.extend(file_list)
+			print(f'Total files discovered: {len(self.total_file_list)}')
 			self.copy_job = []
 		return self.total_file_list, self.total_sym_links, self.dir_records
 	def clear(self,clear_pending_jobs=False):
@@ -8221,12 +8275,29 @@ def _make_dest_directory(src_path, dest_path):
 			_line(f"Destination path {dest_path} maybe a mounted dir, known issue with os.path.exists\nContinuing without creating dest folder...\n")
 		return dest_path
 
-def _xattr_names(path):
-	"""path's xattr names, None where they cannot be asked for (the errors copystat ignores; no xattr calls)."""
+# Before Linux 4.5 (CentOS 7 has 3.10) a tmpfs does not name the POSIX ACLs of what it holds in listxattr; getxattr has them.
+_ACLS_UNLISTED = sys.platform.startswith('linux') and tuple(map(int, re.findall('[0-9]+', os.uname().release)[:2])) < (4, 5)
+_ACL_XATTRS = ('system.posix_acl_access', 'system.posix_acl_default')
+
+def _with_acls(names, path, dev=None, **how):
+	"""names, what listxattr gave for path, and the POSIX ACLs that path has and names lacks (_ACLS_UNLISTED). They are asked for by name,
+	two calls, only where such a kernel's tmpfs holds path (dev: its st_dev; None: looked up): elsewhere this asks nothing."""
+	if not _ACLS_UNLISTED or _mount_type(os.stat(path, **how).st_dev if dev is None else dev) != 'tmpfs':
+		return names
+	found = list(names)
+	for name in _ACL_XATTRS:
+		if name not in found:
+			with contextlib.suppress(OSError):
+				_XATTRS[1](path, name, **how)
+				found.append(name)
+	return found
+
+def _xattr_names(path, dev=None):
+	"""path's xattr names, None where they cannot be asked for (the errors copystat ignores; no xattr calls). dev: _with_acls."""
 	if _XATTRS is None:
 		return None
 	try:
-		return _XATTRS[0](path)
+		return _with_acls(_XATTRS[0](path), path, dev)
 	except OSError as e:
 		if e.errno not in _XATTR_SKIPPED:
 			raise
@@ -8240,8 +8311,9 @@ def _group_alone(path, mode):
 		mode &= ~stat.S_IRWXG | entries.get(0x04, 0) << 3  # (0x04: ACL_GROUP_OBJ, linux/posix_acl.h)
 	return mode
 
-def _sync_xattrs(src_path, dest, src_names=...):
-	"""Give the directory dest src_path's xattrs (src_names: _xattr_names of it, where the caller has them): stale portable
+def _sync_xattrs(src_path, dest, src_names=..., dest_dev=None):
+	"""Give the directory dest src_path's xattrs (src_names: _xattr_names of it, where the caller has them; dest_dev: dest's st_dev,
+	for _with_acls): stale portable
 	ones removed (_remove_stale_xattrs' rule), and each of the source's set where dest lacks it or holds another value, so a
 	rerun sets none. The errors copystat ignores are ignored (Python 3.14's set: a name the destination's filesystem or the
 	runner may not have). Returns whether it tried to change any (an ACL is an xattr, and setting one sets the mode's group
@@ -8252,7 +8324,7 @@ def _sync_xattrs(src_path, dest, src_names=...):
 		return False
 	listxattr, getxattr, setxattr, removexattr = _XATTRS
 	try:
-		dest_names = set(listxattr(dest))
+		dest_names = set(_with_acls(listxattr(dest), dest, dest_dev))
 	except OSError as e:
 		if e.errno not in _XATTR_SKIPPED:
 			raise
@@ -8327,7 +8399,7 @@ def _start_directory(src_path, dest_path, st, held=None):
 		opened = current
 		names, failed = None, None
 		try:
-			names = _xattr_names(src_path)
+			names = _xattr_names(src_path, st.st_dev)
 		except OSError as e:
 			failed = e
 		acl = bool(names) and 'system.posix_acl_access' in names
@@ -8354,12 +8426,12 @@ def _start_directory(src_path, dest_path, st, held=None):
 				if current != first:
 					_chmod(directory, first)
 		try:
-			changed = _sync_xattrs(src_path, directory, names)
+			changed = _sync_xattrs(src_path, directory, names, now.st_dev)
 		except OSError as e:
 			changed, failed = True, e
 		if failed is not None:
 			eprint(f'Directory sync error: {src_path} to {dest_path}: {_shown_directory(failed, directory, dest_path)}')
-		if acl and 'system.posix_acl_access' not in (_xattr_names(directory) or ()):
+		if acl and 'system.posix_acl_access' not in (_xattr_names(directory, now.st_dev) or ()):
 			mode = _group_alone(src_path, mode)
 			opened = mode | owners
 			_line('Note: where a destination takes no POSIX ACLs, a directory that has one is copied without it: its group gets '
@@ -9101,13 +9173,13 @@ def get_entry_state(path, full_hash=False, read_xattrs=True, mark_full=False, st
 		return '?'
 	return '?'
 
-def _remove_stale_xattrs(src, dest):
+def _remove_stale_xattrs(src, dest, dest_dev=None):
 	"""Remove portable xattrs (user.*, POSIX ACLs, capabilities) that dest has and src does not.
 
 	shutil.copystat() and cp -a copy and overwrite xattrs but never remove one. src: a path (never followed), or the
 	descriptor copy_file holds the source by (_source_io). dest: a path (never followed), or
-	a descriptor (a rewrite in place). Non-portable, filesystem-internal names are never removed. Skipped under
-	CONTENT_ONLY; unsupported, forbidden or already-gone removals are ignored.
+	a descriptor (a rewrite in place; dest_dev: its st_dev, for _with_acls). Non-portable, filesystem-internal names are
+	never removed. Skipped under CONTENT_ONLY; unsupported, forbidden or already-gone removals are ignored.
 	"""
 	if CONTENT_ONLY or not hasattr(os, 'listxattr'):
 		return
@@ -9115,11 +9187,12 @@ def _remove_stale_xattrs(src, dest):
 	src, src_how = _source_io(src)
 	try:
 		src_names = set(os.listxattr(src, **src_how))
-		dest_names = os.listxattr(dest, **how)
+		stale = [name for name in _with_acls(os.listxattr(dest, **how), dest, dest_dev, **how) if name not in src_names and _is_portable_xattr(name)]
+		has = _with_acls(src_names, src, **src_how) if stale else ()  # (asked only where a name would go)
 	except OSError:
 		return
-	for name in dest_names:
-		if name in src_names or not _is_portable_xattr(name):
+	for name in stale:
+		if name in has:
 			continue
 		try:
 			os.removexattr(dest, name, **how)
@@ -9795,27 +9868,41 @@ def _payload_allocation(rows):
 				size += _IMAGE_BLOCK
 	return size
 
-def _claim_volume_names(output, count, first=None):
+def _followed(name):
+	"""name, an image or a disk that the operator named, or what it leads to where it is a link: asked once, as the run begins, so that
+	a link at the name later on is one that somebody put there since, and is not followed. The stat asks the kernel first, which may
+	refuse to follow another user's link (fs.protected_symlinks); one that leads to nothing yet names what is to be made."""
+	if not os.path.islink(name):
+		return name
+	with contextlib.suppress(FileNotFoundError):
+		os.stat(name)
+	return os.path.realpath(name)
+
+def _claim_volume_names(output, count, first=None, leads_to=None):
 	"""Create every planned volume file exclusively (O_EXCL, O_NOFOLLOW); on a clash remove what this call created. first (-di, and a
-	-dd image): the index of the first to create, with the mode the umask gives: 0 where nothing had the operator's name when
-	the run began, 1 where a link has it (what that leads to is written)."""
-	claimed = []
-	names = [_split_dest_image_name(output, i) for i in range(first or 0, count)]
-	for name in names:
-		try:
-			os.close(os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600 if first is None else 0o666))
-		except FileExistsError:
-			for done in claimed:
-				try:
-					os.unlink(done)
-				except OSError:
-					pass
-			if first is not None:
-				there = [name for name in names if os.path.lexists(name)] or [name]
-				raise RuntimeError(f"Invalid arguments: {', '.join(there)} already exist{'s' if len(there) == 1 else ''}, where a new {output} is to be made; nothing copied")
-			raise RuntimeError(f'Diff image error: output {name} already exists')
-		claimed.append(name)
-	return claimed
+	-dd image): the index of the first to create, with the mode the umask gives: 0, or 1 where a -dd image is there already, which
+	is opened as it is. leads_to: the first volume's file, where output may be the operator's link (_followed).
+	Returns [(volume, its descriptor)], for the caller to close: what a run writes is the file it made, and not its name (_loop_holds)."""
+	names, held = [leads_to or output] + [_split_dest_image_name(output, i) for i in range(1, count)], []
+	new = names[first or 0:]
+	try:
+		for name in names:
+			held.append((name, os.open(name, os.O_WRONLY | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW | (os.O_EXCL if name in new else 0), 0o600 if first is None else 0o666)))
+	except BaseException as e:
+		for name, fd in held:
+			os.close(fd)
+			if name in new:
+				with contextlib.suppress(OSError):
+					os.unlink(name)
+		if isinstance(e, OSError) and e.errno == errno.ELOOP:
+			raise RuntimeError(f'Destination image broken: another file was put in the place of {output} as the run began; nothing is written to that')
+		if not isinstance(e, FileExistsError):
+			raise
+		if first is None:
+			raise RuntimeError(f'Diff image error: output {names[len(held)]} already exists')
+		there = [name for name in new if os.path.lexists(name)] or [names[len(held)]]
+		raise RuntimeError(f"Invalid arguments: {', '.join(there)} already exist{'s' if len(there) == 1 else ''}, where a new {output} is to be made; nothing copied")
+	return held
 
 def _source_resized(new_base, row):
 	"""True when row's source under new_base is gone or no longer a regular file of the recorded size."""
@@ -11237,22 +11324,69 @@ def _rw_mount_command(device, mount_point):
 		return ['mount', '-o', 'nouuid', device, mount_point]
 	return ['mount', device, mount_point]
 
-def _dd_source_mount_command(device, mount_point, entries=None):
+def _dd_source_mount_command(device, mount_point, entries=None, whole=True):
 	"""The mount command for a -dd source partition, which is only read. One not mounted yet is mounted read-only, with
 	nouuid for a cloned xfs; unlike _ro_mount_options this keeps log / journal recovery, so a dirty source is copied in
 	its recovered state. One already mounted (a live system disk) shares its live filesystem, and the kernel refuses a
-	mount that would change that filesystem's read-only state: it is mounted plainly when read-write (as before 9.73)."""
+	mount that would change that filesystem's read-only state: it is mounted read-write when it is (as before 9.73). A btrfs
+	is mounted from its top: without subvolid the kernel shows the default subvolume alone, which on openSUSE is the root
+	filesystem's, with /home and /var in others beside it. whole=False (-si, whose files land by their paths in the mount): as a
+	plain mount shows it."""
 	entries = _mountinfo_entries() if entries is None else entries
 	try:
 		devnum = _device_number(device)
 	except OSError:
 		devnum = None
 	live = [entry for entry in entries if _entry_matches(entry, devnum, device)]
-	if live and not any('ro' in entry['super_options'] for entry in live):
-		return ['mount', device, mount_point]
-	if _probe_fs_type(device) == 'xfs':
-		return ['mount', '-o', 'ro,nouuid', device, mount_point]
-	return ['mount', '-o', 'ro', device, mount_point]
+	options = [] if live and not any('ro' in entry['super_options'] for entry in live) else ['ro']
+	fs_type = _probe_fs_type(device)
+	if fs_type == 'xfs' and options:
+		options.append('nouuid')
+	elif fs_type == 'btrfs' and whole:
+		options.append('subvolid=5')
+	return ['mount'] + (['-o', ','.join(options)] if options else []) + [device, mount_point]
+
+def _btrfs(*command):
+	"""The stdout lines of a btrfs command, whose errors are printed and recorded and whose output is not shown."""
+	return run_command_in_multicmd_with_path_check(['btrfs', *command], quiet=True, show_errors=True, extra_env=_C_LOCALE)
+
+def _is_btrfs_subvolume(path):
+	"""Whether path, on a btrfs, is the top of a subvolume: the directory with the inode number 256, which no other has."""
+	try:
+		st = os.lstat(path)
+	except OSError:
+		return False
+	return stat.S_ISDIR(st.st_mode) and st.st_ino == 256
+
+def _make_btrfs_subvolumes(src, dest, exclude=None):
+	"""Make the subvolumes of the btrfs mounted at src, from its top, in the new one mounted at dest, before a copy fills them (it
+	would make plain directories, which no subvol= mounts), and set the same one as the default. Left out as the copy leaves
+	them out: what exclude matches, with what lies below it. Returns the paths in dest of those that are read-only in src, for
+	after the copy."""
+	def subvolumes(*options):
+		# 'ID 257 gen 9 top level 256 path @/home'
+		paths = [line.partition(' path ')[2] for line in _btrfs('subvolume', 'list', *options, src)]
+		return [path for path in dict.fromkeys(paths) if path and not _excluded_or_below(os.path.join(src, path), exclude, stop=src, directory=True)]
+	made = []
+	for path in sorted(subvolumes(), key=lambda path: path.count(os.sep)):  # parents first, else by ID, as listed
+		place = os.path.realpath(src) + os.sep + path
+		if os.path.realpath(place) != place or not _is_btrfs_subvolume(place):
+			# bytes that are not UTF-8, or a line break in it: what the list then names is no subvolume of src
+			eprint(f'Partition copy error: the subvolume that btrfs lists as {path!r} is not there by that name: what it holds arrives in a plain directory')
+			continue
+		os.makedirs(os.path.dirname(os.path.join(dest, path)), exist_ok=True)
+		_btrfs('subvolume', 'create', os.path.join(dest, path))
+		made.append(path)
+	default = ''.join(_btrfs('subvolume', 'get-default', src)).partition(' path ')[2]  # none in 'ID 5 (FS_TREE)', the top
+	if default in made:
+		_btrfs('subvolume', 'set-default', ''.join(_btrfs('inspect-internal', 'rootid', os.path.join(dest, default))).strip(), dest)
+	elif default:
+		eprint(f"Partition copy error: the default subvolume {default} is not made on the copy: a mount of it that names none shows its top")
+	# (Asked of each, too: such a line can spell another subvolume of src.)
+	read_only = [os.path.join(dest, path) for path in subvolumes('-r') if path in made and 'ro=true' in _btrfs('property', 'get', os.path.join(src, path), 'ro')]
+	if made:
+		print(f"Made the source's {len(made)} btrfs subvolume(s), {len(read_only)} of them read-only once copied")
+	return read_only
 
 def _mount_single_fs_image(image, read_only, mount_points, loop_devices):
 	"""Attach image, mount its largest partition (or the whole partitionless image), return the mount point + os.sep."""
@@ -11338,7 +11472,7 @@ def process_get_diff_image(src_paths, src_image, dest_paths, dest_image, output,
 		paths = _path_words(src_paths)
 		if len(paths) != 1 or not os.path.isdir(paths[0]):
 			raise RuntimeError(f'Invalid arguments: -diff needs exactly one existing source directory, got {src_paths}')
-		new_root = os.path.abspath(paths[0])
+		new_root = os.path.abspath(_as_the_kernel_reads(paths[0]))
 		exclude = _by_every_name(exclude, [new_root])
 		_refuse_root_exclude(exclude, new_root)
 		new_name, new_is_dir = os.path.basename(os.path.normpath(new_root)) or 'root', True
@@ -11400,10 +11534,8 @@ def process_get_diff_image(src_paths, src_image, dest_paths, dest_image, output,
 	if os.geteuid() != 0:
 		print("Warning: creating a patch image usually needs root privileges (loop devices, mkfs, mount)", file=sys.stderr)
 	target_mount_point = _mount_directory(mount_points)
-	count, _ = _plan_dest_images(init_size, dest_image_size)
-	_claim_volume_names(output, count)
 	volume_roots = create_image(output, target_mount_point, loop_devices, [], mount_points, max_workers=max_workers,
-		dest_image_size=dest_image_size, init_size=init_size)
+		dest_image_size=dest_image_size, init_size=init_size, entries=len(rows))
 	build_patch_tree(rows, new_base, volume_roots, meta, max_workers=max_workers, verbose=verbose, scan=scan)
 	extra = f" (+{len(volume_roots) - 1} more volume(s))" if len(volume_roots) > 1 else ''
 	print(f"Patch image written to {output}{extra}")
@@ -11796,14 +11928,14 @@ _AREA_CHUNK = 4 << 20
 _BLKSSZGET = 0x1268
 _BLKFLSBUF = 0x1261
 
-def _logical_block_size(fd):
-	"""fd's logical block size (BLKSSZGET); 4096 when it is not a block device or unknown, which suits every size."""
+def _logical_block_size(fd, unknown=4096):
+	"""fd's logical block size (BLKSSZGET); unknown when it is not a block device or cannot say (4096 suits every size)."""
 	try:
 		import fcntl
 		size = struct.unpack('i', fcntl.ioctl(fd, _BLKSSZGET, b'\0' * 4))[0]
 	except (ImportError, OSError):
-		return 4096
-	return size if size > 0 else 4096
+		return unknown
+	return size if size > 0 else unknown
 
 def _hash_area_direct(path, offset, length):
 	"""sha256 of length bytes of path from offset, read past the page cache (O_DIRECT); None when O_DIRECT is refused.
@@ -12469,6 +12601,17 @@ def _mount_partition(device, read_only, mount_points):
 		return None
 	return mount_point + os.sep
 
+_BTRFS_SYSFS = '/sys/fs/btrfs'
+
+def _shows_another_btrfs(device, uuid):
+	"""True where a mount of device, a partition that holds the btrfs of that UUID, cannot be trusted to show it: a btrfs with the UUID
+	is mounted here from other devices. Without temp_fsid (Linux 6.7) the kernel has one filesystem for a UUID: it refuses the second
+	mount or, now and then, shows the first one again. Read from sysfs, which lists the devices of each mounted btrfs."""
+	if not uuid or _btrfs_temp_fsid_supported():
+		return False
+	mounted = os.path.join(_BTRFS_SYSFS, uuid, 'devices')
+	return os.path.isdir(mounted) and not os.path.lexists(os.path.join(mounted, _sysfs_block_name(device)))
+
 def _live_excludes(root, device, paths, entries):
 	"""Rooted exclude patterns (see _rooted_excludes) for the paths (this run's mount points and input disk images)
 	that a live mount of device shows, as they lie in what hpcp's own mount of device at root shows.
@@ -12595,9 +12738,10 @@ def _check_raw_fits_a_volume(raw_sizes, init_size, dest_image_size):
 		return
 	count, volume_size = _plan_dest_images(init_size, dest_image_size)
 	largest_raw = max(raw_sizes)
-	# Same usable-space estimate as _plan_dest_images uses for split volumes.
-	if count > 1 and largest_raw > int(volume_size * 0.90) - (16 << 20):
+	if count > 1 and largest_raw > _volume_room(volume_size):
 		needed = _align_up(int((largest_raw + (16 << 20)) / 0.90) + 1)
+		if needed > _XFS_IMAGE_FROM:
+			needed = max(needed, _align_up(largest_raw + (16 << 20) + _XFS_OWN))
 		# Whole MiB, rounded up, in a form the -dis parser reads exactly ('M' alone is 10^6 bytes).
 		needed_mib = (needed + (1 << 20) - 1) >> 20
 		raise RuntimeError(f'Diff image error: a raw area of {format_bytes(largest_raw)}B must fit in one patch volume; use -dis {needed_mib}MiB or larger')
@@ -12661,7 +12805,26 @@ def process_get_disk_diff_image(src_paths, dest_paths, output, mount_points, loo
 		if kind == 'fs':
 			new_root = _mount_partition(new_part['device'], True, mount_points)
 			old_root = _mount_partition(old_part['device'], True, mount_points)
+			if new_part['fs_type'] == 'btrfs':
+				# Two btrfs with one UUID (a golden image made from the last one), or one with the UUID of a btrfs that is mounted here:
+				# the mount that shows another would leave a difference out, or put a live file in the patch.
+				if new_root and _shows_another_btrfs(new_part['device'], new_part['fs_uuid']):
+					_release_mount(new_root, mount_points)
+					new_root = None
+				if old_root and _shows_another_btrfs(old_part['device'], old_part['fs_uuid']):
+					_release_mount(old_root, mount_points)
+					old_root = None
 			if new_root and old_root:
+				if new_part['fs_type'] == 'btrfs':
+					# Compared as a mount that names no subvolume shows it (or the live one), and patched so. Not from its top, as -dd copies
+					# it: a patch that an earlier hpcp stored names its files from there, and each disk has read-only snapshots of its own.
+					error_count = len(ERRORS)
+					shown = [''.join(run_command_in_multicmd_with_path_check(['btrfs', 'inspect-internal', 'rootid', root], quiet=True)).strip()
+						for root in (new_root, old_root)]
+					del ERRORS[error_count:]
+					if any(subvolume not in ('', '5') for subvolume in shown):
+						print(f"Warning: partition {number} (btrfs) is compared from the subvolume that a plain mount shows: "
+							"a change in a subvolume that lies outside it is not in the patch", file=sys.stderr)
 				scan = {}
 				rows = _partition_changes(new_root, old_root, mount_points, (new_part['device'], old_part['device']), exclude, full_hash, max_workers, parallel_file_listing,
 					input_files, metadata=_has_posix_metadata(new_part['fs_type']),
@@ -12704,15 +12867,13 @@ def process_get_disk_diff_image(src_paths, dest_paths, output, mount_points, loo
 		return None
 	init_size = (sum(_payload_allocation(rows) for _, rows in section_rows) + sum(_align_up(raw[2]) for raw in raws)
 		+ 64 * 1024 * (len(sections) + 1))
-	count, volume_size = _plan_dest_images(init_size, dest_image_size)
 	# Again with every section's payload: sections can force the split the raw areas alone did not.
 	_check_raw_fits_a_volume([raw[2] for raw in raws], init_size, dest_image_size)
 	if os.geteuid() != 0:
 		print("Warning: creating a patch image usually needs root privileges (loop devices, mkfs, mount)", file=sys.stderr)
 	target_mount_point = _mount_directory(mount_points)
-	_claim_volume_names(output, count)
 	volume_roots = create_image(output, target_mount_point, loop_devices, [], mount_points, max_workers=max_workers,
-		dest_image_size=dest_image_size, init_size=init_size)
+		dest_image_size=dest_image_size, init_size=init_size, entries=sum(len(rows) for _, rows in section_rows))
 	# Raw areas first, largest first: each must fit whole in one volume, and section payloads
 	# copied before them would fill the first volume.
 	for (name, device, size, old_sha, new_sha), entry in sorted(zip(raws, raw_entries), key=lambda pair: (-pair[0][2], pair[0][0])):
@@ -13210,7 +13371,7 @@ def _covered_directories(src_paths, dests, dest_image=False, exclude=None, max_w
 		if not src or os.path.islink(src) or not os.path.isdir(src) or (exclude and is_excluded(_listed_root(os.path.abspath(src)), exclude)):
 			continue
 		# Spelled as the copy's job lists it (_copy_job: absolute, 'path/'), so a run's cached listing answers: no second walk.
-		folders = get_file_list(os.path.abspath(src) + os.sep, max_workers=max_workers, exclude=exclude, parallel_file_listing=parallel_file_listing)[3]
+		folders = get_file_list(_listed_root(os.path.abspath(src)), max_workers=max_workers, exclude=exclude, parallel_file_listing=parallel_file_listing)[3]
 		for folder in folders:
 			covered.update(_landings(os.path.abspath(folder), by_source))
 	return covered
@@ -13664,12 +13825,27 @@ def remove_extra_files(total_file_list, dests,max_workers,verbose,files_per_job,
 				# A bare name ('data', '.') has no directory part: its extras are relative to the CWD (not to /).
 				dest_base = os.path.dirname(dest) or os.curdir
 				not_comparable = 0
-				if dest_trimmed and not (dest_trimmed & src_entries):
+				known = dest_trimmed & src_entries
+				if dest_trimmed and not known:
 					# As a missing list: nothing is known of what belongs here.
 					eprint(f"Remove skipped: the stored list matches nothing in {dest}: not removing extra files from it")
 					unknown_lists += 1
 					continue
-				for file in dest_trimmed - src_entries:
+				if known != dest_trimmed:
+					# 's' and 's/' name one tree two ways, and a list made of the other one can share a name with this one by chance
+					# (s/a: of s, and of s/ where s/s/a is); all the rest then looks extra. The list was made of the one that more of the
+					# tree's names fit; where as many fit (s copied into itself), './' is in a list made of 's/'.
+					root = trim_paths([dest], dest).pop()
+					bare = root != os.curdir
+					above = os.path.basename(os.path.abspath(dest))
+					fits = sum((path[len(root) + 1:] if bare else os.path.join(above, path)) in src_entries for path in dest_trimmed)
+					if fits > len(known) or fits == len(known) and (os.curdir + os.sep in src_entries) == bare:
+						made_of = _shell_word(dest + os.sep if bare else os.path.abspath(dest))
+						eprint(f"Remove skipped: by its names the stored list was made of {made_of}, not of {dest}: not removing extra files from it; "
+							f"to remove them, name it {made_of}")
+						unknown_lists += 1
+						continue
+				for file in dest_trimmed - known:
 					if '\n' in file:
 						# A line break in a stored list separates entries: the list cannot say whether this name is in it.
 						not_comparable += 1
@@ -13732,7 +13908,7 @@ def mount_src_image(src_images: list,src_paths: list,mount_points: list,loop_dev
 				target_mount_point = _mount_directory(mount_points)
 				print(f"Mounting {partition} at {target_mount_point}")
 				# read-only, an xfs with nouuid: an image of a filesystem that is mounted here has its UUID
-				run_command_in_multicmd_with_path_check(_dd_source_mount_command(partition, target_mount_point),strict=False)
+				run_command_in_multicmd_with_path_check(_dd_source_mount_command(partition, target_mount_point, whole=False),strict=False)
 				# verify mount 
 				if os.path.ismount(target_mount_point):
 					src_paths.append(target_mount_point + os.path.sep)
@@ -13750,7 +13926,7 @@ def mount_src_image(src_images: list,src_paths: list,mount_points: list,loop_dev
 						continue
 					elif inStr.lower().startswith('f'):
 						fix_fs(partition)
-						run_command_in_multicmd_with_path_check(_dd_source_mount_command(partition, target_mount_point),strict=False)
+						run_command_in_multicmd_with_path_check(_dd_source_mount_command(partition, target_mount_point, whole=False),strict=False)
 						if os.path.ismount(target_mount_point):
 							src_paths.append(target_mount_point + os.path.sep)
 						else:
@@ -13856,9 +14032,19 @@ def _read_list_entries(file_list, stored=False):
 			return name.decode(locale.getpreferredencoding(False), 'surrogateescape')
 	return [decode(name) for name in names if name], exact
 
-def load_file_list(file_list):
-	"""A stored list (-fl) as a set, for comparing: entries stripped of surrounding whitespace."""
-	return frozenset(entry.strip() for entry in _read_list_entries(file_list, stored=True)[0] if entry.strip())
+def load_file_list(file_list, live_keys=()):
+	"""A stored list (-fl) as a set, for comparing: entries stripped of surrounding whitespace, but for a name of live_keys (the
+	tree it is compared with) that has some, as load_source_list takes a line for the exact name when that exists."""
+	entries = set()
+	for line in _read_list_entries(file_list, stored=True)[0]:
+		if line != line.strip() and line not in live_keys:
+			line = line.rstrip()
+			# ' name:digest' (or ' link:target') of a hashed list
+			if not any(char == ':' and line[:index] in live_keys for index, char in enumerate(line)):
+				line = line.lstrip()
+		if line:
+			entries.add(line)
+	return frozenset(entries)
 
 class _ListedSource(str):
 	"""A source path that came from a list (-sfl, stdin): the path as given, plus landing, where it goes below each
@@ -13908,12 +14094,16 @@ def load_source_list(file_list, as_named=False):
 def _without_dot_names(src_paths, move=False):
 	"""The sources of a removal without those whose last name is '.' or '..', each reported: rm refuses both, and a shell's .* gives
 	them (bash before 5.2: EL7 to EL9), as find gives its '.'. Before _without_covered_sources, where '.' stands for all below it.
-	move: the sources of a move, without those whose last name is '..' alone, as mv refuses them; '.' is what a directory holds."""
+	move: the sources of a move, without those whose last name is '..' alone, as mv refuses them; '.' is what a directory holds. A
+	move of '/' is refused, whatever its destination, as process_remove refuses its removal (a list's '/' by its name alone: no look
+	at each of its paths)."""
 	refused, takes = ((os.pardir,), "a move takes no '..', as mv") if move else ((os.curdir, os.pardir), "a removal takes no '.' or '..', as rm")
 	kept = []
 	for src in src_paths:
 		if os.path.basename(src.rstrip(os.sep)) in refused:
 			eprint(f"Remove skipped: not {'moving' if move else 'removing'} {src}: {takes}; name the directory itself")
+		elif move and (not os.path.abspath(src).strip(os.sep) or not isinstance(src, _ListedSource) and _is_filesystem_root(os.path.abspath(src))):
+			raise RuntimeError(f'Invalid arguments: a move will not remove the filesystem root ({src}), as rm --preserve-root')
 		else:
 			kept.append(src)
 	if not kept:
@@ -14257,7 +14447,7 @@ def _inside_destinations(src_paths, dests, places):
 				above = spelling.rstrip(os.path.sep) + os.path.sep
 				depth = len(spelling.rstrip(os.path.sep).split(os.path.sep))
 				for root in roots:
-					if root.startswith(above):
+					if root != above and root.startswith(above):  # ('/' does not lie in '/': it is it)
 						holding.add(path.rstrip(os.path.sep) + os.path.sep + root[len(above):])
 						continue
 					rest = root.rstrip(os.path.sep).split(os.path.sep)[depth:]
@@ -14456,7 +14646,10 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 		states = _states_for_paths(set(new_map.values()), full_hash=full_hash, max_workers=workers)
 		new_states = {key: states[path] for key, path in new_map.items()}
 		new_entries = {key: _value_from_state(state) for key, state in new_states.items()}
-		base_entries = _parse_file_list_lines(load_file_list(file_list), live_keys=new_entries)
+		base_entries = _parse_file_list_lines(load_file_list(file_list, new_entries), live_keys=new_entries)
+		# The line of the directory itself is in a list made of 's/' and in none made of '.': it is compared on neither side.
+		new_entries.pop('./', None)
+		base_entries.pop('./', None)
 		print(f"Number of entries in src: {len(new_entries)}")
 		print(f"Number of entries in {file_list}: {len(base_entries)}")
 		report_changes(_rows_from_list_entries(new_entries, base_entries, new_states), diff_file_list, tar_diff_file_list)
@@ -15595,12 +15788,15 @@ def _remove_trees_parallel(trees, max_workers, exclude=None, rate_limiter=None, 
 					freed[0] += counted[0]
 					_tally_shared(freed, counted[1])
 			if progress is not None and time.monotonic() >= progress.due:
+				# What the workers have unlinked so far (a worker without a slot publishes nothing, and where no live counts could be
+				# made the jobs' reports are all there is), read before the shared count, which each job adds to before it unlinks:
+				# Overall is then never behind Removed.
+				unlinked = removed if live is None else max(removed, _live_sum(live))
 				if rate_limiter:
 					rate_limiter['count'] = counter.value
-				# The folder the oldest running job empties, with what the workers have unlinked so far (a worker without a slot
-				# publishes nothing, and where no live counts could be made the jobs' reports are all there is).
+				# The folder the oldest running job empties.
 				current = next(iter(futures.values()), current)
-				progress.show(current, removed if live is None else max(removed, _live_sum(live)))
+				progress.show(current, unlinked)
 	if rate_limiter:
 		rate_limiter['count'] = counter.value
 	if progress is not None:
@@ -15701,7 +15897,7 @@ def _lstat_below(path, opened):
 		return os.lstat(path)
 	return os.lstat(name, dir_fd=fd)
 
-def _not_held(entries, src_paths, dests, dest_image=False, max_workers=1, move=True):
+def _not_held(entries, src_paths, dests, dest_image=False, max_workers=1, move=True, began_ns=None):
 	"""The files and links of a copy (entries: absolute source paths) that no landing holds, as {path: why}: a move keeps
 	them. A backstop that needs no rule on names: whatever the destination took for one name (an 8.3 alias, a legacy
 	charset's other case, names of different lengths), one source's landing then holds another's content, or is one
@@ -15715,9 +15911,9 @@ def _not_held(entries, src_paths, dests, dest_image=False, max_workers=1, move=T
 	A landing (each source above an entry gives one in each destination, as -rme's expected paths) holds its source when
 	it is there and of its kind (a file's landing that is a symlink the operator named with -d is what it leads to: the copy
 	wrote through it; one below a destination is no landing of a file, as the copy replaces it); a
-	regular file's of its size and, unless -co, of its modification time (_one_time, as the skip check) or else of its
-	contents; not the source itself (one inode, unless the source has other names that keep it, and never through a
-	symlink); and, where the two share a directory as spelled and only their numbers differ (exFAT through FUSE gives each
+	regular file's of its size and of its modification time (_one_time, as the skip check; -co, which gives no times: its source not
+	written since began_ns, when the copy began) or else of its contents; not the source itself (one inode, unless the landing
+	is another of the source's names, which keeps it, and never through a symlink); and, where the two share a directory as spelled and only their numbers differ (exFAT through FUSE gives each
 	spelling a number of its own), the directory is asked by making both names (_ask_names). A landing that is one file
 	with the landing of another source (another file) holds neither: both stay, whatever the content each now shows. One
 	lstat of each source and each landing (a copy: of each landing), in max_workers threads where a stat waits; a file is
@@ -15736,10 +15932,19 @@ def _not_held(entries, src_paths, dests, dest_image=False, max_workers=1, move=T
 		if parent not in in_directory:
 			in_directory[parent] = list(dict.fromkeys(_landings(parent, by_source)))
 		return [os.path.join(landing, name) for landing in in_directory[parent]]
+	directory_ids = {}
+	def one_name(path, landing):
+		# Whether landing is path's own name, reached another way: a bind mount below the destination shows path's directory there.
+		ids = []
+		for directory in (os.path.dirname(path), os.path.dirname(landing)):
+			if directory not in directory_ids:
+				directory_ids[directory] = _identity_or_none(directory)
+			ids.append(directory_ids[directory])
+		return os.path.basename(path) == os.path.basename(landing) and ids[0] == ids[1]
 	def judge(path, st, landing, lt, through_link):
 		# Why landing does not hold path, or None when it does (the directory may still be asked, below).
 		if (lt.st_dev, lt.st_ino) == (st.st_dev, st.st_ino):
-			if landing == path or st.st_nlink < 2 or through_link:
+			if st.st_nlink < 2 or through_link or one_name(path, landing):
 				return f'{landing} is the source itself'
 			return None
 		if stat.S_IFMT(lt.st_mode) != stat.S_IFMT(st.st_mode):
@@ -15750,7 +15955,11 @@ def _not_held(entries, src_paths, dests, dest_image=False, max_workers=1, move=T
 			return None
 		if lt.st_size != st.st_size:
 			return f'{landing} holds other content ({lt.st_size} bytes, not {st.st_size})'
-		if CONTENT_ONLY or _one_time(st.st_mtime_ns, lt.st_mtime_ns, landing, lt.st_dev):
+		if CONTENT_ONLY:
+			# (The change time, which no program sets. 2 s: a FAT keeps every other one, and a file server has a clock of its own.)
+			if began_ns is None or max(st.st_mtime_ns, st.st_ctime_ns) < began_ns - 2 * 10**9:
+				return None
+		elif _one_time(st.st_mtime_ns, lt.st_mtime_ns, landing, lt.st_dev):
 			return None
 		# A time the landing could not keep is no proof of other content: vfat keeps none before 1980 (it sets
 		# 315532800), so such a file's landing is read against it; a read only where the time disagrees. (One a second or two off can
@@ -15973,14 +16182,14 @@ def _looked_at(chunks, look, max_workers):
 		_DEFER -= 1
 
 def remove_moved_sources(src_paths, file_list, sym_links, single_thread=False, max_workers=multiprocessing.cpu_count(),
-		verbose=False, files_per_job=1, remove_force=False, exclude=None, root_ids=None, dests=None, dest_image=False):
+		verbose=False, files_per_job=1, remove_force=False, exclude=None, root_ids=None, dests=None, dest_image=False, began_ns=None):
 	"""-rm with a destination (a move): remove what the copy listed, file_list and the links (sym_links' keys), then
 	each source directory that is empty after that, deepest first. Anything the copy did not list stays, with the
 	directories holding it: a file written to a source after the copy listed its directory, a special file, an excluded
 	path. What stays, other than excluded paths, is named in a 'Move left entries' note. root_ids: {source root: its
 	_directory_identity when the copy started}; a root no longer that one removes nothing (taken now when not given).
-	dests, dest_image: where the copy went; given, each file and link whose landing does not hold it stays, as a
-	'Destination clash' (_not_held)."""
+	dests, dest_image, began_ns: where the copy went, and when it began; given, each file and link whose landing does not hold it
+	stays, as a 'Destination clash' (_not_held)."""
 	roots = []
 	for src in src_paths:
 		path = os.path.abspath(src)
@@ -16012,7 +16221,7 @@ def remove_moved_sources(src_paths, file_list, sym_links, single_thread=False, m
 		root = outermost_root(path)
 		if root is not None:
 			pairs.append((path, root))
-	kept = _not_held([path for path, _ in pairs], src_paths, dests, dest_image, 1 if single_thread else max_workers) if dests else {}
+	kept = _not_held([path for path, _ in pairs], src_paths, dests, dest_image, 1 if single_thread else max_workers, began_ns=began_ns) if dests else {}
 	for path in sorted(kept):
 		eprint(f'Destination clash: not removing {path}: {kept[path]}')
 	pairs = [(path, root) for path, root in pairs if path not in kept]
@@ -16072,7 +16281,7 @@ def get_dest_from_image(dest_image,mount_points: list,loop_devices: list,read_on
 	target_mount_point = _mount_directory(mount_points)
 	# see if dest_image file exist.
 	# if it does, then we will setup a loop device and attempt to mount it.
-	if os.path.exists(dest_image):
+	if os.path.exists(dest_image) and not os.path.islink(dest_image):  # (a link: put there since hpcp() followed the name, and no image)
 		print(f"Destination image {dest_image} exists, attempting to mount it.")
 		# setup a loop device; a block device is mounted itself, as where it is mounted already: the two share one filesystem then
 		target_loop_device_dest = _attach_disk(dest_image, False, loop_devices)
@@ -16290,21 +16499,22 @@ def process_compare_file_list(src_paths: list, dests, max_workers = multiprocess
 	report_changes(rows, diff_file_list, tar_diff_file_list)
 
 def create_image(dest_image,target_mount_point,loop_devices: list,src_paths: list,mount_points, max_workers = multiprocessing.cpu_count(),
-				parallel_file_listing = False,exclude=None,dest_image_size=0,init_size=None):
+				parallel_file_listing = False,exclude=None,dest_image_size=0,init_size=None,leads_to=None,entries=0):
 	if target_mount_point and dest_image:
 		# This means we were supplied a dest_image that does not exist, we need to create it and initialize it
 		returnMountPoints = []
 		currentMountPoint = target_mount_point + os.path.sep
-		copying = init_size is None  # -di; a patch has claimed the name of every volume (_claim_volume_names)
-		if copying:
-			# (Asked before the sources are sized.)
-			first = 1 if os.path.islink(dest_image) else 0
-			init_size = 0
+		first = None  # a patch
+		if init_size is None:  # -di
+			first = init_size = 0
 			for src in src_paths:
-				src = os.path.abspath(src + os.path.sep)
-				_,_,size,_ = get_file_list(src, max_workers=max_workers,exclude=exclude,parallel_file_listing=parallel_file_listing)
+				src = os.path.abspath(src)  # (not of '/' and a slash: '//' stays so, and no exclude fits '//proc')
+				files, links, size, folders = get_file_list(src, max_workers=max_workers,exclude=exclude,parallel_file_listing=parallel_file_listing)
+				# (An inode for each, as a patch counts them, _payload_allocation: an eighth of what files of up to 4 KiB take.)
+				entries += len(files) + len(links) + len(folders)
 				init_size += size
-		needed = _align_up(int(1.05 * init_size + _FS_IMAGE_SLAG))
+			init_size += 512 * entries
+		needed = _image_size_for(init_size)
 		number_of_images, image_file_size = _plan_dest_images(init_size, dest_image_size)
 		if dest_image_size <= 0:
 			print(f"Estimated content size {format_bytes(init_size)}B Creating {dest_image} with size {format_bytes(image_file_size)}B")
@@ -16312,15 +16522,17 @@ def create_image(dest_image,target_mount_point,loop_devices: list,src_paths: lis
 			print(f"Destination image size {format_bytes(image_file_size)}B is larger than estimated content size {format_bytes(needed)}B, using {format_bytes(image_file_size)}B")
 		else:
 			print(f"Destination image size {format_bytes(image_file_size)}B is smaller than estimated content size {format_bytes(needed)}B, creating {number_of_images} images of size {format_bytes(image_file_size)}B")
-		if copying:
-			_claim_volume_names(dest_image, number_of_images, first)
 		# Every volume is attached before the first is formatted, which can take a while: no name is looked up after that.
-		images, attached = [_split_dest_image_name(dest_image, i) for i in range(number_of_images)], []
-		for imageName in images:
-			resize_image(imageName, image_file_size)
-			attached.append(create_loop_device(imageName))
-			loop_devices.append(attached[-1])
-		for i, (imageName, target_loop_device_dest) in enumerate(zip(images, attached)):
+		volumes, attached = _claim_volume_names(dest_image, number_of_images, first, leads_to), []
+		try:
+			for imageName, held in volumes:
+				os.ftruncate(held, image_file_size)
+				attached.append((imageName, create_loop_device(imageName, held=held)))
+				loop_devices.append(attached[-1][1])
+		finally:
+			for _, held in volumes:
+				os.close(held)
+		for i, (imageName, target_loop_device_dest) in enumerate(attached):
 			if i > 0:
 				currentMountPoint = _mount_directory(mount_points) + os.path.sep
 			# zero the superblocks
@@ -16337,12 +16549,16 @@ def create_image(dest_image,target_mount_point,loop_devices: list,src_paths: lis
 			# 	print(f"Formatting {target_partition} as udf")
 			# 	run_command_in_multicmd_with_path_check(f"mkudffs --utf8 --media-type=hd --blocksize=2048 --lvid=HPCP_disk_image --vid=HPCP_img --fsid=HPCP_img --vsid=HPCP_img {target_partition}")
 			# format with xfs if it is available and size bigger then 300 MiB
-			if shutil.which('mkfs.xfs') and image_file_size > 300 * 1024 * 1024:
+			if shutil.which('mkfs.xfs') and image_file_size > _XFS_IMAGE_FROM:
 				print(f"Formatting {target_partition} as xfs")
 				run_command_in_multicmd_with_path_check(['mkfs.xfs','-f',target_partition])
 			else:
 				print(f"Formatting {target_partition} as ext4")
-				run_command_in_multicmd_with_path_check(['mkfs.ext4','-F',target_partition])
+				# mkfs.ext4 makes an inode for each 4 KiB of an image, from 512 MiB on for each 16 KiB: too few for many small files, or links.
+				# (One of several volumes gets one for each block at most.)
+				inodes = entries + entries // 20 if number_of_images == 1 else min(entries, image_file_size // _IMAGE_BLOCK)
+				enough = image_file_size // (4096 if image_file_size < 512 * 1024 * 1024 else 16384)
+				run_command_in_multicmd_with_path_check(['mkfs.ext4','-F'] + (['-N',str(inodes)] if inodes > enough else []) + [target_partition])
 			# mount the loop device to a temporary folder
 			print(f"Mounting {target_partition} at {currentMountPoint}")
 			run_command_in_multicmd_with_path_check(["mount",target_partition,currentMountPoint],strict=False)
@@ -16380,10 +16596,8 @@ def _copy_job(source, dests, dest_image=None):
 	for a file or a symlink. A destination the operator named that is a device node the copy would replace
 	(_would_unlink_device) is not among its destinations, so each file lands on the others, and the job has none left only
 	when every one is such a node. A name any of dests gives counts as named."""
-	src = os.path.abspath(source)
-	directory = os.path.isdir(src) and not os.path.islink(src)
-	if directory:
-		src += os.path.sep
+	src = _listed_root(os.path.abspath(source))
+	directory = src.endswith(os.path.sep)
 	kept, refused = [], []
 	named = {os.path.abspath(dest) for dest in dests}
 	for dest in dests:
@@ -16954,7 +17168,6 @@ def process_copy(src_paths: list, dests:list = [], single_thread = False, max_wo
 	total_file_list = set()
 	total_sym_links = {}
 	dir_records = []
-	taskCtr = 0
 	argDest = dests.copy()
 	if batch:
 		print(f"Copying from {_sources_text(src_paths)} to {dests}")
@@ -16963,7 +17176,6 @@ def process_copy(src_paths: list, dests:list = [], single_thread = False, max_wo
 		dropped=dropped)
 	synced_parents = set()
 	for source in src_paths:
-		taskCtr += 1
 		src, dests, _ = _copy_job(source, argDest, dest_image)
 		if not dests:
 			# Every destination is a device it would replace (_settle_destinations said so).
@@ -17001,9 +17213,6 @@ def process_copy(src_paths: list, dests:list = [], single_thread = False, max_wo
 			for dest in dests:
 				if not os.access(os.path.dirname(os.path.abspath(dest)), os.W_OK):
 					print(f"Destination {dest} is not writable, continue with caution.")
-		if not batch:
-			print('-'*80)
-			print(f"Task {taskCtr} of {len(src_paths)}, copying from {src} to {dests}")
 		if os.path.islink(src):
 			# A copy job of its own, so that it takes its turn against the other sources (_settle_destinations).
 			print(f"{src} is a symlink, creating symlink in dests")
@@ -17026,21 +17235,26 @@ def process_copy(src_paths: list, dests:list = [], single_thread = False, max_wo
 					cs.add_dir_sync(src, dests)
 			if not directory_only:
 				cs.add_copy(src, dests)
-		if not batch:
-			fl, sl, dr = cs.process()
-			total_file_list.update(fl)
-			total_sym_links.update(sl)
-			dir_records += dr
-			cs.clear()
+	# -nb: each directory source's files in a turn of their own; the directories of every source are synced first, each once, as with
+	# -b. Files and links named one after another share a turn, as each turn starts a pool (about 23 ms), but not under -enes, which
+	# asks for the room that the turn before left.
+	turns = []
+	for job in cs.copy_job:
+		if turns and (batch or not (exit_not_enough_space or job[0].endswith(os.path.sep) or turns[-1][-1][0].endswith(os.path.sep))):
+			turns[-1].append(job)
+		else:
+			turns.append([job])
+	for number, turn in enumerate(turns or [[]], 1):
+		if turn and not batch:
 			print('-'*80)
-	if batch:
-		fl, sl, dr = cs.process()
-		total_file_list.update(fl)
-		total_sym_links.update(sl)
-		dir_records += dr
-		cs.clear()
-		print(f"Processed {len(total_file_list)} files and {len(total_sym_links)} symlinks in total")
-		print('-'*80)
+			print(f"Task {number} of {len(turns)}, copying from {_sources_text([src for src, _ in turn])} to {argDest}")
+		cs.copy_job = turn
+		cs.process()
+	total_file_list.update(cs.total_file_list)
+	total_sym_links.update(cs.total_sym_links)
+	dir_records += cs.dir_records
+	print(f"Processed {len(total_file_list)} files and {len(total_sym_links)} symlinks in total")
+	print('-'*80)
 	return total_file_list, total_sym_links, dir_records
 
 def validate_dd_source_path(src_path,loop_devices = None):
@@ -17086,12 +17300,21 @@ def create_dd_dest_part_table(dd_src,dd_resize = [],src_path = None, dest_path =
 	if not dest_path:
 		print("Destination path not specified.")
 		return None, [], None
-	new = not (os.path.exists(dest_path) or os.path.islink(dest_path))  # (asked before the source is read)
+	# What the name is, asked once, before the source is read and the operator is asked: whoever may write in its folder can put another
+	# file or a link at it meanwhile (hpcp() has followed the operator's own: _followed). disk: the run writes the device; else it writes
+	# the file that it holds (_claim_volume_names).
+	new = not os.path.lexists(dest_path)
+	disk = not new and stat.S_ISBLK(os.lstat(dest_path).st_mode)
 	partition_infos = get_partition_infos(dd_src)
 	disk_name = dd_src
 	if len(partition_infos) == 1:
 		print(f"Source device {dd_src} is not partitioned, exiting.")
 		return None, [], None
+	table = _partition_table_type(dd_src)
+	if table and table != 'gpt':
+		# (sgdisk reads an MBR disk as if it were GPT, and writes a GPT: what an MBR's boot code loads is not where it looks.)
+		print(f"Warning: the source has a {table} partition table, and the copy gets a GPT: a legacy BIOS starts it only once it has a BIOS-boot "
+			"partition (sgdisk -a1 -n 0:34:2047 -t 0:ef02 DISK) and then a grub-install", file=sys.stderr)
 	# sort the partitions by size
 	disk_info = partition_infos.pop(disk_name)
 	sorted_partitions = sorted(partition_infos.keys(), key=lambda x: partition_infos[x]['size'])
@@ -17121,10 +17344,8 @@ def create_dd_dest_part_table(dd_src,dd_resize = [],src_path = None, dest_path =
 	partition_infos[disk_name] = disk_info
 	sorted_partitions.append(disk_name)
 
-	if new:
-		_claim_volume_names(dest_path, 1, 0)
 	# if dest_path exists, print a confirmation message
-	elif os.path.exists(dest_path):
+	if not new and os.path.exists(dest_path):
 		inStr = ''
 		if sys.stdin.isatty():
 			print(f"Warning: Destination path {dest_path} exists.")
@@ -17135,8 +17356,15 @@ def create_dd_dest_part_table(dd_src,dd_resize = [],src_path = None, dest_path =
 		if inStr and not inStr.lower().startswith('y'):
 			print("Exiting.")
 			return None, [], None
-	resize_image(dest_path, partition_infos[disk_name]['size'])
-	delayed_commands, loop_device = create_partition_table(dest_path,partition_infos,sorted_partitions)
+	# (A name that was free is made now, and a link that was put at one is not followed.)
+	held = None if disk else _claim_volume_names(dest_path, 1, 0 if new else 1)[0][1]
+	try:
+		if held is not None:
+			os.ftruncate(held, partition_infos[disk_name]['size'])
+		delayed_commands, loop_device = create_partition_table(dest_path,partition_infos,sorted_partitions,held)
+	finally:
+		if held is not None:
+			os.close(held)
 	print("Image created successfully.")
 	return partition_infos, delayed_commands, loop_device
 
@@ -17452,6 +17680,7 @@ def get_args(args = None):
 	parser.add_argument('-ncd','--no_create_dir', action='store_true', help='Ignore any destination folder that does not already exist. ( Will still copy if dest is a file )')
 	parser.add_argument('-co','--content_only', action='store_true', help='Content-only copy: do not sync mode, owner, or timestamps on files or directories. A destination file with other hard links is replaced, not written through. A FIFO, socket or device node is made as cp -a makes it, never read. Still create missing destination directories using filesystem-default permissions (so parent ACL/setgid/setuid inherit).')
 	parser.add_argument('-wb', '--write_beside', '--write-beside', action='store_true', help='Write every rewrite to a new file beside the old one, write it to disk and rename it over the old one once whole: a source that fails, a full disk or a stop leave the old copy as it was. The file gets a new inode (a per-file Lustre or GPFS layout, chattr flags and a project id are not kept; NFS readers holding it open may get ESTALE). Needs a new name in the file\'s directory and room for a second copy: without either the old copy stays (exit 190). By default a rewrite is written in place, and only a file with other names, one that cannot be opened for writing, a FIFO, device or link, and in a root run the copy of a source with a set-ID bit or a file capability, goes beside.')
+	parser.add_argument('-S', '--sparse', '--sparse=always', action='store_true', help='Make a hole in the copy wherever a file has a long run of zeros, so that it takes less room (an archive); as in cp, rsync and tar, and with GNU cp only. Default: a copy has the holes that its source has, and more where the source takes less room than its size. A file that is there already and the same stays as it is.')
 	parser.add_argument('-rbw', '--read_before_write', '--read-before-write', action='store_true', help='Before a file at the destination is written in place, read its source to the end: a source that fails on read leaves the old copy as it is (exit 190). Costs a second read of each rewritten file. Does nothing with -wb, which writes nothing in place.')
 	parser.add_argument('-ctl','--command_timeout_limit', type=int, default=0, help='Set the command timeout limit in seconds for external commands ( ex. cp / dd ). Default is 0: no timeout.')
 	parser.add_argument('-enes','--exit_not_enough_space', action='store_true', help='Skip a source whose copy does not fit the destinations\' free space, counting only what the copy will write (files already there and the same are not counted, a rewrite only what it adds); the run exits 228. Without it, a copy that may not fit is tried, with a warning on ext2/3/4, XFS and tmpfs (a compressing filesystem can fit more than its free space).')
@@ -17498,7 +17727,7 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 			batch = False, append_hash_to_file_list = True, hash_size = ..., source_file_list = None, random_destination_selection = False, 
 			bytes_rate_limit = None, files_rate_limit = None,target_file_system = None, no_create_dir = False, content_only = False, command_timeout_limit = 0,
 			exit_not_enough_space = False,do_not_remove_files_while_listing = False,no_fs_param_mirror = False,
-			get_diff_image = None, load_diff_image = None, force_apply = False, write_beside = False, read_before_write = False):
+			get_diff_image = None, load_diff_image = None, force_apply = False, write_beside = False, read_before_write = False, sparse = False):
 	# Before anything opens a file (main() has done it already; a program that calls hpcp() has not).
 	_hold_standard_descriptors()
 	# First of all, before any state or destination is touched: the sizes are read once (_read_size), and one that cannot be
@@ -17539,6 +17768,7 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 	global CONTENT_ONLY
 	global WRITE_BESIDE
 	global READ_FIRST
+	global MAKE_HOLES
 	global MIRROR_FS_PARAMS
 	global REMOVE_FILES_WHILE_LISTING
 	NO_CREATE_DIR = no_create_dir
@@ -17546,6 +17776,9 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 	CONTENT_ONLY = content_only
 	WRITE_BESIDE = write_beside
 	READ_FIRST = read_before_write
+	MAKE_HOLES = sparse
+	if sparse and cp_supports_sparse() is False:
+		print('Note: the cp here makes no holes (-S is for GNU cp): the copies are made without', file=sys.stderr)
 	MIRROR_FS_PARAMS = not no_fs_param_mirror
 	# -rf answers the questions. By itself it removes the sources too, as -rm; with -rme, whose question it answers, -rm says so.
 	remove = remove or remove_force and not remove_extra
@@ -17656,6 +17889,8 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 				dest_path = src_path[-1]
 				del src_path[-1]
 
+			# (Before anything is asked of the name: _refuse_dd_destination may take a while.)
+			dest_path = _followed(dest_path)
 			# check write permission on dest_path
 			if not os.access(os.path.dirname(os.path.abspath(dest_path)), os.W_OK):
 				print(f"Destination path {dest_path} is not writable, continuing with high probability of failure.")
@@ -17686,6 +17921,11 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 			src_partition_paths = get_partitions(dd_src)
 			dest_partition_paths = get_partitions(dd_dest)
 			for partition in partition_infos:
+				fs_type = partition_infos[partition].get('fs_type')
+				if fs_type == 'swap':
+					# Made by mkswap with its table entry, its UUID to be set at the end. What it holds is memory that was swapped out.
+					print(f"Partition {partition} is swap: made new, its contents are not copied")
+					continue
 				print(f"Copying partition {partition} from {dd_src} to {dd_dest}")
 				# mount both the src and dest to a temporary folder
 				src_mount_point = _mount_directory(mount_points)
@@ -17694,7 +17934,23 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 				if not (src_partition_path and dest_partition_path):
 					raise RuntimeError(f"Partition not found error: no device for partition {partition} of {dd_dest if src_partition_path else dd_src}")
 				print(f"Mounting {src_partition_path} at {src_mount_point}")
-				run_command_in_multicmd_with_path_check(_dd_source_mount_command(src_partition_path, src_mount_point))
+				mark = len(ERRORS)
+				run_command_in_multicmd_with_path_check(_dd_source_mount_command(src_partition_path, src_mount_point), quiet=not fs_type)
+				if not fs_type:
+					# A BIOS-boot or an unformatted partition: a mount that fails is the answer, and no error of the run's.
+					del ERRORS[mark:]
+				# Of a btrfs: a bind mount of its live mount, below, shows one subvolume. Asked of mountinfo: one mounted from its top has the
+				# device number of a TMPDIR that lies in it, and ismount takes that for no mount.
+				from_top = _is_mount_point(src_mount_point)
+				# (Asked whether the mount went through or not: CentOS 7's kernel shows the image's device as that of the mounted one, so a bind
+				# mount of 'its' live mount, below, is one of the other's files.)
+				if fs_type == 'btrfs' and _shows_another_btrfs(src_partition_path, partition_infos[partition].get('fs_uuid')):
+					eprint(f"Partition copy error: the mount of {src_partition_path} may show another btrfs with its UUID, one that is mounted here: "
+						"it is copied with dd, so it keeps its UUID: do not mount it where that UUID is mounted (the new one named above is not in it)")
+					for mount_point in (src_mount_point, dest_mount_point):
+						_release_mount(mount_point, mount_points)
+					dd_partition(src_partition_path,dest_partition_path,partition,dd_src,dd_dest)
+					continue
 				# check if the mount is successful
 				if not any(os.scandir(src_mount_point)) and not os.path.ismount(src_mount_point) and is_device(src_partition_path):
 					# if the source is a device and currently mounted, try to find the current mount point, then try to bind mount it
@@ -17704,7 +17960,9 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 						# try to bind mount
 						run_command_in_multicmd_with_path_check(['mount','--bind',src_partition_mount_path,src_mount_point],strict=False)
 				if not any(os.scandir(src_mount_point)) and not os.path.ismount(src_mount_point):
-					eprint(f"Error mounting {src_partition_path}, using dd for copying.")
+					eprint(f"Error mounting {src_partition_path}, using dd for copying." if fs_type else f"{src_partition_path} holds no filesystem, using dd for copying.")
+					for mount_point in (src_mount_point, dest_mount_point):
+						_release_mount(mount_point, mount_points)  # never mounted: the cleanup's umount of them would be an error
 					dd_partition(src_partition_path,dest_partition_path,partition,dd_src,dd_dest)
 					continue
 				print(f"Mounting {dest_partition_path} at {dest_mount_point}")
@@ -17722,6 +17980,14 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 					continue
 				# copy the partition files
 				print(f"Copying partition {partition} files from {src_mount_point} to {dest_mount_point}")
+				read_only_subvolumes = ()
+				# As with -diff: '/tmp/*' is the /tmp of this filesystem, not the one that it is mounted below for the run.
+				own_exclude = _rooted_excludes(exclude, src_mount_point)
+				if fs_type == 'btrfs':
+					if from_top:
+						read_only_subvolumes = _make_btrfs_subvolumes(src_mount_point, dest_mount_point, own_exclude)
+					else:
+						eprint(f"Partition copy error: {src_partition_path} (btrfs) could not be mounted from its top: the copy holds only what its live mount shows")
 				# The nested run judges (and clears) ERRORS: give it a clean list, so only this partition's copy decides
 				# copy_rc, and put this run's own errors back afterwards.
 				outer_errors = ERRORS[:]
@@ -17729,11 +17995,11 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 				try:
 					copy_rc = hpcp([src_mount_point], dest_paths = [dest_mount_point], single_thread=single_thread, max_workers=max_workers,
 						verbose=verbose, directory_only=directory_only,no_directory_sync=no_directory_sync,full_hash=full_hash, 
-						files_per_job=files_per_job, parallel_file_listing=parallel_file_listing,exclude=exclude,no_link_tracking = True,
+						files_per_job=files_per_job, parallel_file_listing=parallel_file_listing,exclude=own_exclude,no_link_tracking = True,
 						batch=batch,append_hash_to_file_list = append_hash_to_file_list, hash_size = hash_size, source_file_list = source_file_list,
 						random_destination_selection = random_destination_selection, bytes_rate_limit = bytes_rate_limit, files_rate_limit = files_rate_limit,
 						target_file_system = target_file_system, no_create_dir = no_create_dir, content_only = content_only, command_timeout_limit = command_timeout_limit,
-						exit_not_enough_space = exit_not_enough_space, write_beside = write_beside, read_before_write = read_before_write)
+						exit_not_enough_space = exit_not_enough_space, write_beside = write_beside, read_before_write = read_before_write, sparse = sparse)
 				finally:
 					ERRORS[:0] = outer_errors
 				# A stop that landed in the nested run's cleanup was only recorded (_CLEANING) and the run returned 0: act on it
@@ -17746,6 +18012,8 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 					raise KeyboardInterrupt
 				if copy_rc:
 					raise RuntimeError(f"Partition copy error: Copying partition {partition} failed with return code {copy_rc}.")
+				for subvolume in read_only_subvolumes:
+					_btrfs('property', 'set', subvolume, 'ro', 'true')
 			# sort the output partitions
 			#run_command_in_multicmd_with_path_check(f"sgdisk --sort {dest_path}")
 			print(f"Done disk dumping {src_path} to {dest_path}.")
@@ -17763,6 +18031,7 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 
 		# if not dest_path:
 		#     dest_path = src_path.pop()
+		image = dest_image and _followed(dest_image)
 		unmounted = []
 		if src_image:
 			if os.geteuid() != 0:
@@ -17815,7 +18084,7 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 		# 	dest = get_dest_from_path(dest_path,src_paths,src_path,can_be_none=remove)
 		# 	dest_str = dest
 
-		dests, dest_folder_name, target_mount_point = get_dests(dest_paths,dest_image,mount_points,loop_devices,src_paths,src_path,can_be_none = remove,
+		dests, dest_folder_name, target_mount_point = get_dests(dest_paths,image,mount_points,loop_devices,src_paths,src_path,can_be_none = remove,
 			read_only = bool(compare_file_list or diff_file_list))
 		if (held_back is not None and not dest_paths and _expandable(held_back)
 				and any(os.path.abspath(dest) == os.path.abspath(held_back) for dest in dests)):
@@ -17876,20 +18145,22 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 							dests_to_remove.append(dest)
 						else:
 							_makedirs(dest, exist_ok=True)
-			except FileExistsError:
-				# Something is at the name that isdir did not take for a directory: a file, a FIFO or a link to no directory is
-				# left to the copy, which names it; the hint is for a name that cannot be looked at (a dead mount).
-				try:
-					there = os.lstat(dest.rstrip(os.sep) or dest)
-				except OSError:
-					there = None
-				if there is None or stat.S_ISDIR(there.st_mode):
-					eprint(f"Destination path {dest} may be a mounted dir, known issue with os.path.exists\nContinuing without creating dest folder...")
 			except OSError as e:
-				# A destination that cannot be made (no permission, a read-only or full filesystem, a file in its path, a name the
-				# filesystem refuses such as 'x.' on exFAT mounted iocharset=cp1251): that destination is out, and the rest go on.
-				eprint(f"Directory sync error: cannot make {dest} ({e.strerror}), ignoring it")
-				dests_to_remove.append(dest)
+				there = None
+				if e.errno in (errno.EEXIST, errno.ENOTDIR):  # of a mkdir of f/, f a file, Linux says the one and macOS the other
+					with contextlib.suppress(OSError):
+						there = os.lstat(dest.rstrip(os.sep) or dest)
+				if there is not None and not stat.S_ISDIR(there.st_mode):
+					# A file, a FIFO or a link to no directory is left to the copy, which names it.
+					pass
+				elif isinstance(e, FileExistsError):
+					# Something is at the name that isdir did not take for a directory and that cannot be looked at (a dead mount).
+					eprint(f"Destination path {dest} may be a mounted dir, known issue with os.path.exists\nContinuing without creating dest folder...")
+				else:
+					# A destination that cannot be made (no permission, a read-only or full filesystem, a file in its path, a name the
+					# filesystem refuses such as 'x.' on exFAT mounted iocharset=cp1251): that destination is out, and the rest go on.
+					eprint(f"Directory sync error: cannot make {dest} ({e.strerror}), ignoring it")
+					dests_to_remove.append(dest)
 		if dests and dests_to_remove == dests:
 			raise RuntimeError("No valid destination: Exiting due to no valid destination paths.")
 		for dest in dests_to_remove:
@@ -17897,7 +18168,7 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 		if not dests:
 			if dest_image and target_mount_point:
 				# A -di image that does not exist yet: create it, with -rm too (a move into a new image).
-				dests = create_image(dest_image,target_mount_point,loop_devices,src_paths,mount_points,max_workers=max_workers,parallel_file_listing=parallel_file_listing,exclude=exclude,dest_image_size = dest_image_size)
+				dests = create_image(dest_image,target_mount_point,loop_devices,src_paths,mount_points,max_workers=max_workers,parallel_file_listing=parallel_file_listing,exclude=exclude,dest_image_size = dest_image_size, leads_to=image)
 				own_image = [_split_dest_image_name(dest_image, index) for index in range(len(dests))] + _mount_directories(dests)
 			elif dest_paths:
 				# Destinations were asked for and none is usable: with -rm, going on
@@ -17916,8 +18187,9 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 			# Decided before the entries inside a destination go: what is left of the sources is still a list's.
 			listed = _has_listed(src_paths)
 			holding = left_out = None
-			# -rme never removes a source: the ones left in place inside a destination too (_source_guard).
-			named_sources = list(src_paths)
+			# -rme never removes a source: the ones left in place inside a destination too (_source_guard). An image file's filesystem holds
+			# none, though '/', a source, holds the place where this run has mounted it.
+			named_sources = [] if own_image and not dest_paths and os.path.isfile(image) else list(src_paths)
 			if _CP_SKIPS_SOCKETS:
 				# A socket the operator named: noted and left out, as one met in a tree is on every platform.
 				src_paths[:] = [src for src in src_paths if not _skipped_socket(src)]
@@ -17951,7 +18223,7 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 			source_ids = _source_identities(src_paths)
 			# -rme cleans the destinations the copy writes: pinned now, checked before -rme (_checked_destination_roots).
 			pinned_dest_roots = _destination_roots(dests) if remove_extra else None
-			copy_error_start = len(ERRORS)
+			copy_error_start, copy_began = len(ERRORS), _wall_clock_ns()
 			# What the operator named is followed and written through, as cp follows its destination; below it nothing is.
 			global NAMED_DESTS, RUN_ID, NAMED_IDS, SYNC_COPIES
 			NAMED_DESTS, RUN_ID = frozenset(os.path.abspath(dest) for dest in dests), uuid.uuid4().hex
@@ -18078,7 +18350,7 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 				_check_stop()
 				remove_moved_sources(src_paths, total_file_list, total_sym_links, single_thread=single_thread, max_workers=max_workers,
 							verbose=verbose, files_per_job=files_per_job, remove_force=remove_force, exclude=exclude, root_ids=source_ids,
-							dests=dests, dest_image=bool(dest_image))
+							dests=dests, dest_image=bool(dest_image), began_ns=copy_began)
 			elif remove:
 				_check_stop()
 				process_remove(src_paths,single_thread=single_thread, max_workers=max_workers,verbose=verbose,
@@ -18468,7 +18740,7 @@ def main():
 			 exit_not_enough_space = args.exit_not_enough_space,do_not_remove_files_while_listing = args.do_not_remove_files_while_listing,
 			 no_fs_param_mirror = args.no_fs_param_mirror, get_diff_image = args.get_diff_image,
 			 load_diff_image = args.load_diff_image, force_apply = args.force_apply, write_beside = args.write_beside,
-			 read_before_write = args.read_before_write)
+			 read_before_write = args.read_before_write, sparse = args.sparse)
 	except KeyboardInterrupt:
 		# A stop before hpcp() took it (the arguments, hpcp()'s first lines): nothing was started, nothing to clean up.
 		rtnCode = ERROR_TO_RETURNCODE_TABLE['Keyboard Interrupt']

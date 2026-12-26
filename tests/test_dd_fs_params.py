@@ -1,9 +1,12 @@
+import contextlib
 import os
 import shutil
+import signal
 import struct
 import subprocess
 import sys
 import tempfile
+import time
 
 import pytest
 
@@ -173,6 +176,7 @@ def test_get_partition_details_skips_probe_when_mirroring_disabled(monkeypatch):
 class _FakeTask:
 	def __init__(self, returncode, stderr=None):
 		self.returncode = returncode
+		self.stdout = []
 		self.stderr = stderr or []
 
 
@@ -386,7 +390,7 @@ def _write_btrfs_partition_info(monkeypatch, temp_fsid):
 
 def test_write_partition_info_mirrors_the_btrfs_uuid_at_mkfs_with_temp_fsid(monkeypatch, capsys):
 	command, delayed = _write_btrfs_partition_info(monkeypatch, True)
-	assert command == ['mkfs.btrfs', '-L', 'DATA', '-U', _BTRFS_UUID]
+	assert command == ['mkfs.btrfs', '-f', '-L', 'DATA', '-U', _BTRFS_UUID]
 	assert delayed == []
 	assert 'temp_fsid' not in capsys.readouterr().err
 
@@ -396,13 +400,29 @@ def test_write_partition_info_gives_btrfs_a_new_uuid_without_temp_fsid(monkeypat
 	refuses a UUID an attached device carries: the copy gets a new UUID and a warning says how to set the source's."""
 	monkeypatch.setattr(hpcp, 'ERRORS', [])
 	command, delayed = _write_btrfs_partition_info(monkeypatch, False)
-	assert command == ['mkfs.btrfs', '-L', 'DATA']
+	assert command == ['mkfs.btrfs', '-f', '-L', 'DATA']
 	assert delayed == []
 	err = capsys.readouterr().err
 	assert 'Warning: this kernel cannot mount two btrfs filesystems with one UUID (no temp_fsid support)' in err
 	assert '/dev/loop0p2' in err and f'set {_BTRFS_UUID} with btrfstune -U once no attached device carries {_BTRFS_UUID}' in err
 	# A degrade, not a failure: printed, never recorded as an error (eprint would make the run exit non-zero).
 	assert hpcp.ERRORS == []
+
+
+@pytest.mark.parametrize('fs_type,made', [('ext4', ['mkfs', '-t', 'ext4']), ('xfs', ['mkfs.xfs', '-f']), ('btrfs', ['mkfs.btrfs', '-f']),
+	('jfs', ['mkfs.jfs', '-q']), ('reiserfs', ['mkfs.reiserfs', '-q']), ('iso9660', None)])
+@pytest.mark.parametrize('wipefs', [True, False], ids=['wipefs', 'no-wipefs'])
+def test_write_partition_info_erases_an_old_filesystem_before_mkfs(monkeypatch, fs_type, made, wipefs):
+	"""'sgdisk --clear' leaves what a partition held. To 10.05 mkfs.xfs and mkfs.btrfs refused it on a second -dd, and the run
+	mounted the old filesystem and copied over its files; so it did where any mkfs failed, and for a type hpcp makes none of."""
+	steps = []
+	monkeypatch.setattr(hpcp, 'ERRORS', [])
+	monkeypatch.setattr(hpcp, 'check_path', lambda tool: wipefs if tool == 'wipefs' else True)
+	monkeypatch.setattr(hpcp, 'get_target_partition', lambda image, name: ('/dev/loop0p2', None))
+	monkeypatch.setattr(hpcp, 'run_command_in_multicmd_with_path_check', lambda command, **kwargs: steps.append(list(command)) or [''])
+	monkeypatch.setattr(hpcp, '_run_mkfs_with_fallback', lambda base, params, target, fs_type: steps.append(list(base) + [target]) or True)
+	hpcp.write_partition_info('/dev/fakeimg', _partition_info_stub(fs_type, ''), '2')
+	assert steps == ([['wipefs', '--all', '/dev/loop0p2']] if wipefs else []) + ([made + ['/dev/loop0p2']] if made else [])
 
 
 def test_btrfs_temp_fsid_supported_checks_the_sysfs_feature(monkeypatch, tmp_path):
@@ -1017,10 +1037,14 @@ def test_probe_btrfs_parses_super(monkeypatch):
 def test_build_btrfs_mirrors_geometry_and_features(monkeypatch):
 	monkeypatch.setattr(hpcp, 'run_command_in_multicmd_with_path_check',
 						lambda command, **kwargs: _BTRFS_SUPER_OUTPUT)
-	args = hpcp._build_btrfs(hpcp._probe_btrfs('/dev/fake4'))
+	monkeypatch.setattr(hpcp, '_btrfs_mkfs_features', lambda: hpcp._BTRFS_CURATED_FEATURES)
+	params = hpcp._probe_btrfs('/dev/fake4')
+	args = hpcp._build_btrfs(params)
 	assert args[args.index('-n') + 1] == '4096'
 	assert args[args.index('-s') + 1] == '4096'
-	assert args[args.index('--csum') + 1] == 'crc32c'
+	# The default is not named: mkfs.btrfs 4.9 (CentOS 7) knows no --csum and rejects every option with it.
+	assert '--csum' not in args
+	assert hpcp._build_btrfs(dict(params, csum_type='xxhash64'))[4:6] == ['--csum', 'xxhash64']
 	features = args[args.index('-O') + 1].split(',')
 	assert 'no-holes' in features
 	assert 'extref' in features
@@ -1038,6 +1062,61 @@ def test_build_btrfs_negates_features_when_source_has_none_mappable():
 	args = hpcp._build_btrfs({'incompat_flags': ['MIXED_BACKREF'], 'compat_ro_flags': []})
 	features = args[args.index('-O') + 1].split(',')
 	assert all(f.startswith('^') for f in features)
+
+
+# What `mkfs.btrfs -O list-all` of btrfs-progs 4.9.1 (CentOS 7) prints, all of it on stderr.
+_BTRFS_49_LIST = '''Filesystem features available:
+mixed-bg            - mixed data and metadata block groups (0x4, compat=2.6.37, safe=2.6.37)
+extref              - increased hardlink limit per file to 65536 (0x40, compat=3.7, safe=3.12, default=3.12)
+raid56              - raid56 extended format (0x80, compat=3.9)
+skinny-metadata     - reduced-size metadata extent refs (0x100, compat=3.10, safe=3.18, default=3.18)
+no-holes            - no explicit hole extents for files (0x200, compat=3.14, safe=4.0)
+'''
+
+
+@pytest.mark.skipif(os.name != 'posix', reason='runs a shell script as mkfs.btrfs')
+def test_an_old_mkfs_btrfs_gets_only_what_it_knows(tmp_path, exec_dir, monkeypatch, capsys):
+	"""mkfs.btrfs 4.9 stands in: it lists its features and rejects --csum and a feature it does not know. To 10.05 both
+	mirrored attempts failed there and the clone got the defaults, nodesize and all (5.4 to 6.5.1 lost the features alone)."""
+	calls = tmp_path / 'calls'
+	monkeypatch.setattr(hpcp, 'ERRORS', [])
+	monkeypatch.setenv('HPCP_TEST_CALLS', str(calls))
+	monkeypatch.setenv('HPCP_TEST_LIST', _BTRFS_49_LIST)
+	monkeypatch.setitem(hpcp._binPaths, 'mkfs.btrfs', _fake_tool(exec_dir, 'mkfs.btrfs', (
+		'[ "$*" = "-O list-all" ] && { printf "%s" "$HPCP_TEST_LIST" >&2; exit 0; }\n'
+		'echo "$*" >> "$HPCP_TEST_CALLS"\n'
+		'while [ $# -gt 0 ]; do\n'
+		'case $1 in\n'
+		'--csum) echo "mkfs.btrfs: unrecognized option \'--csum\'" >&2; exit 1;;\n'
+		'-O) for name in $(echo "$2" | tr , " "); do printf "%s" "$HPCP_TEST_LIST" | grep -q "^${name#^} " ||\n'
+		'{ echo "ERROR: unrecognized filesystem feature \'$name\'" >&2; exit 1; }; done;;\n'
+		'esac\n'
+		'shift\n'
+		'done\n')))
+	monkeypatch.setattr(hpcp, 'run_command_in_multicmd_with_path_check', lambda command, **kwargs: _BTRFS_SUPER_OUTPUT)
+	args = hpcp.build_mkfs_params('btrfs', hpcp._probe_btrfs('/dev/fake4'))
+	assert hpcp._run_mkfs_with_fallback(['mkfs.btrfs', '-f'], args, '/dev/fake5', 'btrfs')
+	assert calls.read_text().splitlines() == ['-f -n 4096 -s 4096 -O extref,no-holes,skinny-metadata,^mixed-bg,^raid56 /dev/fake5']
+	err = capsys.readouterr().err
+	assert 'mkfs.btrfs does not recognise -O feature(s), dropping: free-space-tree, ^block-group-tree, ^raid1c34, ^squota, ^zoned' in err
+	assert hpcp.ERRORS == []
+
+
+def test_btrfs_features_are_kept_where_mkfs_btrfs_gives_no_list(monkeypatch):
+	monkeypatch.setattr(hpcp.multiCMD, 'run_commands', lambda commands, **kwargs: [_FakeTask(1, ['mkfs.btrfs: not found'])])
+	assert set(hpcp._btrfs_mkfs_features()) == set(hpcp._BTRFS_CURATED_FEATURES)
+
+
+@pytest.mark.skipif(shutil.which('mkfs.btrfs') is None, reason='mkfs.btrfs not available')
+def test_build_btrfs_options_are_accepted_by_the_local_mkfs_btrfs(tmp_path, monkeypatch):
+	# btrfs-progs 6.2 (Debian 12): ^squota is unknown to it, and all of -O went with that name.
+	monkeypatch.setattr(hpcp, 'run_command_in_multicmd_with_path_check', lambda command, **kwargs: _BTRFS_SUPER_OUTPUT)
+	args = hpcp._build_btrfs(hpcp._probe_btrfs('/dev/fake4'))
+	image = tmp_path / 'btrfs.img'
+	with open(str(image), 'wb') as f:
+		f.truncate(256 << 20)
+	done = subprocess.run([shutil.which('mkfs.btrfs'), '-f'] + args + [str(image)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+	assert '-O' in args and done.returncode == 0, done.stdout
 
 
 def test_btrfs_registered():
@@ -1576,7 +1655,7 @@ def test_dd_roundtrip_uses_defaults_with_no_fs_param_mirror(tmp_path):
 
 
 def test_version_bumped():
-	assert hpcp.version == '10.06'
+	assert hpcp.version == '10.07'
 	assert hpcp.__version__ == hpcp.version
 	# The release commit sets the date: only its form is checked, a real YYYY-MM-DD (a fixed date broke 9.85's own suite).
 	import datetime
@@ -1804,6 +1883,252 @@ def test_dd_copies_a_btrfs_partition_with_the_source_uuid_and_label(tmp_path):
 			subprocess.run(['losetup', '-d', loop], check=False, capture_output=True)
 	finally:
 		_detach_loops_for_image(src)
+		_detach_loops_for_image(dest)
+
+
+@contextlib.contextmanager
+def _first_partition(image, mount_point, *options):
+	"""image's first partition mounted at mount_point (mount's options)."""
+	loop = _run('losetup', '--partscan', '--find', '--show', image).strip()
+	try:
+		subprocess.run(['udevadm', 'settle'], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+		_run('mount', *options, f'{loop}p1', mount_point)
+		try:
+			yield
+		finally:
+			_run('umount', mount_point)
+	finally:
+		_run('losetup', '-d', loop)
+
+
+@requires_root_and_tools
+@pytest.mark.parametrize('second_mkfs', ['works', 'fails'])
+@pytest.mark.parametrize('fs_type', ['ext4', 'xfs', 'btrfs', 'jfs', 'reiserfs'])
+def test_a_second_dd_leaves_nothing_of_the_first(tmp_path, fs_type, second_mkfs):
+	"""The same image written twice, a file of the source renamed in between. To 10.05 mkfs.xfs and mkfs.btrfs refused the
+	partition that held the first copy, the run copied into that and ended 187, and the image held both files; so did an
+	ext4 whose mkfs failed. Where no filesystem is made the partition is copied with dd, as on a new disk (and 187 stays).
+	mkfs.jfs and mkfs.reiserfs asked whether to go on and got no answer: every -dd of one ended 187."""
+	if shutil.which(f'mkfs.{fs_type}') is None or subprocess.run(['modprobe', fs_type], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
+		pytest.skip(f'needs mkfs.{fs_type} and a kernel that mounts it')
+	src, dest, mounted = str(tmp_path / 'src.img'), str(tmp_path / 'dest.img'), str(tmp_path / 'mounted')
+	os.makedirs(mounted)
+	_run('truncate', '-s', '400M', src)
+	_run('sgdisk', '--clear', '--new=1:0:0', '--typecode=1:8300', src)
+	loop = _run('losetup', '--partscan', '--find', '--show', src).strip()
+	try:
+		subprocess.run(['udevadm', 'settle'], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+		_run(f'mkfs.{fs_type}', '-q', *{'ext4': ['-F'], 'xfs': ['-f'], 'btrfs': ['-f']}.get(fs_type, []), f'{loop}p1')
+	finally:
+		_run('losetup', '-d', loop)
+	hpcp_py = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'hpcp.py')
+	try:
+		for name in ('first', 'second'):
+			with _first_partition(src, mounted):
+				if name == 'second':
+					os.rename(os.path.join(mounted, 'first'), os.path.join(mounted, 'second'))
+				with open(os.path.join(mounted, name), 'w') as f:
+					f.write(name)
+			fails = name == 'second' and second_mkfs == 'fails'
+			env = dict(os.environ)
+			if fails:
+				env['MKFS_PATH' if fs_type == 'ext4' else f'MKFS.{fs_type.upper()}_PATH'] = shutil.which('false')
+			done = subprocess.run([sys.executable, hpcp_py, '-dd', src, dest], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+				stderr=subprocess.STDOUT, env=env, timeout=900)
+			output = done.stdout.decode('utf-8', 'replace')
+			assert ('Create fs error' in output) is fails and (done.returncode == 0) is not fails, output
+			with _first_partition(dest, mounted, '-o', 'ro,nouuid' if fs_type == 'xfs' else 'ro'):
+				assert sorted(set(os.listdir(mounted)) - {'lost+found'}) == [name], output
+				with open(os.path.join(mounted, name)) as f:
+					assert f.read() == name
+	finally:
+		_detach_loops_for_image(src)
+		_detach_loops_for_image(dest)
+
+
+@requires_root_and_tools
+def test_dd_of_a_disk_a_legacy_bios_starts(tmp_path):
+	"""Boot code in the first 440 bytes, a BIOS-boot partition, an unformatted one, swap and an ext4. To 10.05 the clone ended
+	128, had no boot code (so it did not start) and held what lay in the source's swap."""
+	src, dest = str(tmp_path / 'src.img'), str(tmp_path / 'dest.img')
+	code, second, plain, swapped = os.urandom(440), os.urandom(1 << 20), os.urandom(3 << 20), os.urandom(4096)
+	_run('truncate', '-s', '400M', src)
+	_run('sgdisk', '--clear', '--new=1:2048:+1M', '--typecode=1:ef02', '--new=2:0:+3M', '--typecode=2:8300', '--new=3:0:+40M', '--typecode=3:8200',
+		'--new=4:0:0', '--typecode=4:8300', src)
+	def starts(image):
+		return {number: int(_run('sgdisk', '--info=%d' % number, image).partition('First sector: ')[2].split()[0]) * 512 for number in (1, 2, 3, 4)}
+	at = starts(src)
+	loop = _run('losetup', '--partscan', '--find', '--show', src).strip()
+	try:
+		subprocess.run(['udevadm', 'settle'], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+		_run('mkswap', '-L', 'SWAPPED', f'{loop}p3')
+		_run('mkfs.ext4', '-q', '-F', f'{loop}p4')
+	finally:
+		_run('losetup', '-d', loop)
+	with open(src, 'r+b') as f:
+		for offset, data in ((0, code), (at[1], second), (at[2], plain), (at[3] + (1 << 20), swapped)):
+			f.seek(offset)
+			f.write(data)
+	def identity(image):
+		loop = _run('losetup', '--partscan', '--find', '--show', '--read-only', image).strip()
+		try:
+			subprocess.run(['udevadm', 'settle'], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+			return [_run('blkid', '-p', '-s', name, '-o', 'value', f'{loop}p3').strip() for name in ('TYPE', 'UUID', 'LABEL')]
+		finally:
+			_run('losetup', '-d', loop)
+	try:
+		output = _run_hpcp_dd([], src, dest)
+		assert 'Partition 3 is swap: made new' in output.stdout and 'grub-install' not in output.stderr
+		landed = starts(dest)
+		assert landed[1] == at[1]
+		with open(dest, 'rb') as f:
+			assert f.read(440) == code
+			for number, data in ((1, second), (2, plain)):
+				f.seek(landed[number])
+				assert f.read(len(data)) == data
+			f.seek(0)
+			assert swapped not in f.read()
+		assert identity(dest) == identity(src) and identity(dest)[0::2] == ['swap', 'SWAPPED']
+	finally:
+		_detach_loops_for_image(src)
+		_detach_loops_for_image(dest)
+
+
+@requires_root_and_tools
+def test_a_ctrl_c_during_a_mkfs_leaves_nothing_attached(tmp_path, exec_dir):
+	src, dest, reached = _build_single_partition_source(tmp_path), str(tmp_path / 'dest.img'), tmp_path / 'reached'
+	hpcp_py = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'hpcp.py')
+	slow = _fake_tool(exec_dir, 'slow-mkfs', 'case " $* " in *" -n "*) exit 0;; esac\n: > "$HPCP_TEST_REACHED"\nexec sleep 60\n')  # (-n: asked for names)
+	try:
+		task = subprocess.Popen([sys.executable, hpcp_py, '-dd', src, dest], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+			env=dict(os.environ, MKFS_PATH=slow, HPCP_TEST_REACHED=str(reached)))
+		for _ in range(600):
+			if reached.exists() or task.poll() is not None:
+				break
+			time.sleep(0.1)
+		task.send_signal(signal.SIGINT)
+		output = task.communicate(timeout=60)[0].decode('utf-8', 'replace')
+		assert reached.exists() and task.returncode == 130, output
+		assert [_run('losetup', '-j', image).strip() for image in (src, dest)] == ['', ''], output
+	finally:
+		_detach_loops_for_image(src)
+		_detach_loops_for_image(dest)
+
+
+def _losetup_takes_a_sector_size():
+	return shutil.which('losetup') is not None and '--sector-size' in subprocess.run(['losetup', '--help'], stdout=subprocess.PIPE).stdout.decode()
+
+
+@requires_root_and_tools
+@pytest.mark.skipif(not _losetup_takes_a_sector_size(), reason='needs losetup --sector-size')
+def test_dd_between_disks_of_other_sector_sizes_keeps_the_partitions_sizes(tmp_path):
+	"""A disk with 4096-byte sectors to an image, and that image to another such disk: 150 MiB of data in a partition of 300 MiB,
+	which an eighth of it does not hold."""
+	images = {name: str(tmp_path / (name + '.img')) for name in ('source', 'middle', 'target')}
+	mounted = str(tmp_path / 'mounted')
+	os.makedirs(mounted)
+	loops = []
+	def attach(image):
+		loops.append(_run('losetup', '--sector-size', '4096', '--partscan', '--find', '--show', image).strip())
+		subprocess.run(['udevadm', 'settle'], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+		return loops[-1]
+	def size(disk):
+		return int(_run('sgdisk', '--info=1', disk).partition('Partition size: ')[2].split()[0])
+	def check(partition):
+		_run('mount', '-o', 'ro', partition, mounted)
+		try:
+			assert os.path.getsize(os.path.join(mounted, 'data')) == 150 << 20
+		finally:
+			_run('umount', mounted)
+	try:
+		_run('truncate', '-s', '320M', images['source'])
+		_run('truncate', '-s', '400M', images['target'])
+		disk = attach(images['source'])
+		_run('sgdisk', '--clear', '--new=1:0:+300M', '--typecode=1:8300', disk)
+		subprocess.run(['udevadm', 'settle'], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+		_run('mkfs.ext4', '-q', '-F', disk + 'p1')
+		_run('mount', disk + 'p1', mounted)
+		try:
+			with open(os.path.join(mounted, 'data'), 'wb') as f:
+				f.write(os.urandom(1 << 20) * 150)
+		finally:
+			_run('umount', mounted)
+		_run_hpcp_dd([], disk, images['middle'])
+		assert size(images['middle']) * 512 == size(disk) * 4096 == 300 << 20
+		target = attach(images['target'])
+		hpcp_py = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'hpcp.py')
+		done = subprocess.run([sys.executable, hpcp_py, '-dd', images['middle'], target], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=900)
+		assert done.returncode == 0, done.stdout.decode('utf-8', 'replace')
+		assert size(target) * 4096 == 300 << 20
+		check(target + 'p1')
+		with _first_partition(images['middle'], mounted, '-o', 'ro'):
+			assert os.path.getsize(os.path.join(mounted, 'data')) == 150 << 20
+	finally:
+		for loop in loops:
+			subprocess.run(['losetup', '-d', loop], check=False)
+		for image in images.values():
+			_detach_loops_for_image(image)
+
+
+@requires_root_and_tools
+@pytest.mark.skipif(shutil.which('mkfs.btrfs') is None, reason='needs mkfs.btrfs')
+def test_dd_carries_the_subvolumes_of_a_live_btrfs(tmp_path):
+	"""openSUSE's layout, its root filesystem mounted: the default subvolume is a snapshot's, with @/home beside it, and one
+	snapshot is read-only. To 10.05 the clone held the default one's files alone, as its top, with exit 0. Twice onto one image."""
+	src, dest, mounted, live = [str(tmp_path / name) for name in ('src.img', 'dest.img', 'mounted', 'live')]
+	os.makedirs(mounted)
+	os.makedirs(live)
+	paths = ['@', '@/home', '@/.snapshots', '@/.snapshots/1/snapshot', '@/.snapshots/2/snapshot']
+	content = {'@/home/h': 'h', '@/.snapshots/1/snapshot/r': 'r', '@/.snapshots/2/snapshot/r': 'r'}
+	def subvolumes(*options):
+		return [line.partition(' path ')[2] for line in _run('btrfs', 'subvolume', 'list', *options, mounted).splitlines()]
+	_run('truncate', '-s', '1G', src)
+	_run('sgdisk', '--clear', '--new=1:0:0', '--typecode=1:8300', src)
+	loop = _run('losetup', '--partscan', '--find', '--show', src).strip()
+	try:
+		subprocess.run(['udevadm', 'settle'], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+		_run('mkfs.btrfs', '-q', '-f', f'{loop}p1')
+		_run('mount', f'{loop}p1', mounted)
+		try:
+			for path in paths[:4]:
+				os.makedirs(os.path.dirname(os.path.join(mounted, path)), exist_ok=True)
+				_run('btrfs', 'subvolume', 'create', os.path.join(mounted, path))
+			for path in ('@/home/h', '@/.snapshots/1/snapshot/r'):
+				with open(os.path.join(mounted, path), 'w') as f:
+					f.write(content[path])
+			os.chmod(os.path.join(mounted, '@/home'), 0o751)
+			os.makedirs(os.path.join(mounted, '@/.snapshots/2'))
+			root = os.path.join(mounted, paths[3])
+			_run('btrfs', 'subvolume', 'snapshot', '-r', root, os.path.join(mounted, paths[4]))
+			_run('btrfs', 'subvolume', 'set-default', _run('btrfs', 'inspect-internal', 'rootid', root).strip(), mounted)
+		finally:
+			_run('umount', mounted)
+		_run('mount', f'{loop}p1', live)
+		try:
+			hpcp_py = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'hpcp.py')
+			for again in (False, True):
+				if again:  # (onto the clone as it is, with its subvolumes: _run_hpcp_dd empties the image first)
+					done = subprocess.run([sys.executable, hpcp_py, '-dd', loop, dest], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=900)
+					assert done.returncode == 0, done.stdout.decode('utf-8', 'replace')
+				else:
+					_run_hpcp_dd([], loop, dest)
+				with _first_partition(dest, mounted, '-o', 'ro,subvolid=5'):
+					assert sorted(subvolumes()) == sorted(paths)
+					assert paths[4] in subvolumes('-r') and '@/home' not in subvolumes('-r')
+					found = [os.path.join(directory, name) for directory, _, names in os.walk(mounted) for name in names]
+					assert sorted(os.path.relpath(path, mounted) for path in found) == sorted(content)
+					for path in found:
+						with open(path) as f:
+							assert f.read() == content[os.path.relpath(path, mounted)]
+					assert os.stat(os.path.join(mounted, '@/home')).st_mode & 0o7777 == 0o751
+				with _first_partition(dest, mounted, '-o', 'ro'):
+					assert os.listdir(mounted) == ['r']
+				with _first_partition(dest, mounted, '-o', 'ro,subvol=@/home'):
+					assert os.listdir(mounted) == ['h']
+		finally:
+			_run('umount', live)
+	finally:
+		_run('losetup', '-d', loop)
 		_detach_loops_for_image(dest)
 
 

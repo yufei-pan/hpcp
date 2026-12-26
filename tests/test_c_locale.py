@@ -216,8 +216,9 @@ def test_sgdisk_first_aligned_is_read_in_the_c_locale(monkeypatch):
 		return ['2048'] if command[1] == '--first-aligned-in-largest' else []
 
 	monkeypatch.setattr(hpcp, 'run_command_in_multicmd_with_path_check', recorder)
-	monkeypatch.setattr(hpcp, 'create_loop_device', lambda image: '/dev/loop99')
+	monkeypatch.setattr(hpcp, 'create_loop_device', lambda image, held: '/dev/loop99')
 	monkeypatch.setattr(hpcp, 'write_partition_info', lambda *args: [])
+	monkeypatch.setattr(hpcp, '_write_area', lambda *args: None)
 	infos = {'/dev/src': {'disk_identifier': 'x', 'sector_size': 512}, 'p1': {'size': 1048576}}
 	hpcp.create_partition_table('/tmp/hpcp-test.img', infos, ['p1', '/dev/src'])
 	assert ('--first-aligned-in-largest', {'LC_ALL': 'C'}) in calls

@@ -44,8 +44,7 @@ def _dd_recorders(monkeypatch):
 		return {k: dict(v) for k, v in infos.items()}
 	get_partition_infos.cache_clear = lambda: None   # hpcp's own is cached, and a run's end clears it
 	monkeypatch.setattr(hpcp, 'get_partition_infos', get_partition_infos)
-	monkeypatch.setattr(hpcp, 'resize_image', lambda name, size: steps.append(('resize_image', size)))
-	monkeypatch.setattr(hpcp, 'create_partition_table', lambda *a, **k: steps.append('create_partition_table') or ([], None))
+	monkeypatch.setattr(hpcp, 'create_partition_table', lambda image, *a, **k: steps.append(('create_partition_table', os.path.getsize(image))) or ([], None))
 	monkeypatch.setattr(hpcp, 'create_loop_device', lambda *a, **k: steps.append('create_loop_device') or '/dev/null')
 	monkeypatch.setattr(hpcp, 'detach_loop_device', lambda *a, **k: steps.append('detach_loop_device') or True)
 	monkeypatch.setattr(hpcp, 'get_partitions', lambda *a, **k: steps.append('get_partitions') or [])
@@ -252,7 +251,7 @@ def test_a_lone_size_for_ddr_is_a_list_of_one_and_a_valid_run_goes_on(tmp_path, 
 	steps = _dd_recorders(monkeypatch)
 	monkeypatch.setattr(hpcp, 'validate_dd_source_path', lambda *a, **k: 'src')
 	hpcp.hpcp(['src'], dest_paths=[str(tmp_path / 'img')], dd=True, dd_resize='100G')
-	assert ('resize_image', 100 * 1000 ** 3 + 50 * G + 2 * 1024 ** 2 + hpcp._GPT_STRUCTURE_RESERVE) in steps
+	assert ('create_partition_table', 100 * 1000 ** 3 + 50 * G + 2 * 1024 ** 2 + hpcp._GPT_STRUCTURE_RESERVE) in steps
 
 
 def test_the_valid_rate_limits_and_image_size_still_copy(tmp_path, reset_hpcp_globals):

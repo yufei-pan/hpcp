@@ -1383,8 +1383,8 @@ def test_the_space_warning_of_a_pooled_copy_comes_before_its_cp(tmp_path):
 		rc, output = _logged_run(tmp_path, [str(tmp_path / 'src') + '/', '-d', out + '/', '-j', '4'], pause=2)
 		live, _ = _warnings(output, out)
 		assert len(live) == 1 and b'so it may not fit' in live[0], output[-3000:]
-		# big's cp starts twice (the sparse attempt, then ENOSPC's retry); the first start, wherever it lands: the wrapper's line
-		# often follows an open progress frame, so it does not always start a line.
+		# The start of big's cp, wherever it lands: the wrapper's line often follows an open progress frame, so it does not always
+		# start a line.
 		started = re.search(rb'CP-STARTED [^\n]*/src/big ', output)
 		assert started is not None and output.index(live[0]) < started.start(), output[-3000:]
 
@@ -2368,14 +2368,13 @@ def _start_methods():
 
 
 # Python 3.6 and 3.7 have no sys.unraisablehook: a raise Python drops (a generator the collector closes, a weakref callback, a
-# __del__) is printed by the interpreter itself. limitations.md, "On Python 3.6 and 3.7 an early Ctrl-C can print an
-# `Exception ignored ... KeyboardInterrupt` block" (F8, about 1 early stop in 2,000). Only hpcp's own stop, raised by _stop
+# __del__) is printed by the interpreter itself. limitations.md, "An early stop can print a traceback that means nothing", its
+# first block (F8, about 1 early stop in 2,000). Only hpcp's own stop, raised by _stop
 # after it recorded it, so the run still acts on it (130). The block can follow a progress bar frame on its line.
 _DROPPED_STOP = re.compile(rb'Exception ignored in: [^\n]*\nTraceback \(most recent call last\):\n(?:  [^\n]*\n)*?'
 	rb'  File "[^"\n]*hpcp\.py", line \d+, in _stop\n    raise KeyboardInterrupt\nKeyboardInterrupt(?::[^\n]*)?\n')
 
-# Item (b), 9.90's deferral (docs/limitations.md "On Python 3.6 and 3.7 an early stop with forkserver or spawn can print a worker's
-# EOFError"): a stop's SystemExit lands in an idle worker between a queued job's length and its payload, and the next worker reads
+# The same entry's second block: a stop's SystemExit lands in an idle worker between a queued job's length and its payload, and the next worker reads
 # the payload as a length: 2 early stops in 3,800 on 3.6 in 9.87, 0 in 3,800 in 9.88's review; old, and the run still ends 130.
 # Only that worker's traceback is accepted: _process_worker's call_queue.get ending in EOFError. The line can follow a bar frame.
 _OLD_EOF = re.compile(rb'Process [^\n]*:\nTraceback \(most recent call last\):\n(?:  [^\n]*\n)*?'
@@ -3446,7 +3445,7 @@ def test_a_named_landing_that_turns_into_a_fifo_after_the_look_is_never_written_
 	monkeypatch.setattr(hpcp_mod, 'run_command_in_multicmd_with_path_check', swap_to_link)
 	monkeypatch.setattr(hpcp_mod, 'NAMED_DESTS', frozenset({landing}))
 	try:
-		hpcp_mod._cp_once(str(tmp_path / 'a/f'), landing, '-af', True)
+		hpcp_mod._cp_once(str(tmp_path / 'a/f'), landing, '-af')
 	finally:
 		for fd in readers:
 			os.close(fd)

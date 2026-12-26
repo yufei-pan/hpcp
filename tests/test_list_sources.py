@@ -409,6 +409,25 @@ def test_rme_goes_on_after_a_merge_win(tmp_path, hpcp_mod, reset_hpcp_globals, a
 	assert files(tmp_path / 'out') == {b'x': b'late'}
 
 
+@pytest.mark.parametrize('enes', [False, True], ids=['nb', 'nb-enes'])
+def test_sequential_files_named_one_after_another_share_a_turn(tmp_path, hpcp_mod, reset_hpcp_globals, monkeypatch, enes):
+	"""-nb started a pool for each file of a list, about 23 ms each (2,000 files: 46 s). A directory has a turn of its own, and
+	under -enes, which asks for the room that is left, so has each file."""
+	tree = {b'one': b'1', b'two': b'2', b'd/x': b'x', b'three': b'3'}
+	for name, content in tree.items():
+		write(os.path.join(os.fsencode(tmp_path / 'src'), name), content)
+	turns = []
+	real = hpcp_mod.copy_files_parallel_batch
+	def copy(jobs, *args, **kwargs):
+		turns.append([os.path.basename(src.rstrip(os.sep)) for src, _ in jobs])
+		return real(jobs, *args, **kwargs)
+	monkeypatch.setattr(hpcp_mod, 'copy_files_parallel_batch', copy)
+	assert hpcp_mod.hpcp([str(tmp_path / 'src' / name) for name in ('one', 'two', 'd', 'three')], dest_paths=[str(tmp_path / 'out') + os.sep],
+		max_workers=2, batch=False, exit_not_enough_space=enes) == 0
+	assert turns == ([['one'], ['two'], ['d'], ['three']] if enes else [['one', 'two'], ['d'], ['three']])
+	assert files(tmp_path / 'out') == tree
+
+
 def test_a_file_loses_to_a_directory_before_it(tmp_path):
 	write(tmp_path / 'a/x', 'from dir')
 	write(tmp_path / 'b/a/x', 'from file')
@@ -507,6 +526,53 @@ def test_stored_lists_are_still_sets_of_stripped_lines(hpcp_mod, tmp_path):
 	path = tmp_path / 'stored'
 	path.write_bytes(b'./\n a.txt:abc \n\nlatin\xe9\n')
 	assert hpcp_mod.load_file_list(str(path)) == frozenset(['./', 'a.txt:abc', os.fsdecode(b'latin\xe9')])
+
+
+@pytest.mark.parametrize('flags', [['-nhfl'], []], ids=['names', 'digests'])
+def test_a_name_with_surrounding_whitespace_compares_as_itself_with_a_stored_list(tmp_path, flags):
+	"""Its line was stripped: an Added and a Deleted row for a file that had not changed (with digests for a leading blank only).
+	A blank a person added round a name is still no part of it."""
+	for name in ('trail ', ' lead', ' d /f ', 'plain'):
+		write(tmp_path / 's' / name, name)
+	assert run(['s/', '-fl', 'stored'] + flags, tmp_path)[0] == 0
+	(tmp_path / 'stored').write_bytes((tmp_path / 'stored').read_bytes().replace(b'\nplain', b'\n  plain'))
+	rc, output = run(['s/', '-fl', 'stored', '-cfl'] + flags, tmp_path)
+	assert rc == 0, output[-2000:]
+	assert [line for line in output.splitlines() if b' count: ' in line] == [b'Added (in src, not in dest) count: 0', b'Modified count: 0',
+		b'Deleted (in dest, not in src) count: 0'], output[-2000:]
+
+
+@pytest.mark.parametrize('source', ['.', './'])
+@pytest.mark.parametrize('listing', [[], ['-pfl']], ids=['serial', 'pool'])
+def test_a_list_of_the_working_directory_compares_clean(tmp_path, source, listing):
+	"""A list made of ./ has a line for the directory itself and one made of . has none (as to 10.06): compared with either spelling,
+	neither shows the directory as added or deleted."""
+	write(tmp_path / 's/sub/a', 'a')
+	assert run([source, '-fl', str(tmp_path / 'stored')] + listing, tmp_path / 's')[0] == 0
+	assert (b'./' in (tmp_path / 'stored').read_bytes().split(b'\n')) is (source == './')
+	for other in ('.', './'):
+		rc, output = run([other, '-fl', str(tmp_path / 'stored'), '-cfl'] + listing, tmp_path / 's')
+		assert rc == 0 and b'Added (in src, not in dest) count: 0' in output and b'Deleted (in dest, not in src) count: 0' in output, output[-2000:]
+
+
+def test_a_list_of_the_working_directory_moves_what_it_names_alone(tmp_path):
+	"""A line './' stands for the whole folder with -sfl: a list made of . holds none, so what was made since is left."""
+	write(tmp_path / 'p/a', 'a')
+	write(tmp_path / 'p/sub/b', 'b')
+	assert run(['.', '-nhfl', '-fl', str(tmp_path / 'L')], tmp_path / 'p')[0] == 0
+	write(tmp_path / 'p/newfile', 'new')
+	rc, output = run(['-rf', '-sfl', str(tmp_path / 'L'), '-d', str(tmp_path / 'out') + '/'], tmp_path / 'p')
+	assert rc == 0 and (tmp_path / 'p/newfile').exists() and not (tmp_path / 'out/newfile').exists(), output[-2000:]
+	assert (tmp_path / 'out/sub/b').read_text() == 'b' and not (tmp_path / 'p/a').exists(), output[-2000:]
+
+
+@pytest.mark.parametrize('flags', [[], ['-s'], ['-nb']], ids=['pool', 'serial', 'no-batch'])
+def test_the_files_discovered_are_counted_before_they_are_told(tmp_path, flags):
+	"""'Total files discovered: 0' stood under every copy: the line came before its files were added."""
+	for name in ('a', 'b', 'sub/c'):
+		write(tmp_path / 's' / name, name)
+	rc, output = run(['s/', '-d', 'out/'] + flags, tmp_path)
+	assert rc == 0 and [line for line in output.splitlines() if line.startswith(b'Total files discovered')] == [b'Total files discovered: 3'], output[-2000:]
 
 
 def test_list_bytes_the_filesystem_encoding_refuses_use_the_locale(hpcp_mod, tmp_path, monkeypatch):
@@ -1221,7 +1287,7 @@ def test_a_repeated_directory_keeps_the_existing_file_with_rme(tmp_path, hpcp_mo
 
 # F3, F4: -fl STORED -rme.
 
-def stored_rme(directory, stored='S', extra=()):
+def stored_rme(directory, stored='stored', extra=()):
 	"""hpcp src -fl STORED -rme, answering yes: (rc, what the terminal showed)."""
 	return in_a_terminal(hpcp_command(['src', '-fl', stored, '-rme'] + list(extra)), directory, b'y')
 
@@ -1229,8 +1295,8 @@ def stored_rme(directory, stored='S', extra=()):
 def test_a_stored_list_is_not_split_on_nul(tmp_path):
 	write(tmp_path / 'src/one', '1')
 	write(tmp_path / 'src/two', '2')
-	assert run(['src', '-nhfl', '-fl', 'S'], tmp_path)[0] == 0
-	with open(str(tmp_path / 'S'), 'ab') as f:
+	assert run(['src', '-nhfl', '-fl', 'stored'], tmp_path)[0] == 0
+	with open(str(tmp_path / 'stored'), 'ab') as f:
 		f.write(b'\0')
 	stored_rme(tmp_path)
 	assert files(tmp_path / 'src') == {b'one': b'1', b'two': b'2'}
@@ -1240,7 +1306,7 @@ def test_a_stored_list_with_digests_deletes_only_what_it_does_not_know(tmp_path)
 	write(tmp_path / 'src/one', '1')
 	write(tmp_path / 'src/sub/two', '2')
 	os.symlink('one', str(tmp_path / 'src/lnk'))
-	assert run(['src', '-fl', 'S'], tmp_path)[0] == 0
+	assert run(['src', '-fl', 'stored'], tmp_path)[0] == 0
 	write(tmp_path / 'src/stale', 'x')
 	rc, shown = stored_rme(tmp_path)
 	assert rc == 0 and files(tmp_path / 'src') == {b'one': b'1', b'sub/two': b'2', b'lnk': b'-> one'}
@@ -1249,7 +1315,7 @@ def test_a_stored_list_with_digests_deletes_only_what_it_does_not_know(tmp_path)
 def test_a_stored_list_keeps_a_name_with_a_colon(tmp_path):
 	write(tmp_path / 'src/a:b', '1')
 	write(tmp_path / 'src/c:d:e', '2')
-	assert run(['src', '-fl', 'S'], tmp_path)[0] == 0
+	assert run(['src', '-fl', 'stored'], tmp_path)[0] == 0
 	write(tmp_path / 'src/stale', 'x')
 	stored_rme(tmp_path)
 	assert files(tmp_path / 'src') == {b'a:b': b'1', b'c:d:e': b'2'}
@@ -1266,7 +1332,7 @@ def test_a_stored_list_cannot_tell_a_line_break_in_a_name_from_a_separator(tmp_p
 	write(os.path.join(base, b'src', b'new\nline'), 'n')
 	write(os.path.join(base, b'src', b'ends\r'), 'c')
 	write(tmp_path / 'src/plain', 'p')
-	assert run(['src', '-nhfl', '-fl', 'S'], tmp_path)[0] == 0
+	assert run(['src', '-nhfl', '-fl', 'stored'], tmp_path)[0] == 0
 	write(tmp_path / 'src/stale', 'x')
 	rc, shown = stored_rme(tmp_path)
 	assert files(tmp_path / 'src') == {b'new\nline': b'n', b'ends\r': b'c', b'plain': b'p'}
@@ -1831,7 +1897,7 @@ def _nothing_known(directory, said=True):
 def _tree_and_list(tmp_path, content):
 	write(tmp_path / 'src/one', '1')
 	write(tmp_path / 'src/sub/two', '2')
-	(tmp_path / 'S').write_bytes(content)
+	(tmp_path / 'stored').write_bytes(content)
 	return files(tmp_path / 'src')
 
 
@@ -1852,24 +1918,59 @@ def test_dev_null_as_a_stored_list_deletes_nothing(tmp_path):
 def test_a_list_stored_under_the_other_spelling_matches_nothing_and_deletes_nothing(tmp_path, made, used):
 	write(tmp_path / 'src/a', '1')
 	write(tmp_path / 'src/b', '2')
-	assert run([made, '-fl', 'S'], tmp_path)[0] == 0
+	assert run([made, '-fl', 'stored'], tmp_path)[0] == 0
 	write(tmp_path / 'src/stale', 'x')
-	rc, shown = in_a_terminal(hpcp_command([used, '-fl', 'S', '-rme']), tmp_path, b'y')
+	rc, shown = in_a_terminal(hpcp_command([used, '-fl', 'stored', '-rme']), tmp_path, b'y')
 	assert rc == 212 and files(tmp_path / 'src') == {b'a': b'1', b'b': b'2', b'stale': b'x'}
 	assert _nothing_known(tmp_path)
+
+
+@pytest.mark.parametrize('made, used', [('s/', 's'), ('s', 's/'), ('.', 's')], ids=['slash-then-bare', 'bare-then-slash', 'dot-then-bare'])
+def test_a_list_stored_under_the_other_spelling_that_shares_a_name_deletes_nothing(tmp_path, made, used):
+	"""s/a is a name of s, and of s/ where s/s/a is: 10.05 took the list for this spelling's, and -rf deleted the rest unasked.
+	With the spelling it was made with, the list still deletes what it does not know."""
+	for name in ('a', 'b', 's/a'):
+		write(tmp_path / 's' / name, name)
+	assert run([made, '-fl', str(tmp_path / 'stored')], tmp_path / 's' if made == '.' else tmp_path)[0] == 0
+	write(tmp_path / 's/stale', 'x')
+	tree = {b'a': b'a', b'b': b'b', b's/a': b's/a', b'stale': b'x'}
+	rc, output = run([used, '-fl', 'stored', '-rme', '-rf'], tmp_path)
+	named = os.fsencode(str(tmp_path / 's')) if used == 's/' else b's/'
+	assert rc == 212 and files(tmp_path / 's') == tree and b'to remove them, name it ' + named + b'\n' in output, output[-2000:]
+	del tree[b'stale']
+	rc, output = run([made, '-fl', str(tmp_path / 'stored'), '-rme', '-rf'], tmp_path / 's' if made == '.' else tmp_path)
+	assert rc == 0 and files(tmp_path / 's') == tree, output[-2000:]
+
+
+@pytest.mark.parametrize('made, used', [('s/', 's'), ('s', 's/')], ids=['slash-then-bare', 'bare-then-slash'])
+@pytest.mark.parametrize('listed', ['', 's'], ids=['above', 'below'])
+def test_a_tree_copied_into_itself_is_cleaned_only_by_the_spelling_its_list_was_made_with(tmp_path, made, used, listed):
+	"""s/a and s/b, and s/s/a and s/s/b beside them: as many names fit either spelling of s where one of the two pairs is
+	listed. The other pair is extra, and with the wrong spelling the listed one was."""
+	for name in ('a', 'b'):
+		write(tmp_path / 's' / listed / name, 'listed')
+	assert run([made, '-fl', 'stored'], tmp_path)[0] == 0
+	for name in ('a', 'b'):
+		write(tmp_path / 's' / ('s' if not listed else '') / name, 'extra')
+	tree = files(tmp_path / 's')
+	assert len(tree) == 4
+	rc, output = run([used, '-fl', 'stored', '-rme', '-rf'], tmp_path)
+	assert files(tmp_path / 's') == tree and rc == 212, output[-2000:]
+	rc, output = run([made, '-fl', 'stored', '-rme', '-rf'], tmp_path)
+	assert rc == 0 and files(tmp_path / 's') == {name: content for name, content in tree.items() if content == b'listed'}, output[-2000:]
 
 
 def test_a_stored_list_with_one_matching_name_still_deletes_the_extras(tmp_path):
 	write(tmp_path / 'src/one', '1')
 	write(tmp_path / 'src/stale', 'x')
-	(tmp_path / 'S').write_bytes(b'src/one\n')
+	(tmp_path / 'stored').write_bytes(b'src/one\n')
 	rc, shown = stored_rme(tmp_path)
 	assert rc == 0 and files(tmp_path / 'src') == {b'one': b'1'}
 
 
 def test_a_stored_list_and_an_empty_tree_report_no_such_note(tmp_path):
 	os.makedirs(str(tmp_path / 'src'))
-	(tmp_path / 'S').write_bytes(b'')
+	(tmp_path / 'stored').write_bytes(b'')
 	rc, shown = stored_rme(tmp_path)
 	assert rc == 0 and _nothing_known(tmp_path, False)
 
@@ -2212,12 +2313,7 @@ def test_a_named_file_that_is_the_destination_is_not_landed_on(tmp_path):
 	write(tmp_path / 'a/x', 'A')
 	os.symlink('a', tmp_path / 'ldir')
 	rc, output = run(['a/x', 'ldir/', '-d', 'a/x'], tmp_path)
-	if sys.platform == 'darwin':
-		# macOS refuses at the destination check, 202, where Linux's landing check says 213 (docs/limitations.md): nothing is
-		# written in either.
-		assert rc in (202, 213), output[-2000:]
-	else:
-		assert rc == 213 and b'Destination clash' in output
+	assert rc == 213 and b'Destination clash' in output, output[-2000:]
 	assert files(tmp_path) == {b'a/x': b'A', b'ldir': b'-> a'}
 
 
@@ -3244,9 +3340,7 @@ def test_a_cp_that_fails_says_so_in_lines_and_shows_no_traceback(tmp_path, hpcp_
 	monkeypatch.setattr(hpcp_mod, 'run_command_in_multicmd_with_path_check', cp)
 	assert hpcp_mod.copy_file(str(tmp_path / 'a/x'), [str(tmp_path / 'out/x')])[0] == 0
 	captured = capsys.readouterr()
-	# the retry says what failed and what it tries next, on stdout; the end of the road is the eprint
-	assert 'Error copying' in captured.out and 'Too many levels' in captured.out and 'without sparse' in captured.out
-	assert 'Copy failed' in captured.err
+	assert 'Copy failed' in captured.err and 'Too many levels' in captured.err
 	assert 'Traceback' not in captured.out + captured.err
 
 
@@ -4718,8 +4812,8 @@ def test_a_rename_in_case_on_a_directory_that_keeps_both_names_still_moves(tmp_p
 	write(tmp_path / 'X', 'data')
 	if os.path.lexists(tmp_path / 'x'):
 		# A case-insensitive filesystem (macOS's default APFS): X and x are one file, and the move is refused, 241, nothing
-		# copied or removed, as it must be where each name is not its own (docs/limitations.md, "macOS: a case-only rename by
-		# a move is refused on a case-insensitive APFS"; 9.97: this branch skipped, asserting nothing).
+		# copied or removed, as it must be where each name is not its own (docs/limitations.md, "A case-only rename by a
+		# move is refused where the directory folds case"; 9.97: this branch skipped, asserting nothing).
 		assert _move(hpcp_mod, ['X'], ['x']) == 241
 		assert os.listdir(tmp_path) == ['X'] and (tmp_path / 'X').read_text() == 'data'
 		return
@@ -5070,9 +5164,9 @@ def test_a_last_word_with_a_tilde_is_said_as_written_when_the_prompt_turned_it_d
 
 def test_a_stored_list_with_a_typo_and_rme_names_it_and_deletes_nothing_without_a_terminal(good):
 	write(good / 'ok/extra', 'e')
-	assert run(['ok', '-fl', 'S'], good)[0] == 0
+	assert run(['ok', '-fl', 'stored'], good)[0] == 0
 	write(good / 'ok/later', 'x')
-	rc, output = run(['typo', 'ok', '-fl', 'S', '-rme'], good)
+	rc, output = run(['typo', 'ok', '-fl', 'stored', '-rme'], good)
 	assert rc == 207 and b'Source path not found: typo does not exist' in output, output[-2000:]
 	assert b'Not deleting extra files as stdin is not a tty' in output and (good / 'ok/later').exists() and (good / 'ok/extra').exists()
 

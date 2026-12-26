@@ -35,6 +35,11 @@ def test_plan_dest_images_auto_size_is_one_padded_image(hpcp_mod):
 	assert size % 4096 == 0
 
 
+def test_an_image_above_300_mib_has_room_for_what_an_xfs_keeps_to_itself(hpcp_mod):
+	assert hpcp_mod._plan_dest_images(200 * _MIB, 0) == (1, 260 * _MIB) and hpcp_mod._plan_dest_images(400 * _MIB, 0) == (1, 570 * _MIB)
+	assert hpcp_mod._plan_dest_images(980 * _MIB, 400 * _MIB) == (4, 400 * _MIB)
+
+
 def test_plan_dest_images_larger_requested_keeps_one_aligned_image(hpcp_mod):
 	requested = 80 * _MIB
 	n, size = hpcp_mod._plan_dest_images(12 * _MIB, requested)
@@ -49,6 +54,17 @@ def test_plan_dest_images_splits_without_a_spare_empty_image(hpcp_mod):
 	n, size = hpcp_mod._plan_dest_images(80 * _MIB, 80 * _MIB)
 	assert size == 80 * _MIB
 	assert n == 2
+
+
+@pytest.mark.parametrize('raw, volume, fits', [(3600, 4096, True), (850, 1024, True), (284, 400, True), (285, 400, False)])
+def test_a_volume_holds_a_raw_area_by_the_larger_margin(hpcp_mod, raw, volume, fits):
+	'''A tenth of the volume, or what an xfs keeps to itself where that is more; not both.'''
+	assert (raw <= hpcp_mod._volume_room(volume * _MIB) // _MIB) is fits
+	if fits:
+		hpcp_mod._check_raw_fits_a_volume([raw * _MIB], 2 * volume * _MIB, volume * _MIB)
+	else:
+		with pytest.raises(RuntimeError, match=r'use -dis 401MiB or larger$'):
+			hpcp_mod._check_raw_fits_a_volume([raw * _MIB], 2 * volume * _MIB, volume * _MIB)
 
 
 def test_plan_dest_images_rejects_size_below_slag(hpcp_mod):

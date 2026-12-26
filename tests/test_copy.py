@@ -153,59 +153,66 @@ def test_no_link_tracking_still_creates_symlink(tmp_tree, hpcp_mod, reset_hpcp_g
 	assert os.readlink(tmp_tree.dst / 'link') == 'target.txt'
 
 
-def _fail_sparse_cp(real_run):
-	"""Wrap the command runner so `cp --sparse=...` fails like BSD / macOS cp."""
+def _cp_failing(real_run, times):
+	"""Wrap the command runner so that the first `times` cp commands fail, without a write."""
 	calls = []
 	def fake_run(command, *args, **kwargs):
 		calls.append(list(command))
-		if any(str(arg).startswith('--sparse') for arg in command):
-			raise RuntimeError("Task return code error: cp: illegal option -- -")
+		if len(calls) <= times:
+			raise RuntimeError("Task return code error: cp: Input/output error")
 		return real_run(command, *args, **kwargs)
 	return fake_run, calls
 
 
-def test_copy_file_reports_size_when_sparse_cp_fails(tmp_tree, hpcp_mod, reset_hpcp_globals, require_linux, monkeypatch):
+def test_copy_file_tries_a_failed_cp_once_more_and_reports_the_size(tmp_tree, hpcp_mod, reset_hpcp_globals, require_linux, monkeypatch):
 	src = tmp_tree.add_file('a.bin', os.urandom(300000))
 	dst = str(tmp_tree.dst / 'a.bin')
-	fake_run, calls = _fail_sparse_cp(hpcp_mod.run_command_in_multicmd_with_path_check)
-	monkeypatch.setattr(hpcp_mod, 'cp_supports_sparse', lambda: True)
+	fake_run, calls = _cp_failing(hpcp_mod.run_command_in_multicmd_with_path_check, 1)
 	monkeypatch.setattr(hpcp_mod, 'run_command_in_multicmd_with_path_check', fake_run)
 	size, _, _ = hpcp_mod.copy_file(src, [dst])
 	assert open(dst, 'rb').read() == open(src, 'rb').read()
 	assert size == hpcp_mod.get_file_size(dst) > 0
-	assert any('--sparse=always' in c for c in calls)
+	assert len(calls) == 2 and hpcp_mod.ERRORS == []
 	# a first copy goes through the held landing (/proc/self/fd/N; macOS /dev/fd/N) where cp can write there, else by name
 	# (and on Linux, 10.06, its source as the descriptor hpcp holds it by)
 	held = '/dev/fd/%s' if sys.platform == 'darwin' else '/proc/self/fd/%s'
 	assert all(given in (path, held % given.rpartition('/')[2]) for given, path in zip(calls[-1][-2:], (src, dst))), calls[-1]
-	assert '--sparse=always' not in calls[-1]
 
 
-def test_copy_file_sparse_fallback_writes_only_one_dest(tmp_tree, hpcp_mod, reset_hpcp_globals, require_linux, monkeypatch):
+def test_copy_file_with_two_destinations_writes_only_one(tmp_tree, hpcp_mod, reset_hpcp_globals, require_linux, monkeypatch):
 	src = tmp_tree.add_file('a.bin', os.urandom(4096))
 	alt = tmp_tree.root / 'dst2'
 	alt.mkdir()
 	d1 = str(tmp_tree.dst / 'a.bin')
 	d2 = str(alt / 'a.bin')
 	hpcp_mod.RANDOM_DESTINATION_SELECTION = False
-	fake_run, _ = _fail_sparse_cp(hpcp_mod.run_command_in_multicmd_with_path_check)
-	monkeypatch.setattr(hpcp_mod, 'cp_supports_sparse', lambda: True)
+	fake_run, calls = _cp_failing(hpcp_mod.run_command_in_multicmd_with_path_check, 2)  # (both of the first pass)
 	monkeypatch.setattr(hpcp_mod, 'run_command_in_multicmd_with_path_check', fake_run)
 	size, _, _ = hpcp_mod.copy_file(src, [d1, d2])
-	assert size > 0
+	assert size > 0 and len(calls) == 3
 	assert os.path.isfile(d1)
 	assert not os.path.exists(d2)
 
 
-def test_copy_file_omits_sparse_flag_when_cp_lacks_it(tmp_tree, hpcp_mod, reset_hpcp_globals, require_linux, monkeypatch):
+def test_copy_file_gives_up_after_two_attempts(tmp_tree, hpcp_mod, reset_hpcp_globals, require_linux, monkeypatch, capsys):
 	src = tmp_tree.add_file('a.bin', os.urandom(4096))
-	dst = str(tmp_tree.dst / 'a.bin')
-	fake_run, calls = _fail_sparse_cp(hpcp_mod.run_command_in_multicmd_with_path_check)
-	monkeypatch.setattr(hpcp_mod, 'cp_supports_sparse', lambda: False)
+	fake_run, calls = _cp_failing(hpcp_mod.run_command_in_multicmd_with_path_check, 9)
 	monkeypatch.setattr(hpcp_mod, 'run_command_in_multicmd_with_path_check', fake_run)
-	size, _, _ = hpcp_mod.copy_file(src, [dst])
-	assert size > 0
-	assert len(calls) == 1 and '--sparse=always' not in calls[0]
+	assert hpcp_mod.copy_file(src, [str(tmp_tree.dst / 'a.bin')])[0] == 0
+	assert len(calls) == 2 and hpcp_mod.get_rc_from_error() == 190
+	assert capsys.readouterr().err.count('Input/output error') == 1
+
+
+@pytest.mark.parametrize('room', [True, False])
+def test_the_last_attempt_asks_what_a_retry_would(tmp_tree, hpcp_mod, reset_hpcp_globals, require_linux, monkeypatch, room):
+	# (Where the room looks short there is one attempt: a filesystem that keeps no owners is asked about before it, not after it failed.)
+	src = tmp_tree.add_file('a.bin', 'a')
+	asked, real = [], hpcp_mod._takes_data_only
+	monkeypatch.setattr(hpcp_mod, '_takes_data_only', lambda *args, again: asked.append(again) or real(*args, again=again))
+	if not room:
+		monkeypatch.setattr(hpcp_mod, 'get_free_space_bytes', lambda path: 0)
+	assert hpcp_mod.copy_file(src, [str(tmp_tree.dst / 'a.bin')])[0] > 0
+	assert asked == [not room] and not [error for error in hpcp_mod.ERRORS if not error.startswith('Space warning')]
 
 
 def test_copy_file_skips_identical_small_file_on_rerun(tmp_tree, hpcp_mod, reset_hpcp_globals, require_linux):

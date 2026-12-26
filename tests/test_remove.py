@@ -1014,6 +1014,10 @@ def test_a_landing_that_is_the_source_holds_it_only_through_another_name(tmp_pat
 	_write(str(tmp_path / 'a/f'), 'data')
 	os.symlink('a', str(tmp_path / 'out'))
 	assert 'is the source itself' in _not_held(hpcp_mod, tmp_path, ['a/f'])[str(tmp_path / 'a/f')]
+	# Two names of one file in a: each landing is its own source's name, and the removal of both would leave nothing. 10.05
+	# took the second name for one that stays.
+	os.link(str(tmp_path / 'a/f'), str(tmp_path / 'a/g'))
+	assert sorted(_not_held(hpcp_mod, tmp_path, ['a/f', 'a/g'])) == [str(tmp_path / 'a/f'), str(tmp_path / 'a/g')]
 	os.unlink(str(tmp_path / 'out'))
 	os.makedirs(tmp_path / 'out')
 	os.link(str(tmp_path / 'a/f'), str(tmp_path / 'out/f'))

@@ -321,16 +321,14 @@ import fcntl, os, signal, sys, time
 fd = os.open(sys.argv[1], os.O_RDONLY)
 def give_up(signum, frame):
 	fcntl.fcntl(fd, fcntl.F_SETLEASE, fcntl.F_UNLCK)
-	sys.stdout.write('released\n')
-	sys.stdout.flush()
+	os.write(1, b'released\n')  # (not sys.stdout: the break can come while it still flushes 'held')
 signal.signal(signal.SIGIO, give_up)
 try:
 	fcntl.fcntl(fd, fcntl.F_SETLEASE, fcntl.F_RDLCK)
 except OSError as e:
 	sys.stdout.write('no lease: %s\n' % e)
 	sys.exit(0)
-sys.stdout.write('held\n')
-sys.stdout.flush()
+os.write(1, b'held\n')
 time.sleep(30)
 '''
 

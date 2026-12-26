@@ -268,6 +268,21 @@ def test_a_move_onto_a_bind_mount_of_itself_is_refused(tmp_path, hpcp_mod, reset
 		assert (src / 'f').read_text() == 'keep'
 
 
+def test_a_move_keeps_what_lands_on_itself_through_a_bind_below_the_destination(tmp_path, hpcp_mod, reset_hpcp_globals):
+	"""out/deep shows src/deep, which no look before the copy sees: every file there lands on itself. f and g are one file, and
+	10.05 took each for a name that keeps the other: both went, exit 0."""
+	src, out = tmp_path / 'src', tmp_path / 'out'
+	(src / 'deep').mkdir(parents=True)
+	(src / 'deep' / 'f').write_text('keep')
+	os.link(str(src / 'deep' / 'f'), str(src / 'deep' / 'g'))
+	(src / 'deep' / 'one').write_text('one')
+	(src / 'top').write_text('top')
+	with _mounted(out / 'deep', bind_source=src / 'deep'):
+		assert hpcp_mod.hpcp([str(src) + '/'], dest_paths=[str(out) + '/'], remove_force=True, batch=True) == 213
+		assert sorted(os.listdir(str(src / 'deep'))) == ['f', 'g', 'one'] and (src / 'deep' / 'g').read_text() == 'keep'
+		assert (out / 'top').read_text() == 'top' and not (src / 'top').exists()
+
+
 def test_a_landing_through_a_bind_mount_is_a_landing(tmp_path):
 	"""m2 is m1 by another path: d1/x and m2/d1/x both land on m1/d1/x, and the second is the first's source."""
 	run = lambda: subprocess.run([sys.executable, HPCP, 'd1', 'm2/d1/', '-d', 'm1/', '-rf', '-s'], cwd=str(tmp_path), stdin=subprocess.DEVNULL,

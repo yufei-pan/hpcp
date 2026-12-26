@@ -189,11 +189,9 @@ def test_997_a_second_stop_while_the_lines_are_written_does_not_cut_them(capsys,
 
 @posix_only
 def test_997_a_copy_job_s_own_lines_go_back_with_its_task(tmp_path, capsys, monkeypatch, reset_hpcp_globals):
-	# A copy that fails at its last destination says 'Error copying ...' and 'Trying to copy ... without sparse' on stdout, a
-	# link below a destination replaced by a directory says so in a Note, and a crash that is no OSError prints its traceback:
+	# A link below a destination replaced by a directory says so in a Note, and a crash that is no OSError prints its traceback:
 	# 9.96 printed each where the worker was.
 	_write(tmp_path / 'src' / 'f')
-	_write(tmp_path / 'blob', 'b')
 	os.makedirs(str(tmp_path / 'dst' / 'elsewhere'))
 	os.symlink('elsewhere', str(tmp_path / 'dst' / 'sub'))
 	monkeypatch.setattr(hpcp, '_IN_TASK', True)
@@ -201,7 +199,7 @@ def test_997_a_copy_job_s_own_lines_go_back_with_its_task(tmp_path, capsys, monk
 	monkeypatch.setattr(hpcp, 'RUN_ID', '997-own-lines')
 	monkeypatch.setattr(hpcp, 'NAMED_IDS', hpcp._named_ids(hpcp.NAMED_DESTS))
 	try:
-		hpcp.copy_file(str(tmp_path / 'src' / 'f'), [str(tmp_path / 'blob' / 'f')])  # a file on the way: cp fails
+
 		hpcp.copy_file(str(tmp_path / 'src' / 'f'), [str(tmp_path / 'dst' / 'sub' / 'f')])  # the link becomes a directory
 		def crash(*args, **kwargs):
 			raise RuntimeError('stand-in')
@@ -213,8 +211,7 @@ def test_997_a_copy_job_s_own_lines_go_back_with_its_task(tmp_path, capsys, monk
 	del hpcp._TASK_LINES[:]
 	assert capsys.readouterr() == ('', ''), kept
 	out = [text for stream, text in kept if stream == 'out']
-	assert any(text.startswith('Error copying %s' % (tmp_path / 'src' / 'f')) for text in out), kept
-	assert any(text.startswith('Trying to copy from ') and text.endswith(' without sparse\n') for text in out), kept
+
 	assert any(text.startswith('Note: %s was a link to elsewhere and is now a directory' % (tmp_path / 'dst' / 'sub')) for text in out), kept
 	assert any(text.startswith('Traceback (most recent call last):') and 'RuntimeError: stand-in' in text for text in out), kept
 	assert os.path.isfile(str(tmp_path / 'dst' / 'sub' / 'f')) and os.listdir(str(tmp_path / 'dst' / 'elsewhere')) == []
@@ -402,12 +399,30 @@ def test_997_a_running_listing_job_s_links_show_under_links(tmp_path):
 
 # ---- 3. The pool's start ----
 
-def test_997_python_3_6_makes_no_live_counts_its_spawned_workers_cannot_find(monkeypatch):
-	# On 3.6 a worker that does not fork gets no slot (3.6's Array takes no 'q'), so it has no row of the live counts: 9.96 made
-	# the Array all the same, a temporary-file arena for nothing.
-	monkeypatch.setattr(hpcp.multiprocessing, 'get_start_method', lambda *args, **kwargs: 'spawn')
-	monkeypatch.setattr(hpcp.sys, 'version_info', (3, 6, 15, 'final', 0))
-	assert hpcp._new_live(4) is None
+_SPAWNED_COUNTS = '''
+import multiprocessing, os, sys
+if __name__ == '__main__':
+	multiprocessing.set_start_method('spawn')  # Windows's only start method
+	sys.path.insert(0, %(root)r)
+	import hpcp
+	live = hpcp._new_live(2)
+	with hpcp._pool(2, rate=(None, 0, 0, live)) as executor:
+		job = hpcp._submit_task(executor, hpcp.get_file_list_serial, %(tree)r, recurse=False, known_dir=True, show=False)
+		files = hpcp._task_result(job, None, 'Listing error')[0]
+		print('listed', len(files), 'counted', hpcp._live_sum(live), 'slots', len(executor._states()) > 0)
+'''
+
+
+def test_997_a_spawned_worker_has_a_slot_and_live_counts_on_every_python(tmp_path):
+	# To 10.05 a Python 3.6 pool worker that does not fork got no slot (3.6's Array takes no 'q', so none was made), and so no
+	# row of the live counts: a -pfl listing's line stood still until each job returned (Windows). A job's last publish comes
+	# before its result, so the counts are there once it is read.
+	for index in range(5):
+		_write(tmp_path / 'tree' / ('f%d' % index))
+	code = _SPAWNED_COUNTS % {'root': os.path.dirname(HPCP), 'tree': str(tmp_path / 'tree')}
+	done = subprocess.run([sys.executable, '-c', code], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
+	output = done.stdout.decode('utf-8', 'replace')
+	assert 'listed 5 counted 5 slots True' in output, output[-3000:]
 
 
 def test_997_without_a_temporary_directory_the_fork_server_gives_way_to_fork(monkeypatch):

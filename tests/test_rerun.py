@@ -104,16 +104,22 @@ def test_an_identical_file_costs_few_calls(copied, monkeypatch):
 
 
 @posix_only
-def test_a_rewrite_in_place_costs_few_calls(copied, monkeypatch):
+@pytest.mark.parametrize('kernel', ['this', pytest.param('3.10', marks=pytest.mark.skipif(not sys.platform.startswith('linux'), reason='needs Linux'))])
+def test_a_rewrite_in_place_costs_few_calls(copied, monkeypatch, kernel):
 	# 9.86: 25.6 a file. 10.05 12.5, 10.06 14.5 (15.5 as root, which asks the source for its capability): the source is held
-	# and passed to cp, as in a first copy (below).
+	# and passed to cp, as in a first copy (below). 3.10, whose tmpfs does not name access lists: where the copy lies is asked,
+	# by the device that hpcp has from its look (no stat), and where the source lies is not, as nothing is to be removed.
+	asked = []
+	if kernel == '3.10':
+		monkeypatch.setattr(hpcp, '_ACLS_UNLISTED', True)
+		monkeypatch.setattr(hpcp, '_mount_type', lambda dev: asked.append(dev) or 'xfs')
 	src, out, files = copied
 	for path in files:
 		with open(path, 'a') as handle:
 			handle.write('y')
 	with _counting(monkeypatch) as counts:
 		_copy_each(files, src, out, 'rewrite')
-	assert sum(counts.values()) / len(files) <= 15 + (os.geteuid() == 0), counts
+	assert sum(counts.values()) / len(files) <= 15 + (os.geteuid() == 0) and len(asked) == (len(files) if kernel == '3.10' else 0), (counts, asked)
 	assert all(open(path).read() == open(os.path.join(out, os.path.relpath(path, src))).read() for path in files)
 
 

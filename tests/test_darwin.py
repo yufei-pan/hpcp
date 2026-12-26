@@ -140,6 +140,23 @@ def test_cp_writes_what_hpcp_holds_through_dev_fd(root, fresh, monkeypatch, case
 		assert named == landing, seen
 
 
+@pytest.mark.parametrize('beside', [False, True], ids=['default', '-wb'])
+def test_a_locked_file_over_its_locked_copy_leaves_no_unfinished_copy(root, fresh, monkeypatch, beside):
+	# 10.07: cp -a gives the new copy the source's lock (uchg), and it could not be removed when the old one refused the rename.
+	src, landing = write(os.path.join(root, 'a/x'), 'new content'), write(os.path.join(root, 'out/x'), 'old')
+	monkeypatch.setattr(hpcp, 'WRITE_BESIDE', beside)
+	try:
+		for path in (src, landing):
+			os.chflags(path, stat.UF_IMMUTABLE)
+		_copy_file(monkeypatch, src, landing)
+		assert os.listdir(os.path.join(root, 'out')) == ['x'] and read(landing) == 'old' and hpcp.get_rc_from_error() == 190
+		assert os.lstat(src).st_flags & os.lstat(landing).st_flags & stat.UF_IMMUTABLE
+	finally:
+		for folder in ('a', 'out'):
+			for name in os.listdir(os.path.join(root, folder)):
+				os.chflags(os.path.join(root, folder, name), 0)  # (or pytest cannot remove its folder)
+
+
 # ---- H: a rewrite in place ends as cp by name ends it
 
 def _decorated(path):

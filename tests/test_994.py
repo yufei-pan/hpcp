@@ -312,17 +312,35 @@ def test_994_a_destination_that_is_a_file_gets_no_mounted_dir_hint(tmp_path, cas
 	# hpcp a/x ldir/ -d a/x (ldir a link to a) and hpcp y z -d f (f a plain file): with more than one source the destination
 	# gets a trailing separator, its making meets the file, and 9.93 printed "Destination path ... may be a mounted dir" and
 	# "Continuing without creating dest folder..." though nothing there is a directory. 9.94 leaves it to what comes after
-	# (213 at the landing check on Linux, 202 on macOS; 190 for the copy into a file, or 202 on macOS, whose mkdir of f/
-	# says ENOTDIR, which the destination loop takes for a destination it cannot make). Each platform's own code (9.97: the
-	# link case took either code on both; docs/limitations.md, "`hpcp a/x ldir/ -d a/x`: exit 213 on Linux, 202 on macOS").
+	# (213 at the landing check; 190 for the copy into a file). On macOS both exited 202 to 10.05: see the next test.
 	for name, text in (('a/x', 'A'), ('y', 'Y'), ('z', 'Z'), ('f', 'F')):
 		_write(str(tmp_path / name), text)
 	os.symlink('a', str(tmp_path / 'ldir'))
 	args = ['a/x', 'ldir/', '-d', 'a/x'] if case == 'link-to-the-file-s-directory' else ['y', 'z', '-d', 'f']
 	rc, output = _cli(args, tmp_path)
 	assert 'may be a mounted dir' not in output and 'Continuing without creating dest folder' not in output, output[-2000:]
-	assert rc == (202 if __import__('sys').platform == 'darwin' else 213 if case == 'link-to-the-file-s-directory' else 190), output[-2000:]
+	assert rc == (213 if case == 'link-to-the-file-s-directory' else 190), output[-2000:]
 	assert _read(str(tmp_path / 'a/x')) == 'A' and _read(str(tmp_path / 'f')) == 'F'
+
+
+@posix_only
+@pytest.mark.parametrize('sources,dest,code', [(['a/x', 'ldir/'], 'a/x', 213), (['y', 'z'], 'f', 190)])
+def test_a_destination_that_is_a_file_gives_one_exit_code_whatever_mkdir_says(tmp_path, monkeypatch, reset_hpcp_globals, sources, dest, code):
+	# macOS's mkdir of f/, f a file, says ENOTDIR where Linux's says EEXIST: to 10.05 the destination loop took that for a
+	# destination it cannot make ("cannot make f/ (Not a directory), ignoring it") and the run ended 202. macOS's answer forced.
+	for name in ('a/x', 'y', 'z', 'f'):
+		_write(str(tmp_path / name), name)
+	os.symlink('a', str(tmp_path / 'ldir'))
+	monkeypatch.chdir(tmp_path)
+	real = os.mkdir
+
+	def mkdir(path, *args, **kwargs):
+		if str(path).endswith(os.sep) and os.path.lexists(str(path).rstrip(os.sep)):
+			raise NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), path)
+		return real(path, *args, **kwargs)
+	monkeypatch.setattr(os, 'mkdir', mkdir)
+	assert hpcp.hpcp(list(sources), [dest], single_thread=True, max_workers=1, batch=True) == code
+	assert _read('a/x') == 'a/x' and _read('f') == 'f'
 
 
 @pytest.mark.skipif(not (3, 9) <= __import__('sys').version_info < (3, 12), reason='3.9 to 3.11: a forkserver or spawn pool '

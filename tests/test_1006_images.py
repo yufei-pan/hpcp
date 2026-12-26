@@ -34,9 +34,10 @@ class _Tools:
 	held then (held). A path below /dev/fakedisk is a block device that is there."""
 	def __init__(self, monkeypatch, answers=None, unmountable=(), fill=None):
 		self.commands, self.mounted, self.above, self.held = [], {}, [], {}
-		self.answers = dict({'losetup': self.attach, 'truncate': self.make}, **(answers or {}))
-		self.unmountable, self.fill, self.loops = unmountable, fill or {}, 0
-		real_ismount, real_exists, real_block = os.path.ismount, os.path.exists, hpcp.pathlib.Path.is_block_device
+		self.answers = dict({'losetup': self.attach}, **(answers or {}))
+		self.unmountable, self.fill, self.loops, self.files = unmountable, fill or {}, 0, {}
+		real_ismount, real_exists, real_block, real_lstat = os.path.ismount, os.path.exists, hpcp.pathlib.Path.is_block_device, os.lstat
+		node = os.stat_result((stat.S_IFBLK | 0o660, 0, 0, 1, 0, 0, 0, 0, 0, 0))
 		def disk(path):
 			return os.path.realpath(str(path)).startswith('/dev/fakedisk')
 		self.real = hpcp.run_command_in_multicmd_with_path_check
@@ -45,20 +46,21 @@ class _Tools:
 		monkeypatch.setattr(os.path, 'ismount', lambda path: str(path).rstrip(os.sep) in self.mounted or real_ismount(path))
 		monkeypatch.setattr(os.path, 'exists', lambda path: disk(path) or real_exists(path))
 		monkeypatch.setattr(hpcp.pathlib.Path, 'is_block_device', lambda path: disk(path) or real_block(path))
+		monkeypatch.setattr(os, 'lstat', lambda path, **how: node if str(path).startswith('/dev/fakedisk') else real_lstat(path, **how))
 		monkeypatch.setattr(hpcp, 'get_partitions', lambda device: [])
 		monkeypatch.setattr(hpcp, 'get_largest_partition', lambda device: device)
 		monkeypatch.setattr(hpcp, '_device_number', lambda device: (250, 250))
+		monkeypatch.setattr(hpcp, '_loop_holds', lambda loop, fd: os.path.samestat(self.files[loop], os.fstat(fd)))
 		monkeypatch.setattr(hpcp.os, 'geteuid', lambda: 0)
 
 	def attach(self, command):
 		if '--show' not in command:
 			return []
+		loop = '/dev/fakeloop%d' % self.loops
 		self.loops += 1
-		return ['/dev/fakeloop%d' % (self.loops - 1)]
-
-	def make(self, command):
-		open(command[-1], 'ab').close()
-		return []
+		if os.path.exists(command[-1]):
+			self.files[loop] = os.stat(command[-1])  # (what the name leads to is what the real one opens)
+		return [loop]
 
 	def run(self, command, **kwargs):
 		command = list(command)
@@ -382,7 +384,7 @@ def _disk_copy(monkeypatch, source, dest):
 
 
 def _written(fake):
-	return [command[0] for command in fake.commands if command[0] in ('truncate', 'sgdisk', 'dd', 'mkfs')]
+	return [command[0] for command in fake.commands if command[0] in ('sgdisk', 'dd', 'mkfs')]
 
 
 def test_1006_a_disk_copy_into_an_image_that_is_attached_writes_nothing(tmp_path, tools, clock, monkeypatch):
@@ -489,7 +491,7 @@ def _split_image(tmp_path, monkeypatch):
 	mounts, loops = [], []
 	image = str(tmp_path / 'v.img')
 	first = hpcp.get_dest_from_image(image, mounts, loops)[1]
-	return lambda: hpcp.create_image(image, first, loops, [str(tmp_path / 'src')], mounts, max_workers=1, dest_image_size=80 * MIB), mounts
+	return lambda **how: hpcp.create_image(image, first, loops, [str(tmp_path / 'src')], mounts, max_workers=1, dest_image_size=80 * MIB, **how), mounts
 
 
 @pytest.mark.parametrize('there', ['a file', 'a link'])
@@ -551,7 +553,7 @@ def test_1006_a_link_that_is_there_before_a_new_image_is_written_through(tmp_pat
 	tools()
 	make, mounts = _split_image(tmp_path, monkeypatch)
 	os.symlink('elsewhere.img', str(tmp_path / 'v.img'))
-	assert len(make()) == 2
+	assert len(make(leads_to=hpcp._followed(str(tmp_path / 'v.img')))) == 2
 	assert sorted(os.listdir(str(tmp_path))) == ['elsewhere.img', 'v.img', 'v_1.img'] and os.path.islink(str(tmp_path / 'v.img'))
 	hpcp.clean_up(mounts, [])
 

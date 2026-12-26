@@ -5,10 +5,12 @@ import errno
 import io
 import itertools
 import os
+import shutil
 import stat
 import struct
 import subprocess
 import sys
+import tempfile
 
 import pytest
 
@@ -890,6 +892,152 @@ def test_a_directory_s_acl_goes_with_it_and_a_rerun_sets_nothing(tmp_path, reset
 	monkeypatch.setattr(os, 'fchmod', lambda fd, mode: changes.append(mode) or real_fchmod(fd, mode))
 	_sync(src, tmp_path / 'out')
 	assert changes == [] and not hpcp.ERRORS, (changes, hpcp.ERRORS)
+
+
+@pytest.fixture
+def unlisted(tmp_path, monkeypatch):
+	"""tmp_path/src as on CentOS 7's tmpfs (kernel 3.10): listxattr leaves the POSIX ACLs out, and getxattr gives them. Returns what was
+	asked by name."""
+	asked, real_list, real_get = [], os.listxattr, os.getxattr
+	source = os.path.realpath(str(tmp_path / 'src'))
+	def listed(path, **how):
+		where = os.path.realpath('/proc/self/fd/%d' % path if isinstance(path, int) else path)
+		return [name for name in real_list(path, **how) if 'posix_acl' not in name or not where.startswith(source)]
+	def get(path, name, **how):
+		if 'posix_acl' in name:
+			asked.append(name)
+		return real_get(path, name, **how)
+	monkeypatch.setattr(os, 'listxattr', listed)
+	_xattr_calls(monkeypatch, listxattr=listed, getxattr=get)
+	monkeypatch.setattr(hpcp, '_ACLS_UNLISTED', True)
+	monkeypatch.setattr(hpcp, '_mount_type', lambda dev: 'tmpfs')
+	return asked
+
+
+@linux_only
+def test_a_directory_s_acls_go_with_it_from_a_tmpfs_that_does_not_name_them(tmp_path, reset_hpcp_globals, unlisted):
+	# (To 10.06 the copy had neither, and its group what is the ACL's mask in the mode.)
+	src = _shared_directory(tmp_path / 'src')
+	os.setxattr(str(src), 'system.posix_acl_default', _SHARED)
+	for _ in range(2):
+		said = _sync(src, tmp_path / 'out')
+		assert [os.getxattr(str(tmp_path / 'out'), name) for name in ('system.posix_acl_access', 'system.posix_acl_default')] == [_SHARED, _SHARED]
+		assert mode_of(tmp_path / 'out') == 0o750 and 'takes no POSIX ACLs' not in said and not hpcp.ERRORS, hpcp.ERRORS
+
+
+@linux_only
+@pytest.mark.parametrize('content', [b'same', b'other'], ids=['rerun', 'rewrite'])
+def test_a_file_keeps_an_acl_that_its_source_s_filesystem_does_not_name(tmp_path, copy, unlisted, content):
+	# (cp -a gave it to the first copy; to 10.06 the rerun, or the rewrite, then took it off as a stale one.)
+	src = write(tmp_path / 'src' / 'f', b'same')
+	try:
+		os.setxattr(src, 'system.posix_acl_access', _SHARED)
+	except OSError as e:
+		pytest.skip('no POSIX ACLs here (%s)' % e)
+	out = tmp_path / 'out' / 'f'
+	os.makedirs(str(out.parent))
+	copy(src, out)
+	if not any(name == 'system.posix_acl_access' for name in _real_names(out)):
+		pytest.skip('cp here carries no ACL')
+	if content == b'other':  # (a source that is written again is no rerun: its copy is rewritten, and the skip check settles nothing)
+		write(src, content)
+	copy(src, out)
+	assert read(out) == content and os.getxattr(str(out), 'system.posix_acl_access') == _SHARED and not hpcp.ERRORS, hpcp.ERRORS
+
+
+def _real_names(path):
+	"""The names of path's ACLs, asked one by one."""
+	found = []
+	for name in ('system.posix_acl_access', 'system.posix_acl_default'):
+		with contextlib.suppress(OSError):
+			os.getxattr(str(path), name)
+			found.append(name)
+	return found
+
+
+@linux_only
+@pytest.mark.parametrize('kernel, holds, calls', [(True, 'tmpfs', 4), (True, 'xfs', 0), (False, 'tmpfs', 0)], ids=['3.10-tmpfs', '3.10-xfs', 'newer'])
+def test_only_an_old_kernel_s_tmpfs_is_asked_for_acls_by_name(tmp_path, reset_hpcp_globals, unlisted, monkeypatch, kernel, holds, calls):
+	# (two for the source and, on such a tmpfs as the destination, two for the copy)
+	monkeypatch.setattr(hpcp, '_ACLS_UNLISTED', kernel)
+	monkeypatch.setattr(hpcp, '_mount_type', lambda dev: holds)
+	folders = [tmp_path / 'src' / ('d%d' % number) for number in range(20)]
+	for folder in folders:
+		folder.mkdir(parents=True)
+	for _ in range(2):
+		del unlisted[:]
+		for folder in folders:
+			_sync(folder, tmp_path / 'out' / folder.name)
+		assert len(unlisted) == calls * len(folders)
+
+
+@pytest.fixture
+def unnamed(tmp_path, monkeypatch):
+	"""All below tmp_path as on CentOS 7's tmpfs, the destinations too. Returns the names that a run set, and with a '-' those it removed."""
+	changes, real_list, real_set, real_remove = [], os.listxattr, os.setxattr, os.removexattr
+	below = os.path.realpath(str(tmp_path))
+	def listed(path, **how):
+		where = os.path.realpath('/proc/self/fd/%d' % path if isinstance(path, int) else path)
+		return [name for name in real_list(path, **how) if 'posix_acl' not in name or not where.startswith(below)]
+	monkeypatch.setattr(os, 'listxattr', listed)
+	_xattr_calls(monkeypatch, listxattr=listed, setxattr=lambda path, name, value, **how: changes.append(name) or real_set(path, name, value, **how),
+		removexattr=lambda path, name, **how: changes.append('-' + name) or real_remove(path, name, **how))
+	monkeypatch.setattr(hpcp, '_ACLS_UNLISTED', True)
+	monkeypatch.setattr(hpcp, '_mount_type', lambda dev: 'tmpfs')
+	return changes
+
+
+@linux_only
+def test_a_directory_on_a_tmpfs_destination_that_names_no_acls_has_its_list_kept_and_taken_off(tmp_path, reset_hpcp_globals, unnamed):
+	# (To 10.06 each rerun set the list again, and one taken off the source stayed on the copy.)
+	src = _shared_directory(tmp_path / 'src')
+	said = _sync(src, tmp_path / 'out')
+	assert mode_of(tmp_path / 'out') == 0o750 and 'takes no POSIX ACLs' not in said and not hpcp.ERRORS, (said, hpcp.ERRORS)
+	del unnamed[:]
+	_sync(src, tmp_path / 'out')
+	assert unnamed == [] and os.getxattr(str(tmp_path / 'out'), 'system.posix_acl_access') == _SHARED
+	os.removexattr(str(src), 'system.posix_acl_access')
+	_sync(src, tmp_path / 'out')
+	assert _real_names(tmp_path / 'out') == [] and not hpcp.ERRORS, (unnamed, hpcp.ERRORS)
+
+
+@linux_only
+@pytest.mark.parametrize('content', [b'same', b'other'], ids=['rerun', 'rewrite'])
+def test_a_file_on_a_tmpfs_destination_that_names_no_acls_keeps_its_list_or_loses_it(tmp_path, copy, unnamed, content):
+	# (What its source has, a rerun sets no second time; what its source has no longer, the rerun or the rewrite takes off.)
+	src = write(tmp_path / 'src' / 'f', b'same')
+	try:
+		os.setxattr(src, 'system.posix_acl_access', _SHARED)
+	except OSError as e:
+		pytest.skip('no POSIX ACLs here (%s)' % e)
+	out = tmp_path / 'out' / 'f'
+	os.makedirs(str(out.parent))
+	copy(src, out)
+	if _real_names(out) != ['system.posix_acl_access']:
+		pytest.skip('cp here carries no ACL')
+	del unnamed[:]
+	copy(src, out)
+	assert unnamed == [] and not hpcp.ERRORS, (unnamed, hpcp.ERRORS)
+	os.removexattr(src, 'system.posix_acl_access')
+	if content != b'same':  # (a source that is written again is no rerun: its copy is rewritten, and the skip check settles nothing)
+		write(src, content)
+	copy(src, out)
+	assert read(out) == content and _real_names(out) == [] and not hpcp.ERRORS, (unnamed, hpcp.ERRORS)
+
+
+@linux_only
+def test_acls_go_from_the_tmpfs_that_is_here(tmp_path, reset_hpcp_globals):
+	'''With this kernel's own answers: on CentOS 7 its tmpfs does not name them.'''
+	if not (os.path.isdir('/dev/shm') and os.access('/dev/shm', os.W_OK)):
+		pytest.skip('no /dev/shm here')
+	above = type(tmp_path)(tempfile.mkdtemp(prefix='hpcp-acl-', dir='/dev/shm'))
+	try:
+		src = _shared_directory(above / 'src')
+		_sync(src, tmp_path / 'out')
+		assert _real_names(tmp_path / 'out') == ['system.posix_acl_access'] and mode_of(tmp_path / 'out') == 0o750
+		assert os.getxattr(str(tmp_path / 'out'), 'system.posix_acl_access') == _SHARED and not hpcp.ERRORS, hpcp.ERRORS
+	finally:
+		shutil.rmtree(str(above))
 
 
 # ---- links

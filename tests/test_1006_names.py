@@ -596,7 +596,7 @@ def test_a_pattern_for_any_depth_holds_in_a_relative_folder(tmp_path, step, out,
 	# (As by the full path. 10.05 took './out' at its prompt as it was typed, so there '*/out/keep/*' held for the last word.)
 	for name in ('out/keep/precious', 'out/a', 'out/extra', 'src/a'):
 		write(tmp_path / 'w' / name)
-	write(tmp_path / 'LIST', 'a:\nout/a:\n')
+	write(tmp_path / 'LIST', 'out/a:\n' if out.endswith('out') else 'a:\n')
 	words = [str(tmp_path / 'w' / 'src') + '/', '-d', out] if step == 'mirror' else [out, '-fl', str(tmp_path / 'LIST')]
 	rc, output = run(words + ['-rme', '-rf', '-hs', '0', '-e', pattern], tmp_path / 'w' / where)
 	assert rc == 0 and names(tmp_path / 'w' / 'out') == ['a', 'keep/precious'], output
