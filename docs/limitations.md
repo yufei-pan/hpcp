@@ -85,17 +85,17 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 
 ### A probe left behind by SIGKILL
 - **Kind:** known limitation.
-- **What the operator sees:** hpcp killed with SIGKILL in the moment it asks a directory about a name leaves a hidden `.hpcp-case-probe-PID-uuid` directory in the directory it was asking: a destination directory, or, for a move that renames a file within one directory (`hpcp out/ONE -d out/OTHER -rf`), that source directory, empty or holding an empty directory for each spelling of the name it was asking about; where the probe asks each made name alone (a spelling the directory will not look up, as on vfat), a second such directory can be left beside it. No data is affected. SIGINT, SIGTERM and SIGHUP wait for the probe to go, and left nothing in 30 kills each; on Windows, which cannot hold a signal back, a Ctrl-C in that moment can leave it too.
+- **What the operator sees:** hpcp killed with SIGKILL in the moment it asks a directory about a name leaves a hidden `.hpcp-case-probe-PID-uuid` directory (or an empty `.hpcp-owner-probe-` file of a root run) in the directory it was asking: a destination directory, or, for a move that renames a file within one directory (`hpcp out/ONE -d out/OTHER -rf`), that source directory, empty or holding an empty directory for each spelling of the name it was asking about; where the probe asks each made name alone (a spelling the directory will not look up, as on vfat), a second such directory can be left beside it. No data is affected. SIGINT, SIGTERM and SIGHUP wait for the probe to go, and left nothing in 30 kills each; on Windows, which cannot hold a signal back, a Ctrl-C in that moment can leave it too.
 - **Why:** SIGKILL cannot be handled, and the only way to ask a directory about two names is to make them.
 - **Revisit when:** an operator reports finding one.
-- **Approved:** 2026-11-06, the user chose "Known limitation (Recommended)". Widened 2026-11-13: the user chose "Add the Windows clause (Recommended)".
+- **Approved:** 2026-11-06, the user chose "Known limitation (Recommended)". Widened 2026-11-13: the user chose "Add the Windows clause (Recommended)". Widened: chief's decision C1357, 2026-12-25 (not the user's words; the user may reverse it with "a killed run must leave no owner probe behind").
 
 ### A temporary file left by SIGKILL or Ctrl-\ (SIGQUIT)
 - **Kind:** known limitation.
-- **What the operator sees:** hpcp killed with SIGKILL, ended with Ctrl-\ (SIGQUIT), or cut by a power cut while it rewrites a file on the beside route (every rewrite with `-wb`; by default a file with other names, one that cannot be opened for writing, or a FIFO, socket, device node or link at the landing; and a `-siff` apply's files) leaves a hidden `.hpcp_tmp_` file (16 hex digits after the prefix) beside it, in the destination; the file it was rewriting is untouched, its old copy whole. A default rewrite in place leaves no such file (see "A stop during a rewrite costs the old copy"). A rerun leaves the temporary file there; `-rme` with a directory source removes it as an extra. SIGINT, SIGTERM and SIGHUP remove it (rule 9).
+- **What the operator sees:** hpcp killed with SIGKILL, ended with Ctrl-\ (SIGQUIT), or cut by a power cut while it rewrites a file on the beside route (every rewrite with `-wb`; by default a file with other names, one that cannot be opened for writing, or a FIFO, socket, device node or link at the landing; in a root run the copy of a set-ID or capability source, and on an NFS export with `root_squash` a changed file of another user's; and a `-siff` apply's files) leaves a hidden `.hpcp_tmp_` file (16 hex digits after the prefix) beside it, in the destination; the file it was rewriting is untouched, its old copy whole. `-fl LIST` leaves its unfinished list beside `LIST`, as `.hpcp_tmp_` and 32 hexadecimal digits. A default rewrite in place leaves no such file (see "A stop during a rewrite costs the old copy"). A rerun leaves the temporary file there; `-rme` with a directory source removes it as an extra. SIGINT, SIGTERM and SIGHUP remove it (rule 9).
 - **Why:** SIGKILL cannot be handled, and a rewrite that keeps the old copy whole needs the new one under another name until it is. Ctrl-\ is left without a handler on purpose: it is the way out of a run that is stuck (see "A stopped run waits for a worker whose file operation never returns"), so it must not wait for a cleanup.
 - **Revisit when:** an operator reports finding one.
-- **Approved:** 2026-11-08, the user chose "Approve (Recommended)"; widened to Ctrl-\ (SIGQUIT) 2026-11-09, the user chose "Approve (Recommended)" ("Ctrl-\ stays an instant exit"). Narrowed 2026-11-09 (9.86) to the beside route, which is no longer every rewrite.
+- **Approved:** 2026-11-08, the user chose "Approve (Recommended)"; widened to Ctrl-\ (SIGQUIT) 2026-11-09, the user chose "Approve (Recommended)" ("Ctrl-\ stays an instant exit"). Narrowed 2026-11-09 (9.86) to the beside route, which is no longer every rewrite. Widened: chief's decision C1357, 2026-12-25 (not the user's words; the user may reverse it with "a killed run must leave no temporary file").
 
 ### Windows: nothing is fsynced
 - **Kind:** known limitation.
@@ -203,10 +203,10 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 
 ### While a file is rewritten in place, anyone who could read the old file can read the new content
 - **Kind:** known limitation.
-- **What the operator sees:** a rewrite in place keeps the old file's mode, owner and SELinux label until `cp` ends, so during the copy anyone who could read the old file can open it and read the new content: an existing 0644 file overwritten from a 0600 source is readable by other users while it is written (checked in Docker with nobody as the other user). A program that already had the old file open keeps reading the new content for good. As in 9.84, plain `cp` and `rsync --inplace`; 9.85 wrote a new file beside and renamed it, so neither happened.
+- **What the operator sees:** a rewrite in place keeps the old file's mode, owner and SELinux label until `cp` ends, so during the copy anyone who could read the old file can open it and read the new content: an existing 0644 file overwritten from a 0600 source is readable by other users while it is written (checked in Docker with nobody as the other user). A program that already had the old file open keeps reading the new content for good. As in 9.84, plain `cp` and `rsync --inplace`; 9.85 wrote a new file beside and renamed it, so neither happened. A program that already holds such a file open for writing can go on writing it after the copy, as with `cp -a`, also where a root run then gives the file to its source's owner.
 - **Why:** it comes with writing in place, which the user chose so the inode stays. `-wb` avoids all of it.
 - **Revisit when:** an operator needs a more private source to stay unreadable during a rewrite without `-wb`.
-- **Approved:** 2026-11-09, the user picked "KL, as 9.84" (a known limitation with no narrowing planned, `-wb` the way out), over narrowing it before release (giving the held file the tighter mode, the source's owner and label before `cp` writes) or in 9.87. The user did not ask for it explicitly; the 9.86 re-review found it.
+- **Approved:** 2026-11-09, the user picked "KL, as 9.84" (a known limitation with no narrowing planned, `-wb` the way out), over narrowing it before release (giving the held file the tighter mode, the source's owner and label before `cp` writes) or in 9.87. The user did not ask for it explicitly; the 9.86 re-review found it. Widened: chief's decision C1357, 2026-12-25 (not the user's words; the user may reverse it with "a program that had the old file open must not be able to write the copy").
 
 ### A power cut during or soon after a rewrite outside a move can leave the file partial or empty
 - **Kind:** known limitation.
@@ -224,10 +224,10 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 
 ### The beside route never falls back to writing in place
 - **Kind:** known limitation.
-- **What the operator sees:** a rewrite that goes beside (always with `-wb`; by default a file with other names, one that cannot be opened for writing, one replaced by a FIFO, socket or device node source, or a FIFO, socket, device node or link at the landing) and whose new copy cannot be made, filled, written to disk or renamed over the old one keeps what is there: exit 190 for a file, with the cause named (`... leaving DEST as it is: it has other names, which a write in place would change; the new copy beside it failed: ...`), and 213 for a FIFO, socket, device or link. That covers a 0555 directory, a sticky directory holding another user's file, a bind-mounted file, a disk without room for a second copy, and `-co` on a file whose owner, group or an xattr cannot be given to a new file (one with other names that hpcp can tell before the copy it cannot carry, such as another user's file, a group the runner cannot give or an xattr hpcp cannot carry, gets a new file of the runner's instead, and its other names keep the old content). 9.85 wrote such files in place.
+- **What the operator sees:** a rewrite that goes beside (always with `-wb`; by default a file with other names, one that cannot be opened for writing, one replaced by a FIFO, socket or device node source, or a FIFO, socket, device node or link at the landing; in a root run the copy of a set-ID or capability source, and on an NFS export with `root_squash` a changed file of another user's) and whose new copy cannot be made, filled, written to disk or renamed over the old one keeps what is there: exit 190 for a file, with the cause named (`... leaving DEST as it is: it has other names, which a write in place would change; the new copy beside it failed: ...`), and 213 for a FIFO, socket, device or link. That covers a 0555 directory, a sticky directory holding another user's file, a bind-mounted file, a disk without room for a second copy, and `-co` on a file whose owner, group or an xattr cannot be given to a new file (one with other names that hpcp can tell before the copy it cannot carry, such as another user's file, a group the runner cannot give or an xattr hpcp cannot carry, gets a new file of the runner's instead, and its other names keep the old content). 9.85 wrote such files in place.
 - **Why:** the fallback is what made 9.85 fragile; going beside means a write in place could corrupt, or the operator asked for the old copy to stay whole.
 - **Revisit when:** an operator needs such rewrites in directories that take no new name.
-- **Approved:** 2026-11-09, the user chose "Approve (Recommended)".
+- **Approved:** 2026-11-09, the user chose "Approve (Recommended)". Widened: chief's decision C1357, 2026-12-25 (not the user's words; the user may reverse it with "a root run's rewrite must not fail where writing in place would work").
 
 ### A -co rewrite beside whose new file its owner may not read keeps the old copy, where nothing holds the new file
 - **Kind:** known limitation.
@@ -282,21 +282,18 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 
 ### Where cp cannot write a file hpcp holds, a landing can be swapped for a link mid-run
 - **Kind:** known limitation.
-- **What the operator sees:** on the BSDs and other systems that are neither Linux nor macOS, a rewrite in place, a first copy and the beside route's new file give `cp` the landing's name, as 9.84 did. A user who can write the destination directory can then swap the landing for a link between hpcp's look and `cp`'s open, and a root run writes where the link leads. The same holds on Linux where `cp` cannot write the held file through its own `/proc/self/fd/N` (hpcp asks once a run, by doing it, in the parent, which hands the workers the answer), or is not given it:
+- **What the operator sees:** on the BSDs and other systems that are neither Linux nor macOS, a rewrite in place, a first copy and the beside route's new file give `cp` the landing's name, as 9.84 did. A user who can write the destination directory can then swap the landing for a link between hpcp's look and `cp`'s open, and a root run writes where the link leads. The same holds on Linux where `cp` cannot write the held file through its own `/proc/self/fd/N` (hpcp asks once a run, by doing it, in the parent, which hands the workers the answer):
   - a `cp` other than GNU `cp`, such as BusyBox's or uutils' (uutils' `cp` 0.10 writes the held file but sets no mode or times through it, so it is not asked);
   - no `/proc`, or one of a PID namespace that cannot see `cp`;
-  - no writable temporary directory for that question;
-  - for one file: a plain first copy, or the beside route's new file, of a source whose owner and group a non-root run cannot give, in a directory whose default ACL gave the new file entries of its own. `cp -a` narrows the ACL of a file it did not make before it gives it an owner, so it would drop them; `cp` makes that file by name, as before, and keeps them;
-  - for one file: a root run's plain first copy, or the beside route's new file, of a file of another user or group (an owner or group other than the new file's own: root, and the directory's group where it is setgid, otherwise root's), in a directory whose default ACL gave the new file entries of its own. Keeping them would mean giving the file its owner before `cp` writes it, and then the data is charged to that owner's or group's quota while root writes it (XFS enforces an owner's and a group's quota on a root write, not on root's chown): in an earlier 9.87 build, which did that, a user at the hard limit got `Disk quota exceeded`, exit 190, where 9.86 completed; so did a root file of a group at its hard limit (`root:G`, XFS with `grpquota`, a 4 MiB file against a 1 MiB limit: 9.87 exit 190, 9.86 exit 0). `cp` makes that file by name, as in 9.86, and gives it its owner once it has written it. A root run's file with the owner and group the new file has (root:root, or root and the group of a setgid directory) is given nothing first and keeps the held route.
+  - no writable temporary directory for that question.
 
-  BusyBox's `cp` writes data only into a file it creates itself, never through a link. But it sets owner, mode and times by name after closing the file, so a link put at the name in that moment gets them. Otherwise, on Linux with GNU `cp` and on macOS, the held file is written, and a link put at the name is never written through. Use `-wb` for a root run into a tree others can write: it renames a new file over the name, and never writes data through it. Directories on the way: since 9.88 hpcp holds them by descriptor. Where `cp` makes a landing itself on Linux with a `cp` that writes a held file (the default-ACL cases above), it gets the landing's name below the held directory (`/proc/self/fd/D/NAME`), so they cannot lead it elsewhere. Where `cp` cannot write a held file (the BSDs, a `cp` other than GNU `cp`, no usable `/proc` or temporary directory), it gets the full path, and a directory on the way swapped in that moment leads it too.
+  BusyBox's `cp` writes data only into a file it creates itself, never through a link. But it sets owner, mode and times by name after closing the file, so a link put at the name in that moment gets them. Otherwise, on Linux with GNU `cp` and on macOS, the held file is written, and a link put at the name is never written through. Use `-wb` for a root run into a tree others can write: it renames a new file over the name, and never writes data through it. Directories on the way: since 9.88 hpcp holds them by descriptor. Where `cp` makes a landing itself on Linux with a `cp` that writes a held file (a FIFO, socket or device node source), it gets the landing's name below the held directory (`/proc/self/fd/D/NAME`), so they cannot lead it elsewhere. Where `cp` cannot write a held file (the BSDs, a `cp` other than GNU `cp`, no usable `/proc` or temporary directory), it gets the full path, and a directory on the way swapped in that moment leads it too.
 - **Why:**
   - The BSDs show no `/dev/fd/N` past 2 unless fdescfs is mounted (fdescfs(5)), and FreeBSD's `cp -f` unlinks the destination first (freebsd-src `bin/cp/utils.c`). There is no BSD machine here to test a route on.
   - BusyBox's `cp` makes every destination anew with `O_EXCL` (BusyBox `libbb/copy_file.c`; checked in Alpine: the probe gives no route).
   - A `cp` that cannot see itself in `/proc` cannot open its own descriptor by name.
-  - In a default-ACL directory the held route keeps the entries only by giving the file its owner before `cp` writes it (coreutils 9.7; 8.22 and 8.32 keep none by any route), which a non-root run cannot do for another user's file, and which charges a root run's write to the owner's or group's quota (9.87's final review, F3).
 - **Revisit when:** hpcp gets a BSD test machine, or an operator reports it.
-- **Approved:** 2026-11-09, the user picked "Known limitation (Recommended)" (the off-Linux entry). Narrowed 2026-11-10: the user chose "Fix at source for macOS", whose option said "The BSDs can't use it and stay a KL". The user did not ask for it explicitly; it remains of a deferral the 9.85 review found. Widened 2026-11-10 to the Linux cases where 9.87 gives `cp` the name, exactly as 9.86 did (a non-GNU `cp` such as BusyBox's or uutils'; no usable `/proc` or temporary directory; a non-root first copy into a default-ACL directory; a root first copy of another user's file into a default-ACL directory): the user chose "Add them to the KL (Recommended)". The group case (a root first copy of a file of another group, the same fallback): 2026-11-10, the user chose "Widen to groups (Recommended)".
+- **Approved:** 2026-11-09, the user picked "Known limitation (Recommended)" (the off-Linux entry). Narrowed 2026-11-10: the user chose "Fix at source for macOS", whose option said "The BSDs can't use it and stay a KL". The user did not ask for it explicitly; it remains of a deferral the 9.85 review found. Widened 2026-11-10 to the Linux cases where 9.87 gives `cp` the name, exactly as 9.86 did (a non-GNU `cp` such as BusyBox's or uutils'; no usable `/proc` or temporary directory; a non-root first copy into a default-ACL directory; a root first copy of another user's file into a default-ACL directory): the user chose "Add them to the KL (Recommended)". The group case (a root first copy of a file of another group, the same fallback): 2026-11-10, the user chose "Widen to groups (Recommended)". Narrowed 2026-12-25 (10.06): the default-ACL cases are gone; `cp` writes the file hpcp holds there too (docs/lessons-full.md, 2026-12-25 "A copy's permissions are its source's alone").
 
 ### On macOS a node copy, and on Linux without /proc an identical node's mode, go by name below the held directory
 - **Kind:** known limitation.
@@ -307,10 +304,10 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 
 ### `-siff`'s patch apply writes below its target by path
 - **Kind:** known limitation.
-- **What the operator sees:** a root `-siff` apply whose patch has rows below a directory another user may write: if that user swaps the directory for a link between hpcp's look (`_unsafe_parent`) and the write, a file the patch names is written (with the patch's content, never the other user's) where the link leads. With `-d /`, a link that user put there before the run is followed wherever it leads inside the system, by the apply's own rule: it follows a link that resolves inside the target, on purpose. Regular copies are not affected: they go through the door (9.88).
+- **What the operator sees:** a root `-siff` apply whose patch has rows below a directory another user may write: if that user swaps the directory for a link between hpcp's look (`_unsafe_parent`) and the write, a file the patch names is written (with the patch's content, never the other user's), or a file or an empty directory that a `D` row names is removed, where the link leads (verify reports it, 246). The target itself, the trees `-fa` removes and a directory's owner, mode, xattrs and times go by descriptors since 10.06. With `-d /`, a link that user put there before the run is followed wherever it leads inside the system, by the apply's own rule: it follows a link that resolves inside the target, on purpose. Regular copies are not affected: they go through the door (9.88).
 - **Why:** the user set the race fixes' scope on 2026-10-12 (the 9.72 spec, "Decisions (made with the user)", item 2: "Race fix scope. Forced removals only. Ordinary writes keep the documented race."). The door the 9.88 plan asked for (one that follows such a link once and holds what it reached) would not close the `-d /` case, and golden-image patches write where users cannot.
 - **Revisit when:** an operator applies patches as root to trees with rows below directories other users write. The route then: every write of the apply through the copy's door from the pinned target root, refusing a link met on the way (about ten call sites and the pool's workers; `-d /` still follows a link put there before the run).
-- **Approved:** chief's decision C225, 2026-11-24 (the user made the chief session their desk on 2026-11-14 and let it decide where it judges they would pick the option nine times in ten; not the user's words, and the user may reverse it; the question as asked is in docs/progress.md's history): "(a) known limitation, as you picked on 2026-10-12". The user did not ask for it; the 9.88 plan reopened it as a deferral, and the 9.97 design check asked.
+- **Approved:** chief's decision C225, 2026-11-24 (the user made the chief session their desk on 2026-11-14 and let it decide where it judges they would pick the option nine times in ten; not the user's words, and the user may reverse it; the question as asked is in docs/progress.md's history): "(a) known limitation, as you picked on 2026-10-12". The user did not ask for it; the 9.88 plan reopened it as a deferral, and the 9.97 design check asked. Widened: chief's decision C1357, 2026-12-25 (not the user's words; the user may reverse it with "a patch must not remove anything outside its target").
 - **Noted:** 2026-11-10, the 9.88 plan; the main session's decision, not asked (a deferral). Moved to 9.90 on 2026-11-11: 9.89 took only the rerun trim and the multiCMD requirement. Moved to 9.91 on 2026-11-12 (the 9.90 builder): the two rules on links disagree, so this is a design, not a rewire. Moved to 9.92 on 2026-11-13: 9.91 is the name probe's fix alone. Moved to 9.93 on 2026-11-13: 9.92 is the docs pass, the quiet cleanup, the multiCMD 1.64 embed and the size check; the main session's call (a deferral, not asked). Moved to 9.94 on 2026-11-13: 9.93 is the name probe's redesign and the `-co` set-user-ID cause; the main session's call (a deferral, not asked). Moved to 9.95 on 2026-11-14: it needs a design check: the apply follows a symlinked ancestor that resolves inside the target, where the copy's door replaces every link on the way, so the door the plan asks for (one that follows such a link once and holds what it reached) is a design of its own, not a rewire; the 9.94 builder's call (a deferral, not asked). Moved to 9.96 on 2026-11-16: 9.95 is the `-rm` progress fix alone; the main session's call (a deferral, not asked). Moved to 9.97 on 2026-11-17: 9.96 took the remove-progress follow-ups. Became a known limitation on 2026-11-24 (above), after the 9.97 design check.
 
 ### A move's directory fsyncs go by path
@@ -359,10 +356,10 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 
 ### A process out of descriptors: the door goes by path
 - **Kind:** known limitation.
-- **What the operator sees:** a process that has run out of descriptors (EMFILE or ENFILE) walks on by path, as 9.87 did, so a directory swapped for a link there, in a root run into a tree another user can write, leads the writes below it elsewhere. A directory's own owner, mode, xattrs, times and BSD flags go the same way: `_start_directory` and `_finish_directory` reach it by its path there, as 9.89 did, so what the link leads to gets them. The copy is whole, and what is written is what 9.87 wrote. One thing is not whole: a symbolic link made with no free descriptor at all, in a directory the process already holds, is not made, where 9.88 made it by path. The link's directory is duplicated first (`_kept`, since 9.89) and the duplicate fails, so the run says `Failed to create symbolic link: All destinations failed, skipping...` (an error: a move keeps the source, and a rerun makes the link). With one free descriptor it is made. Where the process does not hold the link's directory, the door's open fails with EMFILE and goes by path, and a link made by path needs no descriptor (read in the code, not measured). Measured with the process's descriptor table filled to k free slots (Python 3.14, as nobody; the 9.89 final review). No state of a run reaches it: the door holds at most half the open-files limit, and nothing else in the process holds the other half while links are made (read, not measured). For a copy of files: a rerun of a file with two landings below one `-d` needs 4 free descriptors in both versions, and with one landing 1 in 9.89 against 2 in 9.88.
+- **What the operator sees:** a process that has run out of descriptors (EMFILE or ENFILE) walks on by path, as 9.87 did, so a directory swapped for a link there, in a root run into a tree another user can write, leads the writes below it elsewhere; the source is read by its path then. A directory's own owner, mode, xattrs, times and BSD flags go the same way: `_start_directory` and `_finish_directory` reach it by its path there, as 9.89 did, so what the link leads to gets them. The copy is whole, and what is written is what 9.87 wrote. One thing is not whole: a symbolic link made with no free descriptor at all, in a directory the process already holds, is not made, where 9.88 made it by path. The link's directory is duplicated first (`_kept`, since 9.89) and the duplicate fails, so the run says `Failed to create symbolic link: All destinations failed, skipping...` (an error: a move keeps the source, and a rerun makes the link). With one free descriptor it is made. Where the process does not hold the link's directory, the door's open fails with EMFILE and goes by path, and a link made by path needs no descriptor (read in the code, not measured). Measured with the process's descriptor table filled to k free slots (Python 3.14, as nobody; the 9.89 final review). No state of a run reaches it: the door holds at most half the open-files limit, and nothing else in the process holds the other half while links are made (read, not measured). For a copy of files: a rerun of a file with two landings below one `-d` needs 4 free descriptors in both versions, and with one landing 1 in 9.89 against 2 in 9.88.
 - **Why:** nothing can be held by descriptor when none is free, and the budget keeps the descriptors a copy needs beside the held ones.
 - **Revisit when:** an operator reports a run out of descriptors, or a link not made.
-- **Approved:** 2026-11-12, the user chose "Known limitation (Recommended)", and "Include it (Recommended)" for the symbolic link made with no free descriptor at all. The user did not ask for it explicitly; a review of 9.88's docs found the walk, and the 9.89 final review the link. Widened 2026-11-13: the user chose "Same limitation, wider text (Recommended)"; the finish's part (the exact mode, the times, the BSD flags) was added under the same pick after the 9.92 review found the sentence incomplete.
+- **Approved:** 2026-11-12, the user chose "Known limitation (Recommended)", and "Include it (Recommended)" for the symbolic link made with no free descriptor at all. The user did not ask for it explicitly; a review of 9.88's docs found the walk, and the 9.89 final review the link. Widened 2026-11-13: the user chose "Same limitation, wider text (Recommended)"; the finish's part (the exact mode, the times, the BSD flags) was added under the same pick after the 9.92 review found the sentence incomplete. Widened: chief's decision C1357, 2026-12-25 (not the user's words; the user may reverse it with "a run out of descriptors must not read a source by its path").
 
 ### The door goes by path in a directory the runner may not read (read route)
 - **Kind:** known limitation.
@@ -400,3 +397,113 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Revisit when:** an operator's script depends on the exit code there.
 - **Approved:** 2026-11-12, the user chose "Accept either (Recommended)". The user did not ask for it explicitly; a macOS check of 9.90 found it.
 
+
+### A removal with no name on its command line reads its names from stdin
+- **Kind:** known limitation.
+- **What the operator sees:** `hpcp -rf $x` with an empty `x`, unquoted, has no source, so it takes its names from stdin where that is no terminal, as `find ... | hpcp -rf` does. Inside `while read ...; done < list` these are the lines the loop has not read yet, and they are removed. `rm -rf` without a name does nothing. Quoted (`hpcp -rf "$x"`), the empty name is not found and nothing is removed.
+- **Why:** hpcp reads a list from stdin by itself wherever no source is given, a removal too, and scripts pipe `find` into it; from inside, an empty variable and a pipe without a name look alike. README says so ("Copying from a list").
+- **Revisit when:** an operator loses files this way.
+- **Approved:** chief's decision, 2026-12-25 (not the user's words; the user may reverse it with "a removal reads stdin only with -sfl -"). The user did not ask for it; a review of the whole tool found it.
+
+### A source replaced during a run: what is still read by path
+- **Kind:** known limitation.
+- **What the operator sees:** where somebody else can write in a source tree while hpcp runs and puts a link in place of one of its directories, the names and sizes listed, a directory's owner, mode and xattrs, and a link's text can be those of where the link leads, as with `cp -a`; a file's contents, mode, owner, times and xattrs cannot (190). On macOS, on Linux without /proc, and with a `cp` other than GNU's they can too; and on macOS under `-co` a file replaced by a link is copied from where the link leads.
+- **Workaround:** a snapshot, or copy while others cannot write the tree.
+- **Why:** a file's contents are what a private directory protects, and they are checked where `cp` reads a file hpcp holds; holding every directory as well would cost calls and state on every run.
+- **Revisit when:** an operator needs it there, or copies from network mounts without an attribute cache.
+- **Approved:** chief's decision C1357, 2026-12-25 (not the user's words; the user may reverse it with "nothing may be read through a swapped directory, names and links included"). The user did not ask for it; a security review of 10.06 found it.
+
+### A rerun onto a share whose server keeps it on a FAT reads more
+- **Kind:** known limitation.
+- **What the operator sees:** onto an SMB or NFS share that lies on a FAT or exFAT disk at the server, and on Windows onto a FAT, every rerun reads both sides of about half the files to their end, and a move does so once before it removes the sources; 10.05 read the last 64 KiB. What is copied is right.
+- **Why:** a FAT keeps every other second, and such a share does not say what it is kept on. Elsewhere a time that is a second off mostly means that the file was written again, and 10.05 then missed the change.
+- **Revisit when:** somebody mirrors to such a share.
+- **Approved:** 2026-12-25, chief's decision C1421 (not the user's words). The user did not ask for it; a review of 10.06 found it.
+
+### An exclude that names a place on a server that does not answer holds the run at its start
+- **Kind:** known limitation.
+- **What the operator sees:** with `-e /mnt/gone/x`, or such a line in an `-x` file, hpcp waits for that server before it copies or removes anything (still waiting after 90 seconds in a run); 10.05 did not look, and went on. `/mnt/gone` itself, with a slash behind it or without, and `/mnt/gone/*` are not looked at. Way out: take the line out.
+- **Why:** where a path leads is asked of the system, so that an exclude keeps its place by every name, and a removal must not start before that is known.
+- **Revisit when:** somebody meets it.
+- **Approved:** 2026-12-25, chief's decision C1422 (not the user's words). The user did not ask for it; a review of 10.06 found it.
+
+### Images made as root in a folder that others can write in
+- **Kind:** deferred.
+- **What the operator sees:** a root run that makes an image (`-di`, `-dd`, `-diff`) in a folder where another user may write is not safe from that user, in 10.05 even less. Way out: make images in a folder that only you can write in.
+- **Why:** the tools that make an image take its name; asking them which file they hold needs code of its own in the image route.
+- **Revisit when:** the next version (10.07) brings it.
+
+### `-dd` does not carry btrfs subvolumes, and can leave some out
+- **Kind:** deferred.
+- **What the operator sees:** a clone of a btrfs disk has the files of its subvolumes in plain directories, so a system that starts by `subvol=root` (Fedora) does not start from it. Where the default subvolume is not the top one (openSUSE, from its installation on), the others are missing, `/home` and `/var` among them, with exit code 0 and no word. 10.05 does the same. Way out: clone such a disk with the filesystem's own tools (`btrfs send`), or copy the missing subvolumes after it.
+- **Why:** the source is mounted as the system mounts it, by its default subvolume.
+- **Revisit when:** the next version (10.07): the subvolumes are made on the clone, with the same default.
+
+### A second `-dd` onto a disk or image that holds xfs or btrfs keeps the old files
+- **Kind:** deferred.
+- **What the operator sees:** the run ends with exit code 187, and the clone holds the old files beside the new ones: `mkfs.xfs` and `mkfs.btrfs` refuse a partition that holds a filesystem already. 10.05 does the same. Way out: `wipefs -a` on the destination's partitions first, or a new image file.
+- **Why:** hpcp calls the two without the option that lets them.
+- **Revisit when:** the next version (10.07): the old filesystem goes before the new one is made.
+
+### A copy has holes where its source has long runs of zeros
+- **Kind:** deferred.
+- **What the operator sees:** `cp` is called with `--sparse=always` in every copy, so a file whose room was reserved ahead has none reserved in its copy, and a swap file that `-dd` clones is refused by `swapon` on the clone ("it appears to have holes"). As in every version. Way out: make a swap file anew on the clone; `cp --sparse=never` for such a file.
+- **Why:** it was so from the first version, with no reason written.
+- **Revisit when:** the next version (10.07): a copy as sparse as its source, with an option that makes holes for archives (the user, 2026-12-25).
+
+### A move with `-co` can lose a source that is written again with the same size
+- **Kind:** deferred.
+- **What the operator sees:** `hpcp -co -rf src/ -d out/` while a program writes a file of `src` anew, with content of the same size: the new content can be deleted with the source. Move what nobody writes, or copy first and remove later. 10.05 does the same.
+- **Why:** with `-co` the copy has no times of its source's, so the check before the removal goes by the size alone.
+- **Revisit when:** the next version (10.07): a source that was changed after its copy landed is read again before it goes.
+
+### A comparison and a patch take whole-second times a second or two apart for one
+- **Kind:** deferred.
+- **What the operator sees:** `-cfl`, `-dfl` and `-diff` say nothing of a file above 64 KiB that was written again a second or two later with the same size and the same last 64 KiB, where times are whole seconds; a patch made so lacks the change. With `-fh` it is there. A copy reads such files to their end, and so does a move before it removes the source, but not onto a FAT that is mounted here. 10.05 does the same.
+- **Why:** each side is noted by itself (size, time, the hash of its end) before the two are compared.
+- **Revisit when:** the next version (10.07).
+
+### A root run can fail in a read-only folder that belongs to the user a server maps root to
+- **Kind:** deferred.
+- **What the operator sees:** on an NFS export with `root_squash`, a root run that copies what a root run put there before (the folders belong to that user, `nobody` say, at both ends) can fail with `Permission denied` for the files of a folder of mode 0555 (190 or 193; a move removes nothing). Way out: give the source's folders owner write first (`chmod -R u+w`), or copy from the original. 10.05 does the same.
+- **Why:** what a server makes of root is asked where an owner cannot be given, and here there is none to give.
+- **Revisit when:** the next version (10.07).
+
+### An exclude with a `*` that fits a folder above the source leaves everything out
+- **Kind:** deferred.
+- **What the operator sees:** `hpcp /scratch/logs/job/ -d out/ -e 'log*'` copies nothing and exits 0, and `hpcp -rf` there removes nothing: a `*` stands for slashes too, and the pattern is tried on the whole path, so `logs/job/...` fits it. In the same way `-e 'tmp*'` with `-si` or `-dd` leaves everything out, as the image is mounted below `/tmp` for the run. Run hpcp on a path without such a folder in it, or write the pattern with its folder (`-e 'job/log*'`). 10.05 does the same.
+- **Why:** patterns are matched against the path that hpcp reads from.
+- **Revisit when:** the next version (10.07): patterns are matched from the source's (or the image's) root on; it changes what they fit, and a removal then takes what they kept by chance, so README says so then.
+
+### An exclude with a `*` knows a place by one name only
+- **Kind:** deferred.
+- **What the operator sees:** where `/scratch` is a link, `cd /scratch/job && hpcp -rf run -e "$PWD/run/*.ckpt"` keeps nothing: hpcp reads the source as `/data1/job/run`, and a pattern with a `*`, `?` or `[...]` is held against names as they are written. Write `-e 'run/*.ckpt'`, or name the source as the pattern does (`"$PWD/run"`). 10.05 does the same. A path without a `*` is its place by every name.
+- **Why:** by its other names a pattern such as `/mnt/*`, which stands in many a general list, would take in the whole of a source or destination that a link leads into `/mnt`.
+- **Revisit when:** the next version (10.07): patterns are matched from the source's root on, whatever that was named by.
+
+### `-rme` with an image as its destination and `/` as the source removes nothing
+- **Kind:** deferred.
+- **What the operator sees:** `hpcp / -di x.img -rme -rf` names each extra file with "Not removing ...: it is a source or lies in one" and exits 0. The copy itself is right; the extras stay. 10.05 does the same.
+- **Why:** everything below `/` counts as part of the source, the mounted image too.
+- **Revisit when:** the next version (10.07), for image files; a device may share files with the source.
+
+### An exclude that is a path to a link keeps the link, not what it leads to
+- **Kind:** known limitation.
+- **What the operator sees:** `hpcp -rf app/releases -e app/current` removes the release that `current` leads to, with a slash at the end of the exclude too, as 10.05 does. Way out: `-e "$(realpath app/current)"` keeps the release.
+- **Why:** a link is the link wherever hpcp takes a name (`hpcp -rf app/current/` removes the link). A second reading, for removals alone, was built for 10.06 and taken out again: each review found the next fault in it.
+- **Revisit when:** somebody loses what a link in an exclude led to.
+- **Approved:** 2026-12-25, chief's decision C1443 (not the user's words). The user did not ask for it. To undo: "a removal also keeps what an excluded link leads to".
+
+### An `-x` file holds one pattern on each line
+- **Kind:** known limitation.
+- **What the operator sees:** a file with names between NULs (`find -print0`) is refused in a run that removes (exit code 212, nothing removed), and a copy goes on without those names and ends with 170. So a name with a line break cannot stand in the file. 10.05 took such a file for one long line, and kept nothing. Way out: one pattern on each line; `-e` for a name with a line break.
+- **Why:** a file that holds NULs can be a list of names, UTF-16 text or what a crash left, and hpcp cannot tell which.
+- **Revisit when:** somebody has names with line breaks to keep.
+- **Approved:** 2026-12-25, chief's decision C1444 (not the user's words). The user did not ask for it. To undo: "an option of its own for NUL-separated names".
+
+### An exclude that begins with `/` is a path on this host, not from the source's top
+- **Kind:** known limitation.
+- **What the operator sees:** `hpcp -rf proj -e /keep` keeps nothing of `proj/keep`, without a word, as in every version; in rsync it would. Way out: `-e proj/keep`, or `-e keep` for every depth.
+- **Why:** hpcp's sources and destinations are paths, and so is what an exclude names.
+- **Revisit when:** somebody loses files by it.
+- **Approved:** 2026-12-25, chief's decision C1445 (not the user's words). The user did not ask for it. To undo: "a word on stderr where an exclude path names nothing".

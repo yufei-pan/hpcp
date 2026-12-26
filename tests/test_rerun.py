@@ -105,27 +105,29 @@ def test_an_identical_file_costs_few_calls(copied, monkeypatch):
 
 @posix_only
 def test_a_rewrite_in_place_costs_few_calls(copied, monkeypatch):
-	# 9.86: 25.6 a file.
+	# 9.86: 25.6 a file. 10.05 12.5, 10.06 14.5 (15.5 as root, which asks the source for its capability): the source is held
+	# and passed to cp, as in a first copy (below).
 	src, out, files = copied
 	for path in files:
 		with open(path, 'a') as handle:
 			handle.write('y')
 	with _counting(monkeypatch) as counts:
 		_copy_each(files, src, out, 'rewrite')
-	assert sum(counts.values()) / len(files) <= 14, counts
+	assert sum(counts.values()) / len(files) <= 15 + (os.geteuid() == 0), counts
 	assert all(open(path).read() == open(os.path.join(out, os.path.relpath(path, src))).read() for path in files)
 
 
 @posix_only
 def test_a_first_copy_costs_few_calls(tmp_path, reset_hpcp_globals, monkeypatch):
-	# 9.86: 23.5 a file, closes counted (p3_first_and_dirs.py).
+	# 9.86: 23.5 a file, closes counted (p3_first_and_dirs.py). 10.05 18.7 (Python 3.9 20.7), 10.06 21.7 (23.7): the source is
+	# held to the copy's end (an open, its fstat in place of an lstat, a close) and passed to cp (multiCMD's fstat of it).
 	src, out = str(tmp_path / 'src'), str(tmp_path / 'out')
 	files = _tree(src)
 	for path in files:
 		os.makedirs(os.path.dirname(os.path.join(out, os.path.relpath(path, src))), exist_ok=True)
 	with _counting(monkeypatch, _COUNTED + ('close',)) as counts:
 		_copy_each(files, src, out, 'first')
-	assert sum(counts.values()) / len(files) <= 23.5, counts
+	assert sum(counts.values()) / len(files) <= 24.5, counts
 
 
 # ---- R2: the identical file through one checked descriptor, setting only what differs
@@ -274,6 +276,10 @@ def test_the_identical_file_s_metadata_matches_9_86(tmp_path, reset_hpcp_globals
 	elif case == 'label':
 		os.setxattr(src, 'security.selinux', _LABEL)
 	src_st = os.lstat(src)
+	if case == 'setuid' and os.geteuid() == 0:
+		# a root run gives a set-ID source's rights to a new file only (10.06): nothing set, and the caller copies
+		assert hpcp._settle_identical(src, src_st, ours, os.lstat(ours)) is None and stat.S_IMODE(os.lstat(ours).st_mode) & 0o7000 == 0
+		return
 	_skip_986(src, theirs)
 	assert hpcp._settle_identical(src, src_st, ours, os.lstat(ours)) is True
 	# 9.86 set the read time on every rerun; 9.87 sets it with the modification time only (a read moves it, relatime)

@@ -15,6 +15,12 @@
 import _signal
 _IMPORT_MASK = _signal.pthread_sigmask(_signal.SIG_BLOCK, (_signal.SIGINT,)) if hasattr(_signal, 'pthread_sigmask') else None
 try:
+	import os
+	import sys
+	# Run as a file (python3 /tmp/hpcp.py), Python looks every module up beside that file first, in a directory others may write.
+	# hpcp is one file: it takes none from there, a multiCMD.py neither (it runs its own copy).
+	if __name__ == '__main__' and __spec__ is None and sys.path and sys.path[0] == os.path.dirname(os.path.realpath(__file__)):
+		del sys.path[0]
 	import argparse
 	import array
 	import concurrent.futures
@@ -34,7 +40,6 @@ try:
 	import multiprocessing.queues
 	import multiprocessing.util
 	import numbers
-	import os
 	import pathlib
 	import platform
 	import queue
@@ -44,7 +49,6 @@ try:
 	import signal
 	import stat
 	import struct
-	import sys
 	import tempfile
 	import threading
 	import time
@@ -58,266 +62,283 @@ try:
 	from pprint import pformat
 	try:
 		import multiCMD  # type: ignore
-		if tuple(int(x) for x in multiCMD.version.split('.')) < (1, 83):
+		if tuple(int(x) for x in multiCMD.version.split('.')) < (1, 85):
 			raise ImportError('multiCMD too old')
 	except Exception:
 		import sys,types,base64,zlib   # noqa: E401
 		multiCMD = types.ModuleType("multiCMD")
 		sys.modules["multiCMD"] = multiCMD
 		_SRC_B85=r'''
-	GhUEUl$D)T[NPA"I"hC6<8B)*-:F'?XY+9HYL?NaC=6gC/@d[-NM]6C6CT0%"DM):<.D7IoK5G<Si<&RR$[#_Ou[;/!(]++X1E4%+qTS'`/,-T:7UE)T
-	01bllNcUli^(;'f3Va$/shLB>/f$,\_a^"c/gu.:ZM!A@PqJYGs'sE+,WcT=jH4+A5b#qV>K$gT24Ho]j<8M!rgs8lcjH10B9,'jt^8Go(@76>fY#C?K
-	Z<rA#ZuNSED!PmrhXRj0H0sN8\D*L(BbrZ+,V5mJ1M1SE+6!Qe,fmrP9#6i[U!JlgZ5b+&Cb%B'\PYHaSG\S$mEf2-[5Wj]6PNpA!1kC%gTI5@o=hHub
-	OEXg`SVR'iX)m^mjP6J&PQ0j?gM5E#E28)qRQ5-<u-%9Cl1riA'?qdOUa#4l</r=D@gleZ6%SLBjPS*O'\%ck)\S\nhOR/-Yh1<I[V\a9$BW-'cn0ZdC
-	cp+cM2ZVV+];sWFP\S3_?mUWkq!?f8;a_CJ)o@M[%PAd%'^H[0iHLg'@&:#;.JArqgL,9N,h>d])\"!;?]`tFM39B&TO69_BMNZN"/6`1,2!B.5pK>kc
-	1'L78b#@WJM][F23Qn!X5!)MlUYaCbL]+!cro]Yo]j30s3Wr=&o]ETIrQd,lT$pNMJ,K5VZjFnT)ZMEnY%n\)9KjDl.F(75mR=8ERobZCr,@%L^%u6Mc
-	2eb`X(%ZU_4*C$E;1O3]GZ\i&c@>KB9/[uKZ7?uQnmB;Vo;*0.6I)Y/gj)Mc1;BPA1<qQPG`n(D^J''L,fa%GS1aLG.uU8+dV8aWA/u*]mbEXqW.1ij/
-	:Ro(XHDMYP'@AqV`f?i1DEKY+34TqBC:^q!@mBOh1GhZC&H*PhYF85/09Ec7hofm<Dt"XmG+*Hhl[njGtb6p0rE7VeNA=QGj)ZmIu\#gT),dN_a*S?bL
-	^_Z3JHA"KO_Fs7lEYZemurPm5p&YFhAV4SeLr,sa+9WG$JQa5\Q3JZ]Dt+jP2??'fK&Z?:NA"qZI(l,e-&:L5(I0g>R+gXA@h]"_C\ft`KU*1(/#X&+^
-	,U-p'7r"EDtRn=0-V[KnD:VV;n]ie2/h(mlh/rFA!F8]]*VU5F<H1tojRDL]ha2=YaHoOn^45s=d)>>9\H@cOc4Q.q2d\O*soS'8j11->mGfa+7e+>a^
-	$?Q^1*U'Kpg$.G:o<[YEeEueJGL*="o^b##n'+>N<kL'SokIaGFc-<%IIlgEP98e!I1as_8]S`p7W0(2dc\eB:;[nZqkHs8i/e1q<!.X-Cu2#;@^6;ci
-	'>2<ol;cLY9:][e)8\ae1FaCJCJk+"oq.]r-!X4^)ep[nrR;:+%6bN6-.+Xq/r6IE6C4Lj^ni&^\`Hhe34;D[e!2oD'i(0/e;')H!C,ePlka?-9keNH*
-	[c?SO<R]5j%K-BQKWgg)n2"_7"RTU28lbAY/K(q;bg@MZGZVM#->2kP??N-WOGc<=#XJ^=fY*D8A?M;>:F3g!t,3s0fE'J(91$dM/;BU#uEKM/Z((["d
-	HhF=s60_1M^g3_;Mg'CK;ocV3(6=$)3.m<90%,0UBlNIXX'A_Q&"#1T6m\if2Xo@5l)3WXk;_2]FV%^<C,?eYoO:LI!B!Z1-m!JuEK9b-ZJF<H?I'E^4
-	EJQr2KbKJ"PPm:/3\.L!;:@C$1[\<Ae)t<_USTZ@4iY2SQQ#5\M&95>2%Qnq^S@*=/O8gDWE+\cK5l3/*mJ1eom;fh+16CJ^n^CqVSAB5omHd`"_7%QZ
-	HX+#NA=]m.T*2=i\:D<?H`cl..+[WikF<+&3(lu2@V%Fp%WO/IUUI8D'NZN?*^<3k0^gb)PadE#Ppko#M"Zs3/9q10<`YI(!cW07ahp6DoihF?CZM.RS
-	Xo^."&e[en[$^:`fc@gZ]jRWqtf=F/Wr3O@AKZKBi3(8?+<EuJ8diSe?4rt_Sqh(Yd@$]K*mSG@a'nf]B7n@Z'ERlGBnpJ*jZAUQpg!akiMbf1V)#%QY
-	4A\]m>/*<4>YV,(AY*aW+-RI0Ofr@tc0NK5IpHA6B2njpX6"X".TGU'0Abns7GeJ.d-9j8,HHF!BPXEk=nu,P)8KC0l0^?M<K<4/D>\V.I`O3gj@Z<Kf
-	3%r?d/_<m[4t4=^DX`F&59>A:P">^PpmBRYj**r>^6<_#"Zf2ad3^+G9hA\91ZH8TOU1rS@o5SY+bJSLES(\rI47Kts`"+b%q].f9)0X-Y(D`.V\1Q:E
-	/^IU*gbU15#'PT4^*h$C@8Y-qB*$><93k[Im$jaNVh8V$ZWc'@-qIC&mA_((7"k#:-NbD8hNd[_lJ-Iq:,G<<fqPJZGdST>BejJ1PI=[O[)lsE,3,Ph/
-	+P,V?iYfnC:mTKu&n%RZV?t0Zn.h?CR'TC2nN5OTn1\q0X(KFQN)KK^?ZFQ38'H6s^7;i1c,-8'WCQ^m1?)s%P)r&+bo<t&bsP0jR4HErN,-.9+M=)si
-	b^`:fl(.p\dk:q(3k%2Nhp4QG\%>Qh%J$UmRf=[#58?0],f@*LR%.Xjud(biXN[Cn"N9,ZiTfPPO*<7Ut*>S^81@pgk>;:%62s%k94i"#R3`^rl.`*"#
-	uq8ANH>%8<:peC^_9*ZlS"&C:S17BC-WfFW2V3YdX!DZ[j3\hlo+dd\5N>G0k+;f+TP9l-=Uc*OTgk^MK7+4Hfq<rO8ip@">U9FX^RM2,Z>b3:JZ=e4p
-	o-m@]+#g,,<.<cFk+LA6?(at:ha(j-:$JOp0Zs(PUe-qak^LM%r\17lg##dECPb=r;@g&Mu;Fci#0^a\k*r/2ZT(\&2gE*A)6"b52@3W;e*f6GYrVeqh
-	HjUI[@'e5-@WYd7DV4*c$M5?)3.ZceaHBPipP\L,`D6Dq:l:g/dH,7X%qTB2t:5XO3-fPn?q;k"Z5,H#a+?`<XQP63"WVl&NTRV6H:>q,QnA1.b5-PT?
-	/="&Ro6EMPE@<HObU)p$'ni!fJfP*816G0s"=Nu.V#^Q(O1&_rD%+f/2pAh3_nrRM-mh#=AQiYq)ms@HQ@OhI#G9g!KmA!P>p/L%HQqF+i8@OMYQ8A>;
-	R?2o_V9$D@Z@Iiq[AoL)`3$0N[HNUCP*t%oOWnrP1%u\$+!-1Yq=W5b]fmJe.8((_%eTsjnXB-Ua2$O(emB-Tg0o63:MX<q/m6YM$W$t^PUE<#>3Y4qf
-	/kQ1+:di8Dk1O94Wcj)A5'U;'C"BfY(J*1bKT`,`FdI$S$CN$'^GsfSkQ(!"M5o[+hLRMmVHp$%3;qrE)9*<ngFXKbZaEH\mg0%Wo@o5sWFl,h`80h-`
-	bpaWa!9rq./rGaBipfk!?;C+$mN.J,]6Wil,1;<<`q8Lc1n/:N$M%@bV!cT,6k;HG-G\pCTK/ftl4Mn/8[g=WQ6D@N*:8rf%EUeOX^\jj7kC[.5$5Oii
-	c_^$pA(mt7M`BQ]3TY?X+QWXTp@Z$m:W!Jt/knk<k;]tX'ba0&C+ELu`M6l-Chuk6,TVIaf/0a=Af86itbX]l5V1"5VUDTD2RNqe7kIqBlqJ*YM[1b[K
-	Mu:8GgV`=+a1r'==P_)[iD_h1BqeU=A\\44.im]N&mN.;3Po_r4>VApKnPN9r%dUFq[]0NKdDaQ6%U1`qJ54ad-*+EO%5`SMao(Tm$m*1(#bUi])g0"I
-	Cb7CBVmLrV*alOgla)be<XkJYUnb:VGSPKZm2<5ORGq3o6du$NU3<Ait#R:5LDekpS@<ceOu\LTB]qu;rbU8@51O]abC;<JgLM\4J"%_eI*p+L2.Tn-E
-	%_f"do&jO:L]U'hU))<K<pNc,mGY!(_/qQRqK,MkOs6^q)hXr&.fecFd0)R#T^T1UQYc*SWehh3ca_cW`548R&+IK4G4-o;4EP>g#Cnap=K0K81HF(@k
-	Ese$W[mibk7[]Y0\F+s4!DCd,f'_7)[p-a;]iC]mtC+[`)O/d8/>eTD`)]jMDe+!momC&)@KSP5?b#;56$Hqup=Ga4>_rm6VF=$C_+%_^.Hk?Q5,8c9l
-	lkn)%Jq^XYebC7<K2?ahf0>0Zoge9?la]k=ZO.@BZZQm8M-A>TYS:T$FC/<Ni[C@2t(ehpWX:8U7c(4%E2@r&%W2.@.U8LGjRZFZHYgt)$B]c,Bq/ecK
-	5<b_&0(1scP:8kMR:2C$bmQHLh(X*e3CrY8AgAL=`IaF\q(B@OCc>B;i3-h<Ws^q(7Lkr5("Nt]Im-LMrF";:pB7u>-=AD&&dc)$\t#H5q$E(N?79/dM
-	P@"/U4/=sV!6AGIM&I=2/HL?Bmr`""[5<<Q%]f2Es6QV+,mEaTKD"<:huat=n>H__u]-2P^ksu$UC:T*^k<cU3W-bQ`=ZhD0bA"=%sJt`(J54p4W7)QR
-	?IO7+qcJB:,_.R^%Yt))M?7TkFg(KNq&(^!Q]<Hm@WE#"%4ag*.^a/l+'WL;V]\9lMu#RKdpV$ek@"X^,n8Zt0PA_=hK?ZPq[s-+?_Q9<i<>#RBO=\mE
-	8$J]5C>@DYoJ/e4]7$oqrT$E=8\%LaX@(A!(:LO!""O<LM$U0+9@Rh]^E>qoYLAU+*:9n]IWV[J$lC7W\.%l(1obahY>GX-pKD*o($q#INdG9Ptd'rk>
-	sfUHD]@DN>i;\Ymb;mSU`C"f<clLis#^6[t.<4ea7JiE"g_]A2Ba#dCC#<m:ggP>e(n:uNHYA$2+!q5*!E7=^gN3A1(Q!+tcC1RgWO?j\g:"7N';92`-
-	c:4q9AH"&3bOL9R;X3lM:R\LJmXp),E3K"plN!$_q/UeP>'ZeH+-JiT([.`bH#D8mOH.E\.,NoO*Xo:#%bB=,O$@Q(0qt&[4Lb5uA_`8&8kIYaF;kc0Z
-	'\E6Q4]sa7qdj.rZEYU-`tIMs*/SH*Xh:E*%K;NHre]8>Oi/F=@FYA@[.n8#i)^7Du?ST!24?c%Z+1`=WtmT]#/I;bI@<,A[)m8W$fd-Jd&B^EgR7^g<
-	H-7%bP*f+pb,B^@Y,uqWT&n4TGB?BCs_,=^W:P\b<D!.Zte5!arY+SjG6jSp^D:n,-goZXEOf0&GnIQ=4=2(lXjF@l1q_XuUiOr:oOHX6b=]I<&qD>1V
-	"-?G:[Xm.f,3+RVZ_21>B$oh54[Jl:NPA8%Y:+5s&B6X"H:SBh:#F4W^O8B37q([>HI@,34?:uMJc=IA4TLrA_+N:<7XR0*Lu8-X>-F]+>/2o^`2YF^A
-	K+IZV2UBYI\=p%ilhB?RlMjQ2Vo69\-ica?@_P$*]Aj'&+hn$^#.U>b3'Wug_KNtZPO.nCnM<Slf(t,HmI.tIuFj,aoGe"`BaIL-Mo[$0$e(K*TW#QM0
-	=^YFu<S+3K,,PF[692#i+=n:tquVQdM;&$q0tCRD_sXr2Xuu'Wgd<qt]>\6JJ+1YP6/us1]pKdhaC3CtXrG?ND?p#_'f96&_SIPcG.Zm%h;c*iRL?e?&
-	dF)tCZW+>bia%AVnGZ.-Hl4J21o@Zq]G-XIdGt\a3MrDh$MkC3mYrE8uH)=T\BcIB%er:"$8W'aetRC;?=G+U^%+/S5&[f7S9/JJTLd(oI>=cD&,L&rp
-	&/E5tZVQ#K)gVj?uMbV8&/u?k!&G!2L%Y<"@!2&7QiR6J_l#Ekkh,Kt0cQ*P8k(:*?`("u0q0bP/5@/TOq$XY\S+*O_[e"po<LQd";s;\;ao$^*7GI=j
-	D(EuQQY"?E9]qB"pSE]AE+c`lp1D8,o4P),'3n,03//P!:[8cM1ZG<su7^#.\M-/u%?(V<+I_b%CumF"gb%Xj+NU&f])(&&@b(ZY4Km2r23L>TN9%dAr
-	52\t?q:%A/$`Hk'f<55\OIiIe(0e#&@0S5:jR^8_?TK1>bbBYrqVYPKfH5Sn'RO"7KZa6B*I.8sP1-H-o@TkuoN'piik`C]O0Ct9T7j9@V1>BcRV&JE.
-	b\=qgZ4-U=[ImYSK;>0]=^-adB+nD97\bQ:%IMs5nfPTH-30q725VWQK?;HWh?a+U%6:*aPb_e*;*Z3mn9MhH1m/&gnjnICiD&\_[;YKR<B%ppRe=`'e
-	0s:lef+!R9l]5b7O:hS0[XAZk0n-G=`P#AI9V8h'M9@T!T/+/I$^<0F?*hO1+u7BRLW8!r=nK-.H_[R-X^tBdSg_'&LR(j^Sq[]$;MpqiH)RJ[Xko3O:
-	i8\777kiokKXqQdFQ;1iR$SpCK.U:`^i0;lXFPAYtEKU1utRI8L!&R@="j!s\MFh(jmL)QbZl<G]7E,d?%4TJ70-qbc#gdQLqEIa>]F@HoV0*.![*'K"
-	!E$ciT!`;UB?k`=/&IUPYdH;n`&$UWC:@F9h_\VRa$>oC.R9[FdaWlk>/eVo.77]L^Z\UpdGYS\QrY5@H*>Q'(5kU=""Ke<h%a#c?oW?9;T:r"Hf%.0P
-	^p)qYOnT4*#L5f@&e6q:DV%^W<C:_!"Fs+M?6S3YB.[u]pH>dNmD</CdSK6U5DoF*[;=U&u;1(]a/,CQPOhNQNLl]b(;Bg(,pkuXQ^BQL)3ao5M`EXOR
-	MdkbL[>XIu&,DO[(X-g0gptWg'WW4)>Z@r%*E.`;.&o$[S=cGt?"1lWVLrpqPU)=,b[j+#+$i_D0f1IT@ZD8qSX%o62G/!4bV]oPm"TeP<bO+m)4h\#T
-	BAm)99P'CbjtL+c/r3qJ9b++^Eku%48FW;WLUMHF*MND@:n>.aqZ1\"U6H.'HRL>=8fbV=\smAbdLAF\73Il7iVC7;UGP0rd7qoVmN>Ecn#=_*#(J)+M
-	q<'WhKFHK8Soj5/`^2(=4tf6em%\lTM&aLWDnFrJ\s/&;g-l]3YSpi8XS\Bn(YtPiiJ]GIa6YPLkoq`jT83:pi`U&RIf"_?5kg4/YQ$,Oqg0YKV]h]H`
-	VOY1ADRVPHX!,4M9gSZc2Fe*a_ik^*f(T&ja7;1%+is+J8KKh$h'n+6i;Z`(H'9Z8gAN']#H.H6p1/fL76=_s`M7<55UqiuZ-iCoW6G\,TM^UK_->LGW
-	gXig1i@g*5F)YWg=7=;3ZG98MBG^^*Y;jm(@IT_.^[b9J>E>6"Z,/mC_bubd(^Nu0IW[7ke(T4+@IZ_C+3uu8N8MVYdgBIO@osGcRSU@JTOkpTDmqm]!
-	:P.H35*VsB>S.1Z3s8]kZdPmrbGU)r=7&jR:F6c;ih0C!5sLEJ7Rggh=m%YcT^HT`3'2S`R94/j"`QO[22%oQ-Ylce-[%7'U9]\l%c&#TWXqa[H!&O7q
-	nf#$>Qe#\m#SSUh_'%4PWNs7_qoju3\rZ+prdBdmAmBH#\VkOG#*6hNh#'!:K\'(PjW:-L_kq/*r21d</uf+$B^t:gC)sVBX$?pb:U(W)Q>C3kT81b;Z
-	(R35s:Oc0N%TUBp((KX=BR4if+F8!$Fi/K*VbGUY@/'SYabq8#^*C:?>CHFu@6E8uo)J1tC+-C.j0L)QgArp/7j^/Gb16:%nj`FVJHJC/K\$Z/%9J@s-
-	oDZ\d#\-_I,oaD+tD8[H<Z,a:o;&sG`T<g,Bu#kis.+=0!K%DFmAArT3&ai3?06VJS]q8bdUNq*hSBoUmH59H#&n7_0C<Bo;.q<8l1$5bVP@JFDu*(^3
-	ACf-D-\Amg1=\4=NY?&-LZhK]a1h&#f&hu0U*oOJ4^+E13.&"&/3_*40:aYZS2?j4,"^t0oB=%[Q0irXCXh&n_j0c=6XT,d1U<9P*B/Cs$H*f1-f<E8j
-	DI<-MECtH1ad^6MC72H`U:VUW-(@m3E(]8j$**q\AOFpGIo&5X*aVpcR;+h@LiA'TJtRkY[A-9Ne*hZTFQ^'&l8UB)S$<C@j>9U(d^r0)5%9ogJ`P]=%
-	'.jaX"(Aa6h=@2<AH=N%J(+2Fo2_/`=01Ii!86@`?[AfL-u'C[HE&&-D5u!V-E["[m>-E_Nq/"@6Zd=O5cX5DTJLnQ?HpZaPLCmF1S,RWAp=);Rc0,l@
-	N-"Ed8QO4@(X,<KU'b#K=I+3iPQcCJ'*(F$Y@)B@_TKE.B1u:m=$cLu;F$e\KW*Lt4]%iP&-QUtJSg$G*=:(5Ma/Ph*XrTDBf"7TYi=d.L0I`9<tj@<N
-	J>#Ke^0_l9!C/dI.41/XEkF^@rD/0b>*E2@CrhQ5G"%g?.+Jo$C>1nK_!M$^B9C89_`(qe5rCMh9"+#Hp>So4XAjMQe=llhEa864bbb-i2rDBt,0&[hH
-	DpH(IH.?`NsAA+Pj*]/+fOb3@a"Zq-CG"qRqfD8(%9;nh^W[l?(8fAJ?8jbN.OK'>?:'sr[W]$mei@df.-F@%2Mpl8:J_`B7>*^h?Z\SKT[OX2I;LQJT
-	6QTcq-NM0VI!%G=`MoT-6A4JC!E$;N0B1Xc_t>AO,AJ,p*NWN@+h0[kG/66-Iqc]XcTH<dJVFot/Bt20%-9bSBSP)8b"1*r7rF';Epor&n$#TVEu1h7r
-	8\T#jA?=(%%M+R^ciL;bn,.O:pmJ`CaXK7O@6FkgMD+_?fi0g#Deb`eZqkqCg1kt\l4,bf&]sLG`=.Xl;N&@hb[>gei\OF'!5)D9gd&f`(s_%d0LQ@jD
-	nBso$UjjQJ6IsRBp5$QbZSpNAmApl1[>q69]gSo)]'BUSCY<Kn^YAr"=iCX!0D#X"8Y?;]Cgo@kNEPpCoh[(8)+hL[ck^qJ*T0ddRR`D7oL`=6nsi4!C
-	XMXqOXITDl1u)d:q$a/<S'+'uU+HCFQ><l5Et&+]6ja?OG"AT&VqF^Q!>(qp(;aAEjN$KAc4\>T=Cq#(P@C:.)>4$+Hl4f[QbCcA]<hZ^)S?`":p!3YT
-	?ofu'4f8kRi7-Xep@,P*$OcibT]p,2k>2G>Uh]89^4_'G)<HIecUSLeoOYTr<@9V0DXa=_&OH%5sN/HQ>Y;^D=>GED0!;Y)QZS>(),,_Tb1,*ik\QujB
-	H%O.&><i&VM_@9kd^AB0]IN/s,-Pb)^.@Uu[YcqbK[bnXc9l]%j\uac:0@sq-Jcq;k8JAN6=;Qj9YjbF^2buJ593@i8'W$P1sGf\Egh$4F?th>Mk%i*j
-	lS=*a5i-YaeeOE_TH:m=NsoY(cf(F<5@^7U&g\:Y32:.nt2['!hX00nl-D]Js9ZUaGHYb]did.:B[d\>en+Q=2'`7XpjtUVk`Jc36=&f[*hX##"oW('U
-	4<"hAFQt3\O[CS!3Ig]Sr]D[G.NU)r%.%;[5#GUO%jtlLBU()r@4j1o#sLJk]d`8`92-r5d\rjR:4;QpHaZ+[[5tR,Omk)YTYYlK>R&7V5RK+Ke4T5O>
-	*!Y4kc-4k'un)q6gQ8f,s3]ujUNcJg7G1jhd4c:enJ@LD$^cW:r;T]/$_Y)!*@oT<W_RkLAd$51i\eRh<GXP=\rdQ>_(>c$%lej"4(VH&amU9'.NB[P:
-	qrI43krJ#D&NogKae.M(ZJ!Z-b89.)Gkd3oM!-e6T,4":.-JL*5*qg4)9BK1#lUQ-4/hSb8Yb@=9_`bT"EKZ?BHH&7(9b,eF7=9!UIaCB"\,6VQC#,P6
-	rR^r4qtH.4h(O6Oebol%lM!NXIh#8Qb+78;+$Jn=q:hYt^)1+"M8,gmF!lq\CnKu5+m.=sOnOqGQo!/:&,ee;quK7tNf9&8Mo=aRV9VS[\YPaSkBZ>?5
-	-U(Ml<(X3:\iuXq*!nJOTsJ)&,f8OH'TE=dd%A#Ym8&X91)RX#oD+pBj1HBe6pqU"[K]pZ:MU@(cXmF1M6>sF<iaQpGOJY>3E0k?n1.)lL/QW@i#X,;1
-	,(`(K#R_cf\0-p%^B!fX2-YTJlm$2!%]803"^\S6NT+"!Z6X$eLLE$)_%X;U37U)@0&lNdjF/FiO_,n&9["5+]76'C\9DNT4DVDPDgtheB<WE"k+g@W>
-	Pj!BfQ"@N*2Vn^[GWSFe&52<e+5$g*i-lt<2EEqer<Nfr^;lB#Zu0%sD]<a3s'\s7q"h0*eC=Q30u%Mdf;2i%['VT!9heZN9@1FP1^A(i?q[B^UPca"A
-	EAl"I`T=d41H1p7JWUbg/IXCYP30ooopql2&VulbTopCg17U+NOc6C/sRP/7K`2X('N"`T!nbd"+%udX>21TkY?N)fh(nZ,%Y6/<`EX?RD\jU<6'[(;F
-	;mb(q>eN$Eo!>r0nb+Grl*tj^T<@hP\TL>rYJPQN?@4?rQ#m0]T/-$[4]U=1(q[`kQ"a#GprU1fY!/.D+=Dc/fh-q;+SG>g&\edSj9VbNTB+`aU`!g69
-	F\@";.<m!lE*q-a20PXR2&.,3HR^.TNmK601,=0*/fA,98m0:()Zj8h,;8XjJ0iF73+U%Fi[<5H;)cpZ4,%!lTFi;"\&MXD(GA(("#(+8f2?:+<N$Ni*
-	Jd/B\4F&4qHq=Bbdm[*'ZZGYnQDqf)6.?+Er,WpTiGNMPQZVRYgq>*T/f:2)(<Q#).f_mR*Q4d*=H(d5NH1#m<?td,Zf\#"hAH7\R;+>Mn@&pa*M0/($
-	SmZ/FF)AqD=hE'.mqnsB?NHg7F*Bc2;%+Ui?3EI[Q5+Z3o]_m/Z8;T;.'XZC$/PD\?Q)N@UI]b?F7@kK2"g1e/7ca/G*Banb]Zt</rkF_V<;GMEK*Qk/
-	ON"-ja-[<e\8c-70>OBA)fZ:89hHr$nM2qf>=EG?,>haC-ZP'bUD]5-Z7u>MP>I.A1reFAuVgHic%?mX%9!W%F#jGP&:9>l8s4FVn,dL]ej7DBE4?Em_
-	dhlpoaGh3MqeZ*_4\@,"V(f5i1mjEW+=N+cAh0@-q<TEW%OK]WS9l9kVlc3?#P7&(OuX2uVd9m1T(@DdQThYYL1Wsp\U<9P^)nZ2%F^H#HD8@!b?)e1]
-	nJXiG?5KP6ro_^R?@PT&$iGM9"ln+o:R2Dp[>kF:HkiCdVtJ0ZA6L-.80j\o8]'"ZO3Q1mF%F_U)Plc!ZQ>?i)YS`0&^3&DRM''0DGXU;<B,"kDD<(R`
-	pkTR%uWl9_YA(Zl-bHq$"tViuaXC\gnCiGQt6q;3b5L0LThQ"nj!UKK\mH_p#?c"6sZO"G$/@p,`WOF;jZD.K,C"A`[/JF*.^nD.Kpl'$D3>H^HDiApT
-	(>]8K+>3'_t>r;5Z\T08+_`HS%?I)NL<,2FAW>#`)JD7SBl8HT`1ja"FNd;F:"dUMo+'XTOEVI)>KZOt`SL;aof]u^=!l(5@JW64s._[_1tP#2\8R@YD
-	;Wi$]HU]Ln9_<:r8GJFlUW6*tZ4@4j:UUO)*,C4Ie1qN5cho>+eZhp:#L.>iQ+ga`Z3[?3lj&LB8gc1(Uo9rs+j;1fR][1Lrj3V2lSZmWS0r]naU,bGb
-	RcZAs#Zi10(lRq'X/*Z.E?`h>Kc(7.:BL<4MLQs=lpeOBW@Br7N&md&Kf)8AY.g,fY".c%ng#tV`JIS>8k<Y`,$c0kcDMQ!8hb6lS?OXZoEE6^Nq,''W
-	bt@_(eJOZ(DULO6>j:M4frCe8Rnkeh0=Wk@uQ5],^X_WW?t7\57.`698Bl4<IK1@p>b2^+(FW@6hro$HR"[Eh',jhWE:5cR\@,ff>_eUk^,-Fd3GYbNc
-	Mn[NP%D9np@$e=;:2)9,1AZ&V(PJ@C5"03HH[>_OBeNX)r$FD?]`Z>Ar16;-3\Rh`D]M9k3Wt#R0fl)KP\'\HZM-$kA2'e/>j8QlXtp]hNG%Z0HtiS8<
-	5&#"e"]JN@ZSO=WRohmOPIh!3b-[8d"&Q+/Pji.-kgFjc?7e/d*(?q6Nn4$Yd\R-CBCU>,AN6L4>1S=VPt[?'"@l_nHl07'D+c7suR5';#Bg'6tYR`9[
-	ANlk\V&dS>VO"H5\,.Y04dVZ\c5mg4*TH9tj$P#iJZ;Zh%cUOH*-$0>U"$nn%+lZGWqdKoq.b>SjpcUT'"N+%(:If7],'+ehnQGHGG"U>kf/um\"M''3
-	!+#H16l,+E/5T(8O1tPOo?TYuii=a0^[6OHeQ6)uotN1)Ft>j>pn*;5rGHR2\67]!DD'lIo@p<uR,+S2Xod->fP<Rgb?/Tb/Y]j@%=$A4`R3*Ka%f<,F
-	Fi+>PW@7V01]mH<=ilb`-2f7S/2@U'IO+1&H;fm"6h#j>^.QjkKKog:Sb#67AhoP1o5BJGC`:;JRk.f0kQL[9]8,f$D5#^qgKC8gL<?R?%f*5^oHQ*7=
-	E9ocElX'm<7U$_S<RTf9CqoP(5kir@NG`ZT;/R]r*GPm1(ZM>AhdCRB/@#C)Tdl[b3?d4`rW)eFW$E/P&F-X^\-NQXf#THC&Wp@%*k"ZYltuqk>R(62F
-	&ia<J6IPU:oI*T/E&EA^/Gk&[)#8aN:E(*]ac,8hHUiH&Ar6A1ru+2oRNh!MpUVCKc7T!(,/TI&<QB/$a:K`t@C0kg;`CI9u#leK;E=Vs6mBrFck\kY`
-	_1+-/PN5L998]ArO%>'??aW!B@hMP0?^-KH%BNs3Y\'+Ji"q)BY(gqN93-k3KW.jRF&50nHST?ELE3`hU5^m_1HQ]!!/CnX_5`_.d1eq*UPa[F\,4mI%
-	\X2mj>j&Q;5;2sJgb[e3kh?='579RZL_<2+;DJ^5QV]nEl\/WXf[gSe%u.=OKqZqMrLMT#]$YC<e`aTl`cppBBU`)'6G2,'L)QSYea<%)T2Upe3pudnO
-	3#!&qYoQpEsro4#`A`[K#*WN0R$:041g(AapsRuC?W@1I8BTW)-K)1]ej<$;eA8XS:1$oiTd2W8*8dLL$6DMMp!D.^7JBD#?2B-Y53FJCM!C,Kg:;*s2
-	L//;0=^dSR8^]:sZnKL<loj%E.npEC*E+A(J\F.hio6_j=eiNN+gU?cB4I;&#kcBaeEmA*R<^CC^Xsd\#&]e3S$o1,&G[gb27lnS.aI-kWfXmS8^>FgJ
-	^$SjRCaWK#H^FM5;lXqAj'*T/p[8$]kbYXQ6M[S^7'SIKnMK8p/JH&q6d.H=k&C9lWBBFHg_=p4_OlQ16%>0$JUN*.o_ai<cE'#:P-KUWmfma_"eAUc[
-	pYpRGqc--)r=!<aF`eg1Xr?Xs/[uO*#;.&e`Q`*OcCC,_V`^Nt_`hPqg`b_)P"P820'/lj13#"e[FOk8c<?B[)K/5FMgSZn(g$.O\V`%Q/Y.O5A0>;k4
-	'/gc:<"o<lA/OK6i1H<H\!e3J>D*#r8</f""%h":A`ktg'dJ$>WXTpiA6cT#%[1M=3FA;=3N8anAeVJr^'p!T=(=[*7%F33gUc"hB^3(iT5N3<M*j%8P
-	Z4sq6B8WIgR@2m8ZV9K[[P,D]NTM1mmMRnl,=AT7HQVsmGg+2YoJ6QDJr1D)L,Ob##S=_%MUVFOC3>/qAmq?T'n/ABoE>oX"e'Z>gCCYEkHM3MH6mQDh
-	h8%j10Z3j8S>o/h%nh::-g&-,XIhdUQ1?NGP&MPBF.a/D"Gk>N^:a2[Tp>QE[Fie8YF[+!U19\3>E>,>$D<KBS=%GE4_X97cSel,NN0Dt;Z(S*L0sd*u
-	h0giJ&YcR+Rp*!N:qaX3l`_6P'=\h-j+lY\%=,7>kZim5OAkdTf+eiYSch9H557-U#aHFmfc:*2]MnV<J]5k4PqHaP9^p%!O!dc0=daZMq%lnB>)8#$*
-	-YZiY+RsDEMP8@"is)@Q,oZttcmL"BP"Q.*]!EG!qZ(\OFW/)H9oqE9Jh`$Cd4W/j0g+A\VZR=XCh`QAY_i&HJ:&F`pn#K&iG5V7e8dbE`Ies$'=3'Ql
-	]q.eT4+<T@qnC6kfVQV)H&U<.bLnF)nY`+7_WTlt*lju3+n#NBr[;q>[pBH8kjDPOpbh3T;RS),4f)H:OcVEsN:jm'b&rI,C1I?-ip`>X.b__)olag7n
-	mdK`fcS<>-t[[VBHL(do_Ubc(ba>3bI;WnC*90CrTR7pW0rPp)BEsA\6esC=MCuJA#@[q7/)M&n`ceo*JRDiY\(j`ij1u&LFV[G;,Zq=mNPH3,S$$mW+
-	*dl)=+')NiS!P-Wmc%>iS#\'PWOP4`%(F@6H%>UVckVHINQ[I93@:*/(b$K4S;U/'BWo.;'Gue1t8@ARh&&jiP^+e+E6ta'mqNOi1>p#,7orW?ii-@4-
-	PJX6rsTPl\.fV,9NmeWd><L+%UHC;a_K=/rMTG:?Em2(3%RpM!@t%#LbY@.dXkrnl17@JTTkR[m[PE?0q$@gqU5_Nd$:o";lCcdl-,R::<KlL6ac)+;N
-	)(JkX<ZWSo3F>'eBCII9i19j^flop3V5oiAas1t")-(-uQbQVhYqW<kbL?O?]$N47h@Cl\D,?!LXQm<X]_D",.^p0DZKoYO+KUI9o+O#/D/i?U"$>-CR
-	DG53.Hrk$j=YB9j68?drO_.SD>K&n53Oq5)&lF(D(kd==q)DC=@7=2dUIO\>,B*0M46p\Ym+Ps>F&_6'3sHsK_IOYR*4Yc+9GT904E;b&*/1>/iBukAn
-	>JN#Z_RKCc-5C4riB6WLb!.HpFs8=1geAa;!5J\2_.1!/:VJ,GP1rEf6S=aOi2,nmXA.>%e"5FWC1rK?d<Q.!^*-*GcDIa@5B!A47%VSWDL5gChqmAK#
-	?Mq^Xqeq%c/bthM^eK)Z8%5h9m:!nM4=3fpKb6`JR#Vb%\_b,>3eu:NZu=WX4Qe3)I7]71FOHN4FqdktUnN^K,tkATKNo$V4XD=P+N#\sgE/.,CPMDH,
-	!1V%II9@l0DB$Gah75I+Pu`_ec*[sGMtbRFknA>01:<#f=#gfZikj2pb]UVU5\2t0o"*pm_/Stf*[8aSXqi#^#\;Y@On]ZhmZZGis#C0qW$8LFqo[A'`
-	LmbN#Q=7r0YCLd;==SqE:Nt:"WU?oXU=B4P4nr=Qd4(FV8QI/f>7)^.oa1IfVRBQ;V-[DGI30#++a4XVcKaN^H6@P[;iQA^,;64"eQ9<T0+b$SfJ(91/
-	R<Z<E;;Z*SZFFW&RJGQ$l',g^I+3YE>=PKmWi11H9K`_=*@4Ftr/a16(k(c%g\dN==Ho\I:7WtQ[LC7E?C6q4#-1\Ijq';d;U#cE8!.:_nO%c]TE@LA`
-	L"g.?%u*-`.cJ5bOMI4:02LT_bOuN@V1?A)P<hA@M=\Lnj0*W87p@".XO24>Ws[pk#'Y2(FcGC1D"_P@u##H/J6r`$q.U".e<VlleD-`(+@ls0]VAfk_
-	;D69'9+;*1[>o2YErlL3)(Bi&2oahe\rhks76Q;jo8L4YX]hNu.7[FhZZ[46,p(pI@</D@l7#GV]ihVYF-c7K'CKF,GH(,OBq?9:?[Z[1]&71XgGq>Q>
-	hfs&$UDr1"4iH3+TcT<9CqbVCJSVs&4aafFg=L#[o.`%lZc80Q^SRM-MUPo4`'iG?&US60@:EB0c>+t?QMNE_I8XOZd0mfnH`Y.+b:XY$Y:VDdQcnJ'*
-	C!uD!'.!R.b%ugY;@2!?N_O>*o`=r26)Isq(d6YUu/paTg]:8S$4)jmK,Zr64nE**AL[NjV23m?u\&skr!5ul8$uHZs!d\-GrMJ:-:s16P>A]N-f#2LZ
-	aX&Q/*-G7PQo6je>"8gg0PH7,-,(BC@B_Vsh0?'@bRBXagH?6LHi%hDVgF]lYFi3MQfIa`!fQK^)W=lbB\6kT:Ha%*=Ph1&f1)BW<Wl#8GDBjD2X_l:/
-	f+]SBEF0i-+JbTFTK9(.[(4YDcjthSg]?D[>AotFe!#I%rR]?.e+D3AJs(#fM!On<8!:WK/%7,U8Be^Wj\tVSkrnKD;-VCi\Ql)Y/C@#R>qok0%#e5hO
-	E3;C51ZMefF^C'*Xu4oa]KI#M`c"-1tp^/\C8Rp53?F=kb5%7uuFk*WuLeg7Ec\ok"q#N@e#f4_5b1;Gg@8bP;SO0+hNF7$Q.7T.ST6^lKQCo^;Z6-!I
-	gJ1G%-f@[GfV[PQ-P_cek);XGF)%FuK,Ms>m>I'aOePR/+24$'=s(qMVpdhifjU5s+]BSS[o/iEAR7]>Z>Rf1bDOu2-Y[Q$X07JlsFS*oZ"gOARm_Wd3
-	6L0PkFp38`;,8gjC4ksh6g(BtD7I5pr,ta2irZ:OJVSsb1!:+1I_esKl%*Uf-W$ufShq<+<$1lL1XgtZ)CbSr5271/gJFRaHfoNH;A[s(1fshr#G.:`#
-	YH;A)kXA'.F=.8<`SI1;:,`jAfprc`>5gC!d;$'qAOL9F*9n6!=IlJg3p`=bI3ET\dg[NJV&a[G/&"gN3VI4ol(ch4*L!KD3`V2<Gc>WuPS6,/c'r=ue
-	Wdi=al_\'d)<!T7IIZl4s-+(nhi9/4)r6RKcL_a9Ab>kK7R(*JuF!^0m1Yc]Jo;f(3Fge;niA^1<om($&!ln>ePO_h=7O&R#Esir8#Itk.F2n)gQX?WM
-	:[7[N88M\)%A)"7CjR[2R!=m%F4*oLj849H^9E2qH^eK@=5F!#U&7X$l/cAQSNJ>YV_*ll#;lHrF:WI[igP@ZRedD)Csld@S%EZMJj^)@7ri,SOt[+ht
-	%:0`(Vnf4<t,<CAV;LpB&\bE,,`lg7<hMHq_Hl*RYJ@l8q\D[h^:D4tI[QPnt)ZsPQG9Z?+PCH'9caPZ.1a74SY*`HV&\W/"q(t)YqZI4X'?`@YF"*?c
-	Cn<AJ2*!LRqYp<m-gc^;_H,)dIQg_q<qAgf%9]/]Q*nT8L`d2h=dHMaBn$#BmgU5[]6/uk7RVa=9q;$oSKnOSdZB#pj^;J_LEAp`$9]XLtYp:h$BYNEA
-	5BpCXVoMYmiRo`-$=+IXnP119ZA_B$e]SW2gM;K4BVuu<J"=AT]!r$Ni+ol.UcYu!R^JsI]6r%`F_S$c='0:&Pi6&#jHm.GN/a-?KA?g;k6>he!]S;]^
-	I@hpS(e"Q79=/8O`-=60F%sK@l?45UGO9Vb\]/&XD6@@`?XsHWC#jLf,k*=@m)5#LW-25N[Uq)H`Us(eghH18G;I:YemEK%0J+2f5#rO)flFm.s;4YMu
-	@,o=!Gf-.H`HpA?X#=\"r%g,PG:b0oF/W)5Q;aQ#+bPYu;n#:Md]_Dbt/-NM!Xpi.u9YTiWj-;b%_+dU1g6FLCMH9QB,A%81Rl5_%1k9bDk<h>rUAVA%
-	f326U_pFC$c+qj#/jMKZU8BY[W]Dt-\d,t*1Dip$NoIDVEKrmBo7aY[6W3?X[06N.raY?b8+q&6*,11tTG`m&sA\D:oD&mt1T%Ai';eA6@)^F!';)jTL
-	+Aj(&sJOA?"cHNMR[uZ*e?0$pcFo)mB!1HYt"9.X;?#\=iLOG.7DB^^@G`6=M]49a"hNeta[Y*YTm55npSZ`Zs`=6?K9++,]l*]oF4dV!`;?-En(:L+.
-	HbRK>9:W)aV@1[2\-OGp@oE@I5?s4ekKa0Z-,u(O`uH5C3#,J.mLHptJ"l@^!7_G_<H2`V$7--V/#m$BIPmAXkX+crX_Li'P-fke5)1#Y(<^*PL5`%q,
-	/@eOJBZ3V?Fg+4@=>KqNFIh8HbZl^h=8OT+tT\`L#=Ak6Rnt^Hsm-Ef!2L1i5`+bFUenuHs;,G`*hdNI2)u"7uP%f)Lo,u6,q]a28SlIjAk!Z`NJ+.W3
-	NT\D.Cl)"Wt):%ALbq8k=*sm=Ihs-_hV:I1Lt28>+AUG,ZJKVaN,s5S/Q5gnDcp/!/@8>cRQ/E3Y4!iuNhV]ITb58e`k-04)R=%q0&27[-^5k]N@%U3n
-	o-fr6/(T/2sTbKEjO,;blcYRIWhZZ[uHjTCMD;RMI-2f2E=T]ouWMDa8;5.2q_WM2@GM?B+dE5UPr<qU\f-m\G_\W8S2WFXCa2$i/lgO%?.VT^'?!J@N
-	WEmuf0E^ZZR=29N3dDFq.B'F4mb=nT<:/#PPFa,_s$%oj7K`/s^-5L&<Qru&UY3l:=kWK6I-P.HrW$E=k/mdec[5/aPU`l3J6,)gI.@d&el#).=5m*nR
-	&^C.r52@1-pE*(.P6WVi3u5A$i[M8fUh!?U98/p<%720dY-PV&\<2PBf!i&6?LA\c>gC]_=N.P2k?js4M<$\O17lUV4`qV]K449-]N@9E0?%4eL6ZZ4e
-	Nh#kWT.gU\3s=M1_ZNt6Z\Tm0]90HI"s^gTSK^&L/fEtXEJ81*N;B(At>-oq%Rb,*;CNk@IgYf=m3tc+&?5b5=*]heJ-j"!U9h!g]9I?L+WO7K48;8@"
-	8J@[i4['58_6in"$,"n1X`mTQLe@mGV_Di8t2H==:r(6TTo^[1hRCms_LZgE8,C"?j$sKajsaaA6r*a0ji4qW7l"edbfkl4'#'"0698FODBmcjD6lUtY
-	7@(hn(D8;1pE%4R<7D4dU/_#^NtFo%BK4'f0M,t7!1<,\tkCZ6;+3<1Q&1J#%ER&&k7g`&j]/3)UhdkKpXf)!rn(K2jt-ZDV9/P9n@\u`/0k=Fc`hU*G
-	I:=+0(mqLU,\g5o#m-,Uh5!!k<2T^NO'@R%8j_%IOQ&S?(O,?,/)O:Ji)iAOKRpS@-@f-^l_PAekfC;?gZgOnt-@9E[oY_^s9nU\P60<#+CrA;1[rSk"
-	n03_ECt?7<%d\#Bq+V_&^cVh(H5`,-;nGsa`g`EMJB%[A";@L6\Dd1B6EL=*C@2\?=&A/j[oVPbqMnGUnW/cX7U1:gPO)-,+)p-g1YWf\Q3/14D?Tq\<
-	&kT_2"7\9N:P3.o:M2gn%apmQ1@_o4Tl/!WclFVA'e)\d;Q#8LtK4m_1QJ$m_NLV*MC^DMsT!C5J6iLSt<]AEd%/S\gKAE,-);Kk1-Mj2*&-@Z$LiU<C
-	>;UYJEu[7@`1D)OcpU_Q>*(YRD9_!u(q$e#ZZI;AG`R8[ArfAPsaPb!\=up#3.[5P_c*=s<8c2E1+0Ma4_pVWp;dH)=bsK&NQm`>Y=..WrY$GJQi*/uN
-	h.acXb9j1]j.,H?G9CZV"L6n3".;,nJ[T(V3DaLp6"DBs0+Tp)]#cM$ge_Lq8rXP.]hC0LX0:#S[OQktpL%]n7%N9('(5`5LuiG9H8diJ>&aE!Y0=RFo
-	J4eF%SjZk](=[fD307_cm\OYtn;+kOj5'O&$lB2n)_SE3PAGk.k*\57_R1D0]-*sB%<Lo+XXh;3;[U1l`W?"pd,]`)8'RF8l2`%[dE;eHiiSP@9FD&Xg
-	Ii*?r,X3i(D,HQ6'd?pdr,X4r6)t^MZ,=ar\M9FGBqOCiM+(%:U2mP`^IqJm`)b3MMtscQb\DB+(iAbM0G9G;l^*PLG_S54CaOVB\i66<GWQ$h3C%$'4
-	O7slNd#@G[<[`!)%\-DG!Kg22cTZk]AL>rCpsWoY<jV\eQl`HE&Ko=]M`Sk\N-Yu/ZAc/Rp"q9G.oD(k?qZJ>_&jS"`LE2kLd<c2m]AJ!-d:ikPFOF'.
-	O[[^""I:nfI1KJh.`HD+/T]fd9f0HQumJ34'd^XQVp1V!(&iPZfupldk;Q/P1.cYP<oAJ(5cb"7Kk[7Z9$7L#1<-$O^33p\(R1O`;bNG-@^MHISC?;@h
-	7lDp$1HL.Kp'Mj;n!'OgKmakOC.#r5q7^Vp";epa]RkbX1g/8G.03T6=HKNsu?SC-<7i!F.-4)WH*`;*.WQ<oC9^U<r!Ot9+ob3]8&Q[/A)G]UkFi.S&
-	ggd9fJR*!bQEeNl%G:1I(5e%o8bO;o^Mbd9WpQiIPB[4;uf(4UY_XA]f_alO6bnQQsZYH:s"T/7**5p!XHZk3CS!q*KOf27rg4/)!\SF5Sp?%.l]5Fhs
-	l'77YlulC2KP?_BJ;f/8g56)PG"_Rd4E(>o%cX\IWoVsV,h]fL=@"-+1l;aJ\YSeDi(DU,#HZ!]'(9)uQF0ZZCgCLaJ=%9Rr8EZ+[qO5U.5EE8U3<9.2
-	c4]%SRFTt03kj30)@?rmNF1D6D?&\k4d6*#+B,If$'INrT'`1+gV;GeIGja[[%W$$<E/OI2i9-n+?>\_X[&&1.K9#@rETc&N,IU`Dr;,4Nf)Rj-u+Wla
-	%96UA@BWn<%d9m(%UfJk!<r;P%6`J=a7KpOAK,_lmY%!3e$Po;%)IdcDC&$aYJ8Gp2YO+u@_smcR1Zc)l79K4N;Bs,L5.=4hg(gI-!M,W9&]#7oD2ZU3
-	FV_iSmi",&]4n!skTEYUOSX;W;B+kK]0ap.##^CsrA"69Dp*,XMQ6'.5V^WTCA2($>.hCX_";/gsCJ+</2dG+N2EdF%]*Oe]Q*l0\!Kp2G5:OAU1k**/
-	J@W[@b>qn2@'G#jHe4<?WA.=p-"/!"P`X(IjR*&meCt'$.[dS0SSUNC6.+tda7Q"".N@r-mbIX;-5l!("leIuQ<^kuHc>QZ>O=K\)=i/?EpFfC)nm./*
-	9;;X,'e@`Yg(/CCK$`1B21_<07K03X``4pNHspWW&R2=P`%fKD[jT3X2J$Yf,!2Iad`u093!.[/q?V7PjQO?9HeT*d[=1^kKq%Ace-64RR_!`&rAMDCe
-	L:dYB/_bZO&Au$H65NQOXtWR7nH(hq@GsE@$]WVA$0jcBP,>X=f<;&QHS*\j*RtYK"1sp^AjVta?F&mm^t7iHO3][VL*G%0'5]9eAUSOqWh8AMT1s\^m
-	.C\(1ds[_in@7AkTg<3U<iMr+rbr?Jfk<iGnLiL[`Q7q)2Tm/C\W>S1'L+:OlW=@Nr+JWDtC5(R$^hUElkZC3uaBg9-RJG(VP*.g^kl0mrIIbd`.C?"[
-	ZXU>aI>1S-[4N$gV@I"=nAWbp<JVP52oK1NYe1i_tedq0QedYr![`/:JJ3*cu=Ob4jB'F[mH,ke&!>KTbC[8=gMEjIuo#.Y@R\YGE9(#&&s'io:k*"9i
-	gL]%uPWg@/*;<pPsdBXKu7-Y)gM$l1S,ReNs<%D`iG*'f%gNKXSW(-rVr!_CdIRDbCOXjYPKSj/K04:dnnT,iB&[%]Vr:b*42Cc`"ldP4tj(C$oJDtI>
-	\bEO+hCRCJ?CUr1OE&lQZ"Q4ejS9M?q4TU"LVQe-6KOU73TinHKi*7sK6+&^Q;o?l&_cF"&koTZR^Dr^^[%Du,H$tCgP(\X&#+K_I*Z+nAU1a4*//jSC
-	%lt&/:,6'\&ds@$jBT,T@$27`IF%GU4'o;'BfudcG>T!WlY?jqYp.\mSj/W54saK+u;\bn3<X/ei(`[qks-6_"BpdqNUNVM?nq+.FG1GNu+faJr*3r!n
-	SNEZ!>!rgJOWPZp:[;!j&V.4APIZGaifX>R^j\<C&4)F%nZZ2e%B2]@Z:qHX-ci3-<?T2*L<2m^Cl9H4!07g=r[4s%<WD'_a=i&-7=t03TRG$OJCQELZ
-	.eRa(1RP9`u+cL"Uo>@Won`/THQajGY![_aYO'.f!QLcEu^+q/"nK/hfRQFfr8Ri83n*5m`i/ig@jS822Z<:mY-@`i-&T;54qd?F$j-h?QaMIgJL:Mg0
-	3XV4O=\YNSZUnP4O`o.c*<5)RQ&N41<kNET##G]e"@E(<aPrep6lG`@-Ir[Y<9Xh't:pYsPT_cNE3>\HS+aIoaKEglhNnuU51[!@-0/AB*82J"*?k8=:
-	.Va0!5s*lhgE$>`n\?[()p%:Q*"U#OeS#B,R(-/'ii:6)Ap($1l*nte;DuML&Zq@.)Fh!mV2q%&Tp49R?6,ZOIeEW\Ml4VKZcCrC5<DSXqF@/*``<MM"
-	Hl#PDD;U9`35?>RO6gYGV46cCY,-ak$"H&h23t5K.WH=!fBf:E'q(Fe7<`Aj#CdjMcTR<V:LDbjd+$OL;Jq!b0ZhJ&NSsW7gFr1>]P!1qoI$UlQ=]@Zt
-	b*C4]JON[*39Xh_h@%HIee70V[i,,_C1&$qD%s@%18*bOM6YbmeBR'5gX6A/7AQN7`_oca+SQ)Z%k;I.MmJ9Jf?r8CrCh^bhY;+)hX3M5Z<NM.WCo^Yp
-	mA9jhd;i9?MLf,LrF@5(TE&M$2a.ZD`JjP_-Q7t^&l0Du_(okf4RWRP?IOhE4%CV88rC)>==_'.\3CZW9=-;:Xm8@h<tg[\ajAs<Q$1f)k2CV>rJMYfY
-	c'#B"^)US#o6MB!h?_$1EI,n1e`Sme6]FXpZcr,eC^")/eR@4U*,sUU/LWXB(ShV^fXg[G"CNF20P&2gMN;?ie>[8nlie<baN7a"8&jo+A0W:.Sfq+Us
-	dTD*X;;ipUQU\S)4eY1p=#d5B3i&GJ0lFB/a3<'S*cd[+G:cJr+t*#Y;8SP]\4Yt<jQsH+h5S5.H=n3$%4GJo)ZMi?.gfIW$<\>eSXG"9D#-`p8%WQ&5
-	fK1B3uN*E!.s4O>+u&$9^;$L)$%%7:u;tP^0WfFj1Wlg$tgs9PG^ssQ#\+MZ;n",5Bhk9MlQc=\.^Ns]UpCU-baUXF*Od3ABcoHd(k]=\\k+.c!<48+[
-	o&Ml@M4:+%4.Sj'.jN^Q!(-GdL40b2f!K[GABo/Lu[=Xd7@&8eets&?Ao7dGLZFbmC,%T,":aRV-iH/?5%5.]V_TWUAHqI5*`$qU2Br%`*nV/4N27d@4
-	g2M(#M<dm[&Ho-OS2hZOE!bJZr\#]ZWq9(b(1's>9K[]Fe2dWP`?@0af8:P<!he..G,<;1Q[J;D2TX`d4PYA&Q]_KiZGf$Ph@<Gk$G+1P/N@A-<g/PRC
-	$/iG[!oB!i;e"JX1$2qLB.tK%S#/cifh)"D*r%"2uW.<E;XPn/UX,DoTb'9SQF#T,3@e9<9W*$iNpba%Nlr[Rga^'[]`j<q8mZOIPn[SK0M:EM9,*B"q
-	@klZrF?TH*`Wpc]Q<TnP#\\6#/8P[86,KQ&/-@3%f#s!+K^/V]6n1HmCNEB;E`>#3,,&<-cT9StW`).Ce^3$`:"gtqH1&W$?(ab19Rf5:id=bMQPX@1i
-	"U5c;<=01OIDlX)S^c:)u2[iYJ/PgBLdZf5j*Zc>.''8[N#9H2IkAG;G@L-1b;AKH0PH4AfBG8@T\O=PG;+5S5:&YEFKddi5ffh5)seTP2bQ_$.:dU?;
-	/_??q7C1=1CmFd^L>?:DdX(B"?2YED\eaJE=tnWDq*enl@<H,laL`aVpgr2S>`<c#M,2jn/>iMs!l3"Xp_QEf>1ojDHU;8T4+*l<"[V=H!VCK[@1Uq4^
-	4')mZ$uF#!oZlWq5baeaX>\Harme3iEi_s+"a8j.meRst(-T9-+`g0V2G*-BIB&(LuO?q&L,k\,pA@^@dl-.qu^o:2ta!6VpcH\hFXqrU^L_-D"d6HbU
-	:po[>C0T(*2^p^DVK;Es&TK$oG<m)/>Xg44IQKP$YSf[lb!6Sa/p[jYf8^W2JBjVWS]?SEUL,=C#3!Dp1aFFN5E_k.p?)!M?I>sG54g,s`maugtIW6U.
-	)lT/ZTZ6l(Sb#,UrLUG/^2?Rl/miKL0&+6.[gsi?=:./+[g-pM&Zn(#.4e&9ER/lN)D@Mh)4Z-SprDFepQ(r[5.7"kY#mbb!o,LH@OG_t)*[nm-F6m]c
-	\9dDo(K<4MI,A43#Z`Fj#N\cf(mke*La>$#1JNWML:f?<K):1X-7Y7@!OrCS#5\I,h68`_SV#o6c*n**tI#foC:flT3_eZ^S)Q"^aq0,\U'Il"4/cF',
-	#ap=)/JNS2)[BdocZ"%tSC1OE6bS,Q-jpU9;WW8=_A?D)Y[0C=$eum/-"&MSdDh-?fRJT_&6*=1J>WcrV</-VM7(1n@r\VD2O<&!H:eI>fj^1Hf!gE5e
-	6q)CjQ;g3Bm%1h2C6if'hea2RTcFVB`r[@^nTb6ttnHb7lb[*NJHqpr)fJb4)<=u"=M`"%8Q6BZ'9@<W+3gGUMWHplGJcYj\`b]*Ra3"'7ujKe0J:e%e
-	CqR"tDM4hoF4hH7@m"!.D<LLaREN&b*]3Oo=_t/KZ_^ps)[,ai;r(*;d;6ZsB3*U_k8ELc64bSNE]HIMgegUX:Qq<pm:fgr<a;^6+*%Pe]cf"8KG/+GN
-	+$6n]-:&^$ftjTM[-]%egGb:=g]"\Uc'&r.rWnJIe&Q+A[n%*]kPD[&/m$Zjm^<8DR!;)7R=;C-dL#R0T9Am2B[4ALPg.bSPm%ADB&OdL<RfsY@a;'(9
-	o%a6Q=R#&$g'FHE*)`CerW=<#pl7&cp+,^J_*IPh4S]:AnO@WZ.d)M4K*n,,t2Sg:RQTn:H>13,EY*=fg.>Um;a[!i'7W#+/%Arr%G9V9(oT^g&_QU9g
-	NZ+Ji%G*!3qXC_:cY5rdZn>)hZ%Bq8PU6*"LHH+k@uXYYfqkST3XMgd=a]UKg"C_\8OlpKgsjCGm]BWCt%nGg'DoJt,W>VFfO]*Th;C@kEV4AQ92%ARC
-	qm[ZQ4$ZZAd]1.c!P7PV!3%V,asKO.mA$^LH$%4Ok*#t=T1^Ci17B[WHK%s8'@45)O&Vd?*us6EhgMOlIIM0?&$E3[VLh.DfY(oY8PVYC>r@RmoB8P`A
-	3YO%MY3'M5\&eJ'^X'0_om!Hb"7kH+VebO6uSt;m(6NqVh/5E;'K>j2VB0An3<8gfjodWQ=U7!Mk:ZV<bg&2jpnEma;E_E=Si^?g:gn=L/EX4]7B/I)L
-	5\.&dQBK]C\saDA!m5u"K'hbJdQceVnBcKpgo`Af'F-FgX8T%HWZ#.AL+BiP%r\VjS'14F0BUtZFBacgp&TLS$R.6[r)NQ1ZJLsO3MBEdUZ>2p@035K&
-	t,3S'j!K7gdpbO3+15A=Fi=Jbgc=p9k:3^RY,p'!^/En9,no3"4hZ'FF1Q;ba`:oWm>]uC_CT6^kL(U$HIh1f.PCHdI=KiDtV#iPK2!V4HB]9c#r<,BW
-	U(1S'ZAkJf5+q!\d>Ccl6N(!NQuNK]h#/_O3sMs6bhY2^i`T@+fWH[$,;u7WD3=4?+R$Fn"uM.CG^c%j\E;6uUWd)G-MMmVq)Te*(3gq%!3M<a$iudi4
-	AM;9G(JWi2qYm,<NYFPcAHJe+qh:O0QjcS&S5OXu?M<7#J7OF4DH38eiBnkV689h4`8rkn9!<JRcI]=HeI#2^XY9>3'L:#jQHs8"%i?c"XBQco!XOe?^
-	R',7%;46Pg!9jC4tU/cFrTRE2J<(A-G=B4u!gMr0FEHa;NPup<ao?iO.iE[l9`D[X3)Y\6Y8l+]76K7i!XC;MuKhbA<+s)a`gWf*SG<t#K(U9pG3>#X4
-	39#:H@uTnY<jD#*?Bj3pMB\k/=;`VmfiDWZ3e$TNDb@;q7>Y)K"`tMR'_i#FB/u*0E=&%ek+H[1dD;8,iU"SMN,1/aM-`AA/ft;thu=TSg1Wg![N+msV
-	]NMRfluM8c`*75%hMP*)t:HU9A"sV'<6?VLa&i@;/Yu9(*HHRgOK$KJqke^Rg/o[^])!!Zh<PmgTEAgI!%>"Mt+[X*io8B<;LII=#PL#KWmgF!)?35F-
-	Q//nKhmCoCHd6XFaQU_g[r6"5.!49'8s>!OL&VHEcXXO8=J[Pui#ZU",g-];e%'W&s(W^r0^soHM>5Sl8-[p>DE#8iFSCgcI[CVAdn5QI*u%Wo(A?5iU
-	8o'0JC_"`uR0X$f32%,U-u_5K`tZ9)jdP$%tC;i&F#`jt&+Pg*gC7JNRf,e/p*):2X3SV<%89GK0^LJ._KB/N:23J#V'5cfUVPXjh14)gb'P!F-N%G4&
-	agG=!)Yf2gbHMP8e#pA''8AJ1skV97ma>p8eW-HtQn@[8R%.@*29iThaq7n[]q%hR[M5``E1GJSflmL0L@XEfEN:#)iaC)Y/$eUo1_Q89u#_VWkRh,Jh
-	2fFGghVm(]qnr-d"8Mb3L];XQOqLF8;MVjRIGHt%(9IOpbgL%q!iufq1<KaF5gU;9`TQI#dle"8i)V,,A`V6.Y/kb3F;=WtPqF3C'##&=%4g(:9=B&NY
-	uNkO41HA1ih>7&NDBo9[40)8bA#0iRAq\J(@eEG-b6FA`^?Jg.O29WMbfC=a+djEoji<nG+:be<rP;U8#JF*p87H\&Z$i`r58NL)#sK9%*9M3YRp74gc
-	T5(Yl2nYKe`fO\Z\Q?EXN+N7?8U^]J!a2CiA*jEL:EB$-r'YT";_665n'`rlDN0KITJ`jZS#NVnSGLAsr1t5Y<N=7FsF(Ers/%,cR([=GJRgD>9[29dB
-	[PhU3+hN)Eqb_d#i_oWi^\VFBmVm<8T=<@jNp91A=DF^o&Y:!9tfNuq%/0&V"X&9;bC^Gi[LhT(uOM3QJAfE']"Yuc9_Tn9>'+tQp=da7n;WD?'S1JAV
-	o1(*)O3.nfh#o"'";'Z)1lo<?_+N#4@"$-(+do%23S=#`17.9`EVfK&ADd82/_E-5`@L*NM$O+,WA&kZQ-\n=:L(5)GCTs\D3j5pP2T*LY"bS:9X(fj=
-	i+8%93U.f)QKpA@s3qM_QcjOA=!0Tb\bkWqEu5<b!%tblbdh]tR$CKt87q0U*JpmsZ=K(#C.*HUA/<:nSa;Aa^JFRFcA0<O:u+#"fPAG>e<Z)**7@/r<
-	,pB39E].kB6mZ3a2tW1)CsbdL]eIogr[$rMW4MAF8\'k%MIfHU/=>XY?C>pUl+P;)Smk!ng]ZoLT*L8f("n246!K7\ipUC6uXYio@#=fl)4se^RNMIp2
-	!pVAk^]J'o+F;K%&A2D<U*;rV-u#NsmNp+<BbcH?nW&o!>!.kQ@M)g]Vej_N/\u:J8Oj\0;=nT?bJYkL4GJ6ZVs1fH1u\cOKii1T[kc-olf-0Zd`c,^f
-	LbFc&X^Qm$@I-lR?+lS(3X)WBY&(Q,KS0(<,'KU8AX::`$8<E'f)q@4A&+UY-AJheD":c-0@h6dt/1fT,gX&TaA.,Ug>)NOnBGGJ36)[r.TEnh"2=^hu
-	65o^r^ddD8\;jX!Wl9kU8%21.E[p)nZ%V?[Z'l>dEb5]O_aZT@0bg3@A!&7^gr.&o,3,t+Z7j8K>ALDW<!0Q&/%m2AjRp2\5LcGpZ::g27L55!Y./Z,S
-	o;9/,3d=CUI=MW_Dh!?Lp\uNH#$7`CR>YK'S;:dr@S0.-WASj&N*'&@@:#>md:f2i$fPW(I8bPXD^%nDHq?5opt@/CG57lFn'm8N>NP,rDo?W[V24f#J
-	7');lD=lP^<4V15)rltA/kqX`Tsf;(sR6Q*(Qhn3Nf@u])iO+<'!Nk=.S$>363H2)60BBZbIDoJ:-<KkkTrIlQ9"Zm/"eihj+_^]I\;pQf5416KA:QBq
-	NX:OYe1s@OD3]RL5>R&q0'C!<],9R@;5g/#&PP08eF?[k7Tr7Gq2[G<(8b!=oO"<dTi#=Di*r[k#-J/7KGYs7V3q6*+W<3:5#k<:b<T[O)@$jeO;V3$?
-	!)3NPT1rQ9m$D&TWR=>P'/+9%$SDr/C33ZM"e%[K:EQdL.hA;Q:V5(oH$%OsB(L1SUOAc^AE#2U'0"\3L0dKjpaP!BS8=@mM7>qO]:.I#^ibpJ>Xfm7N
-	`RolkH<b1*Zd^O,!S8@=r:Hs$K:0p'YmLL\k:]Dub\sPVh^5%2i\B"X/a=W$KVNQ#4E:\*+d4dR!2-hD?=W1Ub?iV<n>6l_.@`o`;]9$(J$r@.\b!\9k
-	ShLTQ;[IS4f`SggCbS.SUF3%dDNI>KJ0#d)e>uF:nNdXHchn'0UXn,Vabsf8Isc\``4tWch6`-&X#p0j(E([a'%\?JlBOInH%$0%*.;.siesC6Tm3Esi
-	C<%*%mV97k4,M=RqFCGr,A)/J,e:'p@l?#mskAls7,iurL\T>gOK%rhu9gos6[T#rGV^[d)mE%4ukX>bW)TXX7=ql""1`:FNVWi2`XPnpHSUNTN;6kHs
-	T_?-.c]W]W*NA51RS[PhL-]@d$e;&]M_R6Q=]rb%rU`SdHDs%:4Ud9AtsLL`@]lfNS]2_'"M%3@ulQhMf[!,S`os6"K?:Uge5.k(0uhE@uFFS3,40V,H
-	M5]lFH<K0&A>oH,.2D-^V'mq4L%\rJ:oPg5=6'@qIZ+uAn^Bkm;Ad37c<]mHR/R24l2PqH5hiDIpijE^6jY>IVNLDW(j#2I+2q#cKXZl0\eOAC4RN'rD
-	qXG&NN_1Yk_m.g,8)51$Ef?,d(kGoEF:/g&,&i2!?Ra7"gW8kO#(q9L25]l#DlbF]sW.9Pq$"B:l_B:+RWU\8ug:I#:7jC<iGdiFF,FN?<PbkI,d/M.e
-	?spe\VEdfL/?hr=Jg)'m*S:"K)P4/>YC,d1bmd=73p@7aO6/uZ=KlV)HHo(fDQf7U*ge7Qp=BM%EVkVC=s)GJaM`>#[[gEr.D2g4$N;4Ie>Y2Z?>aC8j
-	8@@_j8>`sn=nF`4^QKWY2Xh>btBJC<XC24XFJ*>W!4'$n7)Z)kIi9e.TIUZacj;Io%l%OE:BVJ?EIrd#EUd?K!sH4$^@m>0W>U=9dFu,4,-BA)`s^0#u
-	*Zp><fM)53$^>n@4(r'l:G%(Wc>\"Q,,[?C':?R*K8j=j8=4e^VGt&Sa48_'/3-\E0Da''$9FkI3'\11[7t#Xfq@)S_-X5cOUah_J)_PchaZ,VqMqS),
-	GMk4,m._tDk-%-Y>mo3\BtJl,WM<5XJ$-49mdRKW'7N)ZGSNN7Fi6-"hgK:d%5RpOP1cY`h>p^6o3hL,dT#@u^*dVtp/])B!a!;tF=ape%.ck=k0pR5;
-	"ORZ!/PJPmY,LGg5?bacURtfKRGE?f)p^+O]m=![u`;,_R9#keF,P=19*n"21M]ipGXeuV-)D`DF`=Je)gA]^FOc1l_C^E+5!:UaeP%Q8^GPLg/9@"XR
-	rpH536&`RZZn3S;r)$rL;VnW4(rqVBKA;2a8<c[]9*5d%`r$1:?C8S;B6j:0%t-i*F=7+X1Y!Y]?jW?'7$s,2VbF*[G+0TB>J,C"-p'+.!Z;ol6d%P$A
-	ntH>#!Q%.V6tWJRR=8E^8rV&'%D(l4Y3)sgID!d1]U-:YGqPAB^=a&3NpCld]_`E?4aQUq_J(E?Ornnnp-LDZn%[i$a^7jUnUAP^du]qa;XE\p@)TTT5
-	9'(U@b\ED$O[q3rMQ_s%B6ImD.t]ic/OJ`Vssinhl1/a%AZO@LoU4+]X?(:3bu$9iK1S"#ShF;u(s%:O4YF>]Hn"*D0<6Y<"]"]k0RG1"FCD4P!Msn'@
-	<C\(d0lr3P4!YdE,bBO;-L6V:j.2C`d,MEGL\2V^Q6R]IXK[YYqS\UdD/jQTE]PgCWMkO-00hsI5V\QYIBLM9$!N-G;QP_JMIDO@H`_#(EQd?"2.;.7F
-	!UHQr$d&cJ,DW%i&(?[O1g4mZAUC]WPUU:D@IEp2O-CrGS_n&BOP\Gtl&)<JF!R1iaOL(1Njq/uaD2"ooL<_iWcfD$'-Pe\S:H1@,WacU^n3&_:<2&tH
-	"qF@J+I@t5q?><0h/N2o+GsF>FL\q.[:/_g<klS0-L[o3hU1MV`d2]q,nOBG?#NQg<F'U^PGmE962,&inXm?WS"_DM+Zi]m7/Ep4JeIcH(D9pE:u>Rop
-	INAa_EY]jU_coQRWdUb(OkgC?UlMS&&YT7iS1DkbprbZoaa99GP:V&c[QiBMj)Q?dFZ;-Dr:kd+&m+4L^^_M@[#'Wk:g]99b8S`3-ZAfrA_:oP+t"H#a
-	3Nn?kXfXa2'5r^&ZRt,[\R-?\@F?34KH]hqb<d0QrAB&2p5BZPY3:L$rTo%AIZ\U[h#u!':^m3Y$VJ"J>a6=/JW#LGS#hO2a=OV2P]Mi#g\[D7g/0Lul
-	oiG`j4OA]AJ.'dmH3K\lsh\q'XXI'R0n.$0Ot"0jL$@dBd3DWfi6DVP`uh(RL>(#K.M9)+"aD\h4^0u+%FkZDWm>"3/H)-sO7E2H/"n+V/u@aAcehYm>
-	DZ-6c>cXC.E9hDlOY!!I')o_LNXT`I\f20;D(5qTZ^%^tWaM[%`n,V2eVc0%neHEeDC.u<!X)$16eV2,Jo^05sO-(Y9ng`4[)3*umPfYl6$bko)&hOK7
-	_DQ5EC!#DHDFgXGdk4g3ei5Yk;+MP2r$Lpa#>GXh>+jke%68<WFq-bK\%Z*DgUVS1d7M:9eR4O5#4ue(7PB<5]q5El'L@,2"@'cLB1_S5r-Y(=BCPL]'
-	"imi09b<2I_JF+5Jth9P2K,)E,4QcfXF@"<R%g7\nQ5T!hPh<o71lk(*-0nLe^P"CN<pii"cgQ^i&#c\CD!(UY>n:Q)`XM@MEglLuBnRI08X%no/l]4B
-	NXT&!]Z]mq\T!A+?GXBX'(fXM\_\g!)[d8FY\2(Q_dcVEpMFaP&19N)(:6.2;a\:o.DL'''
+	GhUEUl[%;VZ68pHI"hM$X1B4"#h#MR[f[POj-!DBg9N#c-23DY_4aCr_O)P#"DM!jCVIL,c9=PohDa+(fU%tSP)W]&!0FLe]6B:I9*>lQNJrgTN/YprN
+	ukK_jl;8Hp,JPTpD16=X82*R,JRR/QRa^p>qNDA3#XD&(W0gH7Di.!+^[[5q/i'b<r%,Df[&sD`@/lpbLo##iW#rp\XLjB7<C[t>t+?R[N)I4b@k3Mb:
+	G+u//8n$e*I27?*Eg5<90CP+oJErn6r`KB9uK#^/urLUT>l<ijOZQ5PSZP?Y@c$3?2TH_pQ*9A3%Eu((2Osntbl8aa=CH2q$0]kASX@doXlqR/[*\d91
+	Lu>\B%Di^&:cpXuj&Y,D)314L3)M7R&J_qCD@/Z-E#<mc[$/6Beb^:F[LBg,aNnADc@ZWc5*$;@5Fm34',o%P3]@B_Q3HuV.bV+&"`\%@+AfZ?=9ZGjs
+	JU`X7cWhF_g?(B/@hRmN_k-G?o,4H+<e";ZXVD"!Z3(SOCpu_54jOb!6Na4t],A]^c$(e=#Jf!`QG.:cYe5&j8pNOO>RZkU50eA3:5ToU/mI.d_)el<;
+	Os]bL3&l3VlKBdInbh`-nb5-BhmBulXaS@)>gI"9*J,\.Ed-D3s6#T@@iEM9c]<QJlCe&.d<FPs=daehr+(m73"):U'/n8\hE4$tjmXgLo7pkE!ALYmq
+	(rKWoCIFXs0qUk_4V[_?Pmn]r8h^-m-Uj,dAB(P0Cr2kPdb'Ub4B_DXT0RRadaEcpd9'\MK9<j367jlR*WE][_>3^blV0\#QoC"I!Bu,r:T$,o\efla`
+	4jU_=p_IS\r2rL9@&\I;tFaIX_!3_FWLs\]RDr5K.q2LX0m7%o^]8r&C2^=X-'j9jaN_*rR75fq&YVZR#&Wo-427Yl4AXI!]pTE-M_Rs5rD0lO#&4&Zi
+	PtrkmdRV8%BV-LoPdDdT(V*P?\a8PmTG.[hFXiU@uC<@\/ULf1Y9DMrS7D!B2,!(#P8*rYa-kk1VkiR8lt4T,qdqt]T+"Y8_M=:>54!`a=X`q%dETAVJ
+	/Q#`gHg/)#Mil@DEq2F$G(YNPCR?%H?lgrek7L+V/rV6k*)YWn+(&YJCRT?g]"4EE6n'UZ.paEBd3r8*Ngbh$?9t/DL.W*#cN3CjNigj?hOPtt]-O7CS
+	jn_<B@?_2t:Bp!gpW;rQQH;D'K1CdUidp#sa5?L=qdc4X<WRgS88l54ch\HSq>54!J!gi$`F>:>JdXg5UMbn_lK(!*bMheC$\74?fLQk-&7kJ6P200j4
+	1C/f/llJTe*WVN&F%!F?;FW_Zl)65Lt/_-1/IagSH20u-GNfWT?mEg7puoY^hk4XmXG=UNjFT:+dcpgH10jKLZ=G,E$)C5qd:$;B]9'cd7Va7LZlENFf
+	DB-==pl0H9(R"@0!^n,Q+Fjo5XKYcFj$k#Q?"U4Q/ZJ!^Id>PM0^7S^5ej5aVGi4p#g?IgAO!_o/)`cQ8F>6$_pILq!_sJrAH_;G3GOF5/^e0eK<Zjt^
+	-l"'FD6\-6]%@<36#>I_'mi:@3Y'd.Ihh?d!oG[+e[In0eo(5*82&K&S8d&3r^%2YESL4U@nm&T@k-Y!ZjpY.mH:Qf^=KIr3m0Orcf*r@+i4)VoVF2V4
+	&$i9W_KFlG1H5Fs-#^ne+YC<"FB4D-$]KLb,04@5?05mu;`@^;qS9VrgbMm*=`-r?/QGX^=6LU2^KDe>8s"`Vf0Z$tmWt[(bi-0]UBGPp")A?A84F6oJ
+	jb'YZS4f^uJl]amkp+o;Wa`gADm?U\aCg$eZV_KK;5N.O?sY(iNV)T(O"$0Jj6&'kP<2,mcH_H1,Q%/pm6-Uo[4t3B!RlSC:\4<`MYn$(Zt"V*m_8=61
+	L,pBeB@/6A0g"O+21Pj%<``+o'9rrZf@SWD$(OV='Z.P9"mpH!;Ni+n9!:6^]oKI^:!&SOl%3+nleAE-)B]l!;h/W9)8Yg$@pX09N7SLo*'>/]`UK_,%
+	kP"!i.CqV9o*>$8!j&0e7O4!u1@AA7N7"FKrE"hJ$l`'Hu,oo`H=I3>'Y!SH+EYKT\)q&Q#$eeh\4RJ"WJB/;HJJN,S<(3qeY8%0Bn0ksmXj_^P!`AEB
+	:P^s<F!q8=qL$j/<-n.LJU(J'."08'[-G'A-B!<P-lGJZ$=:5A84L,IM*V%,Xl_KVF@L0K4NNP?\V<52obkrYQSS]1r61PEKA^;F\:G?r`d4",N.Oo?l
+	4$TMUsDRgn@jHedC9!M3]'(,BIP980T@L`*iC^J<gWKQI.DBm6rml8ki\V`[>hr-*R'DRADGGauZ]0n;GC6Emrh]O.m`a&S4IG-=tlan^`A=:!@8;F_;
+	CBhY6aY*#/_8Ue;ldAesN7Yl,!ZNR'F2pph:iB1OWS8q#n*f$R-u=*$j_C'\':O!XGf;L@+,%L71:.,TKJVM524W)m2"7CraYYYO!BmG?aa*^N1umP7j
+	q%_fl0c8Y8Nf&`AOY%>lq6^RD__HA55'T?;D%Y"I,`sZWV\C+Klt+^HTchrmG?o7"Ftf^afah"QQmm^l.4S!+*`"oT@`[7QHE[3Z'^fcgI"#gf[MOm)C
+	_.F,5<!bC,>BicYqgTC)Zm3"WTqN!PVrm@LY:.KP_01i">n\J"GgZb#6k+A%Wjojb8K1>>C#+TL9R^6^d*/?oX\Y$t0$/kGnXoP<L[`b<.<5>Z#%`p_Q
+	010-WRW+H@"AoDcJK1]/7HDt/2]:[92l1@Ea;#uh[;<=r7G8Mq)[&kNh#<$3-KoH^\1(ZXl.lV,]LW&'#)j97&0kV";k3sknKD2hanjHgOZq1S`fK(L=
+	N?VZi'-1\*k#Q;gq6k<XHL(@noHb]m6Bi##Cbbj't^nKEI/sfPpW$%bM2/HVJ%1/:B6BI'h)1hpoE!V_$1l^HT^tj47lS,QD.>l5J:RU]di._[ZVP/_g
+	DS]tt8`9[,XChfc+t5(l&0-(K%G'Hr5\`%p?95\W9ro*b[9l7AHFLq5mGS=_FK*Y5Q+i3>k>DGp:fQ9pf@ZDU.JgY#B%.?]L>Ff9Mtt>A#,EN+.PU.BE
+	-Hn+L2^N.r/4cD_@e$-(OoqqV\YN$d@4RY&t1<&MN\WHkAZ"U'%?8HDoOJM,$@;UO^N4l'$5gFp@TD;F?[l<6.hE,:r1Bk:edBo4YT2-36*Q_BoJ&rdZ
+	@]'23K-.'WE(SEbgR#@?jWP:@'18"Ys`-&@rGh#r_iUD.+\/A8rS^ijt-Ai;)p5aVcHQ2R5cTZ>4U@@?b&0'3r_u,%X>\MFXfLJLg:\5S2mPksuW^aiC
+	P@fGtE6rlQ/\)T"4VQJHekf+.n*8/W2if*qB6X#7+`2mZdm0"f`sZh,`:,+08#m2.4>[kkFP%#UZ3Va*\IJ6>r<!,V9;c0$U[7r9cdVl3UVc*[;6,--d
+	j%a'cJg?P$?*hf5E3GdFFA]q:D=e%@S9AlFU4G;CT0g4jeh'p0)6@toFKSY4d^l*T!OuK<FT%%4XB\8i;Lc7%qRZE"^#N6nc:gCmm9X6oR.>(t)dX/,1
+	&T&2AoW3n,GR@G`U])CQ,6^d_ItE=:$E)g.\-Q(&(]aVFPh8/Jj$X%I2T+:hM?o6Qe9[V*KTRFi(n_-r<u%2+eoIJ78N=tFit_d@q5)u2_\)6e#08bZ"
+	Y9LYD^]r&"MZ!eNHs"k0u-`ipG#C,W$8$2ApYaZW8[jJ72;Q]E6DASO^/U=W2c[d57GI-G>hZnif8h,6G?Y59s_r62mS#$%R1)em0"5lJ0WU*WST7.MG
+	H*O*)`Q7c#YY,$-AW$r%MAf9G:Z#1$,5@Hs_a=)`^3_)h)I3@5<AeJ!c*A=tcjqC<(6n5!p5J"1;Ph]MBgf)jdt3p!_KnD"tfQiaSb'.7:3i(i+B4Sf-
+	Fh>W`hoq(se]r?j6;VkgJZM<>)Mk'_,,]9V6rV%Zm(LG1_$cfD'e-7d-qf\Yt=*"G;Yn_k\2jo`8(HjB:g"H7rRN3K\s2O'Zn;K.e'g]jJ,$Q_A,;</E
+	7/Di:Cj3\h`Jf.,oG2sm!<H17Q+.<N3ap6:V0YmNsaU@kmY(!0l,1PW?0BNY]7*l?W;";*N)5PL$kUIOb;fqJ,k6Lm#a\ns,i?(C%+G:_(qG:aoHsiML
+	2M@?1mNR:lJ`KZol'\_hd#5P=9S^)]:'i2aWBV*4+aH)\).#umq\V'K;`[9sq0J@*9liDNBK@eO8L5WAdR4]fg#>n;p_)mLQ]BWI,:IR+5g8Q9!Y4LX"
+	".C]0aZ!pcfI\^=No&R!?0!+)\rd<0OA[$f$Lg0$-,anPclQB;?p,EH'Cf%qpZI3&U*7fCfp:KG"CU-4q=UIP=/\MEWqT/55:)ko;,6l`."o<6CY8mJL
+	V9-W,YW6rW"JLGt+2DWnSJXLQ<l^eRZ6DXt7#]mV[olCK]H<]n5>,$(B,$2N9N*cA6<g@S-h6!-0KpKnE)H,ahtPIPSX-YpKRHDd[DnOV!kWQ:9rPAG=
+	Ba*aOhT1QOQ`q"b'>^Q1N\JlL*$c./m"G>u\4(rK6&4;MSg>`Y4m3)-VZ*-b+YWcL;N:qmlgem]=mo6iJMPZesKK0oX___QcO&cFqQA;]<p[8a1W_OW^
+	+Mm.:K7,:%G!#4@E29A'N[":#V6Ik&r(CGGV/3'@6>)i5B`/b:*d%K\)OqS$[0+^Y(J3$HMo'@_qLDHi;F0k0NU(^Jml7h@m0E!5A]La,^@`;(:e:_`^
+	\ek<PI(DhGq+,S>aTo[WoB.pD1A[5MSSb<j0t]mYD91:*6V#iS;oq*?[Am?"l`;LhQPN/lcKd]/_PXgRqAR8BhD;;:5^F7<nSM`GV[e)F((4E@9697(@
+	4sr.,$20sSJXCA^daeqB9PN.hWCQ/8ulZ<fYc.ICMT/tYZ%K;5\S)P9T9kq(%"+MA*fBa$03'D97$AgUGMd4==*!(JSN#B=A3@DnZUSR'hTV\b:IU(G*
+	n;8j%g?o&-rMNO]Y%%9-forGOWLjr[s\Rc5.Z33ge6*/5(GU_.57IY3.W]^ug(^5sTS`rH".K:]'YFpik%kdT<bcJU(L2JX6&?W?U+p>QASam8I]\a.j
+	_P;#Ocgl4[boDPN**C`\75TgDD$5"0\>iL84SLX0<I^.J@RgS6R2e$=_#s8(g<bJQ8Wr2:9XXS___gXl3paaA[&OeF57)8]$\*iXaLq/ko&drlH?$L*q
+	3i^.K5"0<H<!@h=U(CS\s"-LYGO-ZP>3IO-m$qUKgSPCZ1_MtfGR&oEm(5ShhV,7=05-9Pi9-00XnYK3H7bN-5/TA=A)duQb6G4Ehhf%mja/,pc%LSOd
+	.YO<F$AY?2PDSOq>`u':EdW)IaE:2JCO!B2IRpTY"8'r48Wq2;%]JaWZ\bkilBKo"<?e.=`'RV+GT]D"l6V<8@_2Y?WNs./LY_LUXuu*W`'`dt[e&03q
+	r!e%K?!NBFuDDZOMRLj>\Tbq_X9Z*Dmb=X.lb$am<2\UUcWt+7<>0j[Y02TrEOV#Y-R:kV:49H0;J>bc:U]ker#9JU-n#,4[bUUK@pRt?<Y[4T9N*g4@
+	$AcR`qR>:4$St#*Vh_>!N8\_Nl5[`,[b92c!=T5P;*n@BFJ=lS%B;Re0[P]b%"3=)p!"q+"2%"C:jSGlYkR?OoEE^eNm?$jcq]_C=QZ+!ClZB%NE>K\)
+	?W9?de(<KDS3gY2Q0[]3JBMn@N`H*kJTeC>[-Np;e\R;=@I;VZl"A3o*\c/.93$:'1_dT?)_W!C<#CcO\s_U$fdk$(q31.nV3n%,F'[$0hJEb'=UZlPO
+	GrpADqcAK'8>?"b,Pl&NQ%Ai9_hVjsf:nKbeh*f?'\:&#dLM;A!G;d0&3[=Hk6$Pq!G^a:84esm6h\if9&%Cf['WYCS_8]X'=jig:3Dmq$c>"Vc.W7mc
+	`J$dPbTCD>JX2P[Mj)8GkrC.(dJAu7,gqiCLYPliRJZnD&4%2!=jJ-=<?k"D:(nD.@Fus+368rX,R&J5>%Am<)o6jPg*OCHB]mrm%.IOO2./IP_b'tdR
+	/Gb.%,h/m+ie\TP'$%7MWTO&550;o7a`DT%]Rf+]WODjp@VG#dMXg>H9JP622lgbQ,]:m;\WDu;99IZ9[p<]o;QP*=aU8>I92#e'T+KP!T/)aJ"Ps4e8
+	iPiA6ou#WB3eMePi84Uo\WJQ%7!H8Y(HXN\HSkrcN'+XPdX+(I"b_@;C*L#:Vs$9ghs3W`i-0l0>q;%=>NWH3Z0W&*4CT18/H/;J+,i.9[sLe!E)!R#/
+	PRf3kh*"q7i:7\f7,.i%C<.2(;$)UR]*ipE]2%V`tKK(%?9/50>qP!`Ml,6^dtf`G%Q$*h5J')JA:1;C%g&j7_`,QgB0%)ekL]lOd*&\?Ds09)Vd$reP
+	MgSpPVH!75X@pMB"eT!DXdi&5YcW&es%U/]iGa1o(k4)2i7I%p6&esiW/VA86h=!h$21D^a<Yj,ASJmHX[a`66]p(.QSILBnh+c(aU(m&'8+!k6r&4-&
+	p<J]e]XQmag/7C.G>W`Sh(eaPNfh%1X,)h\,#TV(Hh`N/8A?'!\N40&i.\B3Udoh)$1.WI]fq/PqX,3hb^^[V_VY3&`b`00ZjS'CM:0Me`XjBbd<.E]V
+	)#6lq$BT4$=JB%?A*A*n0F%rV9PKK4p%hH@NZUb7@uX%40.c%gm-s9WDIl-Ok2_/ZpI]eRc4(JfR1t4P:(X#+q<9[eZ<Xg*AG1l%+((Fo=]Oh8QH83I'
+	Zpnb+Xs6jjb):(caEP"BQS_*:Nkc*P\6W4dhnm=L_sl^I.nu#q;PKH[i<GVdioq7A/7fFZbP_P7\tE53u,Gc1seP;a!OFP8B<Cd^7eU,4%Fga/@!`>5\
+	m&)%gTZBY@[1/\X+)7nL1F"IA3[k]nnT^6dH%r^NbmfMdZq3[;9?8=Y%PIUF0C&WXfL>.rAYD"<V!QbIGaR[T>0Ck0<VnoX51>un9D5G6EX;e.LbRetj
+	o>-]Q0([jX^]Qpj<Z[#*<W5->7V*-<$K$?FC#X+s!)43i2\m[!G*Oq*>2]^J&=XmUd4o9TDg<1eeiT&(>i!sO#=O8aW$81?'1YCH7<[i-+LonhLQLC,^
+	GA38sSeXokMsj^uA_30S?+9-(RAqaB6%#q@W[]"!gUl!%XIB?9ZF"JqpQP`G-,c!cQ(?CW3<,c@S+Zm1g$S\-1l+aZU1f1,/$`3%R;TRbO>Y'!Wp#7r,
+	"kNBM1Fg]k[pbNkVd,I>#9F.:TPR$<gd'V6cnFJ-u]GhE=Ud4AkllJX@6\>eL\;\1K>T]k0outo(KI\8%B]i%G;b=V7o\#FXW:4Uo0dNb'&)IEXs9Z!7
+	02/WKGkYQI8QS@1KBt85EA?;mc$DF,9RL)4gu!P*A_&8.(L(h:de(iXVM^Qcj)Y1f@\Nde0I`]D2&&K^,pN_*m6HUe/-60H+8\MHh]"!$Ff>Ka7tMUYR
+	;!bGE^LB8OcG*S.(PojWllPcD0.!`m]\X"4S"X-M67fh8$eZg\Xnf%oXP`akHrX$t:=fm;,/[?7%DbW7ptS(NT^,-,]V7b8F9&Q:0a8PBci>=AZp,OZG
+	oJ99gfSc80klP1-$,o;[g&[<&#"u?2u3m(+>V)<Gns*R57^n\=W`qFBcjem0a/tgU"K5I.0I3cXf2Vj@n;B2I7AcrsR)I(a*d9L$.>nV#0(Q0T2n,W2h
+	nLd<@UmT^oWZi=G6(,OE8=L6JE.g6^cY*D-@]IB!Q0PZS)Qtk+A@9Jr&63%bT@'#C0@IEG>f.K?WX7\\m$+Zej7CqV.\CsWW3ch4ab1HpS<C9tN7pO>g
+	!Go6*RohOLUYoTVHQbs,'+o=+fO@=C$F7/oNNDH[I]h^26E1XH7VGJ3DEG[o]?d`O'!_t+M$)5rUMd^W_+i8cl*aEQ'AA%KC$Kb)8-8M0nl_Bpd+[n2T
+	dk5+]6$akrACIoBG1"l,J:l]jKWJYU-<ahi1jr6$.=s%9`>@cjj%[Z8WWtXR<$j<1L%UWS@1Q<C@6d\NC<8StMG7,0r`_KAp6PS[>6P25.eK>9V%N1Fp
+	JqGh*HY.EWYD7.@;#g0mRY:MZQYE*pZo;L$813SiXmMgb8@OAs$AT=P-TNOJ''ThhB7O3ieSc0R,fp(Y8L&#WSP]Bm"SA>1a_X2:T3>"X*T_*YPhGdHm
+	=4qq\4E\bakdWdf"h'TdOX,MYrA+549XL0r*Hr-4Lk'ROj,NhV!Et<Oi6G+.q'/n^7E?enFO/VEC\_kNs>on4X+RB"$I^d<5N>0<$/D0<DKDDfKK,e"l
+	^d?$SP?_"Fh,LfCZnnS.4t*gP1A@d%6"HfWKnGBPWtt4AAM>?4_!Ec?.f7"&UhFno(KBh?&]O&>g1DeQ`DK>NA<TL`f\ppl2+.nS]V%TEpn%OrG&NI4P
+	?iq8Sc8po8YeCL$h8k!^Dh'BIan<c:B3SF?pNpQZT,$d>?7Vp*9`S\P<heY#WZiP;'3(54a$0UG)gXtF0L38EC"WP0Q<rt%1gau6X[0>fSYK<k,9"sB\
+	&Cf01_gL!_bMbq(K$HoO^K"j'l=?*B$R#B!j-S4QC@]%K+;7oDtmR[3ngP-.$oAFi::T-'.=ir]YdO1(OT!#Y.tfI$>B.B"(lL@*>)5E]FBE];pAV6ql
+	Wb(^esk28Tl[VF,-m"p5<WaDsqld]=(f\R1%M8=mtS,TUqLbdaSG+Z'2$)*EjZ@C*#n94SR*E89/9@!f/KO4PV^@cBEL"l/?<C9XCo^3kBUQN$mEc&:&
+	HgG[3"W4A!!Y64c$G%'O]daf[Ud>m?PhIY@a.;SN0A!!B,SQ*m?[;nd2>TX\QI'(eK7=FX#O7ap-!IqeO[(c-7424=$$k-r`@d8Nk1@2+U'KUZ"H-E(3
+	5\M>09%6I*kN6f?J7*UqeuQ8ZlF.0]&sgjA6Or-Sc!":RL5KkGQ#,f[og(VQa$*+[IrW)P;r&)ZFF2*lk,Xcu8JHGo8LB%gUT=(S?,B.Z7_IphhgGCqP
+	Ab94&]]Bc3gaGhA_`L%gmTb`W#?he@_VFFD&5Y&".3*>5c7@7FQ<1Q]Z1SN1p'\aX#+0E@G%2U;WsOVN_0be\u)"?lm0"&7=dqRotc#uPq=6Og41GK42
+	54[ZSno[CGpuMa#kiEeO%YIc#2-QM*q(ld*R?i7KRk8M]#,Zd/NT(%t(;!7<W0,X!SX%o`,^+82sZRl;":WdVEfb9dXPQkls#2`^D^5$bI>*%YrQHW1*
+	+DUit^-/C[\6=Xo]A4mQ9o^d2@)D:)WPcHp9(lkP%_F?r=!$&u4tI"$qp\JqmAL+J]0jLAPP`6hd.?>_?':V&*,?HQnk>,;;[PpH+Q%a+f4:XuqPl3#3
+	HeXKmAZglL>BeF]*Z#j5c4sOF5Vhn;+"n88Hl6Bt=nQcr4_uT5;a>'X;(XHn(#qDc$Z_K(]lkqG)4-ck\8uL^NhI]VYUOc?6=V1\]@&PS<_:B41%B2'a
+	MB-N:8$nUr>#9P[-&4([^9WtOi?;9*AC3MDV5q/^k?c!Ma\4;_7nGA"q;p-62RENt\3j=[<mptr8%YQNah]aDN%X`;&pc6L(OlWaY.aigs0B,hgY6YT^
+	]*ZU]h<\:G/)bCJ1&h\:JC*#SoqgDmJb^EpF`#TmjRS?9&g''VeS_X_6n;/SbNi[N)\=0GE>OCJDoO:/aUG#OoA:Zo9if8/k3`mQFMd4c!ueqQ7VbY?Z
+	[a3(]5d]"dAnagIXFBEs#0`[/iB@!I,f&.#_-BAN<&F<XoKe0WaL?TNuZ)-gaY3gnVq@;fe\e(DDXr<<B\]]ZL8BMJtQJ2ck@YL"8#<0%KQ)(gX*'Mm1
+	Y+FIoSX>)#f!RfF1lZ78g,<24cM0P1V07&YbT/40LP::[I%>_p3S&=O:r'*ic/Nt45,bN\q63;&N:ih!eucc4\-72:\cYJsaDP*7GVluqM[jMQ&IcGtA
+	j*F<*3LN,7@;jL1XZs\o3c$X-g-[4d?>q5YNV@JG<j35DmOYT@2UB=63de<7Tfc1OtE:@PMgO@d*2(_;VW7Cj$gc:=YX_nu")X5AuZh3>!oYoeR_4.4O
+	B.%Um'n?#Da.nuVOh;[o$_Kk\$K.,76U(E`ARrjVMp<4UB@$4,<>`gE-n6+o),G$&BN(p8!:=;Ws%>9!Xpk,T#ful+$J<L4J]7mBhH=,1BF8?3[B6bK@
+	)o_8f2a6IEaVPsC['Gj@#M1)L%Bo/pf_29kmA>0V<Hc^XE97Blk\>k-6;1jJ?3D-l=3s$E[$m=NDO9s;El6RnQVVX%\O/NR_E)pReC14e3Fbj$g^MO^"
+	%H/=?+/C]qX^WLp!0`P`+MF/3rCJOk>`$jOpu4JWZ"X2pektN,l1[2'<.G(bncXpsH\j0!iL8%d5mfd8LH,=%#\S.Ub_rJp`HS!HePZ_L?^eH;UVeh,U
+	t4Ed2sI@4.<6?2I!&6.tOc>j5^q8j[9IA1B512aC=EZUX\_Z2*0e3jA,k\,X@n:GQBlOk9F.Q%>'#\lK+i>NaW56@Op.o*Y-;Y&-E_4/u[c,b0BI>iF+
+	\oX,]d?P`X-V6qCV+nm@bS3o(j?6$Oo4(VYBgo:u?O0fdSeS)<>m=T@7*OA%g2cT+>q"."f9I`TeULf9K3qm$#<bo"'Y#$0^-#&JkI7U7Ec(t5\@AfN\
+	"<7/QD#H54(;#e0O%!u,fX5$t't]'Qn>+&+GSmJaB)C1Xec/Ig@s(S9WF2m9=%ZNH"[_LV!iJL.\pnHtG1M78T_.A]\4RPS*[E&$(O`d,\k(H\4ABrtP
+	;H:\^UgAmr<lXBmF=Wd=TSr<-ZiME*mIW?,E^tKjqVEtAqa#^j\B^Ul:=s91B5-X>(N)ohJd?h3["d@4c#A=0t0n;O$T$o>Q]EPh"U>.e/oO:b:"V*dr
+	G)1[[p7mW7;>GO=Al9\M]nr9m>;.N?X*<S#XoarW7d@rZKYX`"2\H-!-]M(H>h>6\KjI7nKa#,C;[Gd>=<X:Kd7r>J.B?lc`qth2nP>3uh-^o4)Pu0+N
+	JUr:]6q8<#N.5&%rjG:Y>0FXV!_h`#AZn!L0Dq^MW^A[K0CqQG5-9URAB5!qX-@VjO/s'^9lR]2sq2?]ki4g$JL5&"X3:IEZ5fip6<XuW?%&*Qh[pj['
+	0*s$4\U!nIe/C3o!/+^56GrH9f4n$67#0LW5Blk4-]SkXQ3q@VDKcK_A9E<KCNl[=uZf.XgR]e8;q4_>n)nJJ'mT<jUX.ln-(n)S&1Do@4M0:^?46k3K
+	Se1!@3+=GYGCu(8fU5OU.7PRS2?YM7ifnDH&j,Hqa#bYXah>Zu&IWO?%CK<oRL>Y[UgN+Qr76u@InoO[aH,\<1D,Tk_Wu/#C>*Obl;V9P$dH(DBT`i?2
+	F=lIJ/HB1W7T\/]p??$PcBT<'HQgS&QgnaR[8I?D^*W*d)$a*Ft3(@"IpO)]m>/(9;KRAcKj,L#lh7J3SbESN-!68d+H+FIQuJ9:W`!ZnReIM1cD@`=>
+	'&I5NFm)6[<`Q>aBLGCsF=(mOR*9$LQB@MCAT3bSZ`PGjo+3AV:PO1:?6%*#^1*o/7]T%<L!1T4Hb.%';Xj/X,d/<\:9Wjir10)joO*!@Rd<0IFDUn*Z
+	COpO)_<-qZP365pe!f;FXEnfkpX?/OB-Rs&rClrm#0<L)3fBAh^(<P^loE2ObU:(;B>O`IacE4FBG7nn^3hAnrKITP<Ge@D<7f[+<HUCZq\VK/)5\>j@
+	]X-7fImV"2kWn3OP)0$EOm;tQB\h_,H(p.(>h&IPc,[Wu9'?aM]VY&R?7-hsfl(bIQj/4O97oh3hR^gJ[aM1pdqP:S'XK17YEc4)0i$cTjpgdea`n5]?
+	_qZ(o=WO@@\59bHDMVE@&Q2P%Hi)]JrRFtF^AdhqmVf_pI/E<?qq\H`Zkgh\G5nK>POEhp]t<BSn*Uhf]=>W4NS'q+kLs!=hHS6mGSr%'21t,$of\@>@
+	tQ49E^@W#74g4"7C(/$pk0?lhY<f0R!@:mP'<;r9sLGFo^OSR09@gWZC+WXHHr=L]_@Y]"'Us%Db9?#Q+[I>J7Rl`1!kq)QuY7#bf=;7Q9N4-hW<5Ni\
+	JjaHU_LM.-bU)<*ml5n(%lis8:/s?;hJ[8RdJ6G#?r2\-hLa0h"\LhE\;RpY;@^C6OXg_/rA?2'^aO='\<:cfrHJJQ/XAp9YEkV_G[tg(!U"j,;bR6RQ
+	1,:8d]+=V-,%c2bh".%9>&NW;"?mK6tl#5BYsJZ\2c=)Z:K>%0+$1j*Jf159>@EDk,86A[ffmHmD)GLZ$\!MCp#BpL>1LEJD,8#O_mq94AtUqNLRP*R7
+	h!Jj3jlO%m[En[256$9b9F]*5b3P$90*6BFa95Z"L]K,&&mM%$j0@kF%%/iYiOegV%@&>:7mJ[Tj&cQhCntf]MNo_L'#9c.#SBX3S+L"g/Ga3>tb[TqR
+	2"X>.7E$`-JPp&geUI0,2XK1,!j6\%iLZZX,Y^K46Y#L(J\J6_=u!q4JS5)6/O8-2Fl@=FLMa`Wed^(=L9T]LT[\baS_/n4iFX34Fp"jIhUo./b9Yu:@
+	Q`2.V:G!U_p>=(MUH\Ck#L'gr;GR7(gZ+P_*W&#nQ[e=js]IuX`*P6Z8rr'eY$L[](R^c^pR^7flU5\/^Kp^TI0)jk7*b#X["Xbc7_V%dp6B?m;]Of69
+	Z:PG^&8q]hQ])SM?1$U$fT/mD-l6EdD`KIP;ciFt.ZAku]*`g^U^_;3CTFr\(Z[,5"c$b>msgXkQn,85Db@1WjR7+'aSO2B)l?6?UdqN`7tW4&,<0[O,
+	&diegW8HAH<=e=rO:(p-$Wq'`ET5%eYu3F0)lO)IB%A`(\2g%%gC&F2&!fA6l]1DubJD2b]-@*bT*#Im^6=);_+c<ukWUI#B81#3:cS,&X2r[=Yae5^/
+	3pf&1i3og`PM8g#-;-Apj/<jIk>DZ0f*Wu_tV'LO31j1?1ULL#YLGlBTZLtTb;jT6Pf30.4Th-Fu.5rkCCDWVSR\$9XCq@30aVj)`V_F*cZ!*Z]EJe1+
+	HOeK/SRKi2.[?_TbG5t<8<ooH`?bEWK'#0YI=Ch*Ue9BALNiO420lPq1o%pA!WW]J`q^*(Z$F_LVZt(I@?;=h@jKeo&iPOIfSsjhLm9I?"DRU/Y$2g"8
+	^lRu0@n4G<)Lam$0dXl!c@R/>EKRVB)Be1G%qsjh"KOP[IO?-&T&1o<UZ`FU[%`a,#`.6Xu9Wc9l,T&Xh%oL68bP1jI5E<ZO@\(TuRQr#7Z^+Fb.I4h;
+	K,u=;U%M`1&_3(gaXu%j[n03n:AP,D,o@LtE@Ue)C04<AC_PKe6uni''--KX2V'gm>3$8XCd4+pr0:)3ddW8rce<8B4jf>3:anHs*8/AX3L*I5.o-!8F
+	M92><.'+`qTqX7Ne`k!G?R#ToFQqlh>,!sih4DOgab0"VXb\_a`109$SPc'nicT8[B_.11%GUK'_FMg<^fF^$-^em=?CEY2&eaIi@c_/GP;U@OfS\t/L
+	fM8Cm=l><.6S3B/$q0bXGi4[-PI6B*TjntuHBQ<V=At#H#E=hj(rBZK*fZrZTe[/T9dE05hmuNK)s!7P]0@6hXs"jTEWDZ^`%&B/S6L8C#'1NgM^.oC1
+	a=qG[DSW'<*W2H,nGM42P959J\ll**D(.2&4FVjuM69H8rV?8Y_rR:^7jjfI^/!Bff=<bTcGRgV_COL=A.n,D9jp_Hnk_#jj&"VVmpj!/0X</eLAXkiF
+	$(fI)KGBq?MuFm7BXB:/",B_GM=FT<o[GScNI^"6T_p0Xlsr]q)58YCWG1-)7fu93k!NcN9>2)_M5DO5b(m\:>(]ZgWseFLLktfNZ2d\/&Yc`]$q?C$T
+	&!eU`OOpE0OVNUU;T&(XJn>VDXo&"6[o!K<8'Mr$fW5b,ru;GL435L(5qU,nS23GJ.p$f./N',L$ma8bITYWiDhS=Xlj7PN3P'N*^GuR`cnAX'!RY"b1
+	i`16d^`E]?^0k3o<tH;E+(imIqJ?e:p3nld."*'kK,cfR1:Fu4%IUGD9)1H&3?%1H!H"]2ooKfVm]A:<1Z&tc;9:+"P]7.**2Y8EI:d30ET?l'A\gt=I
+	=H6tn(Q;jhsXGR\<)\OoJ)oWMJUa/+*WR=sB'`(a&g0V)BOJD0>+JCb#eQQN^U=,hV<h:Q:S+uZ2k1;%$TCGaejYZe5iUHjA?1+X`>RTrhM-ZF#^10&M
+	Q"uAB&j)?b;1V1Ss.M2!`CVH_52C7MY11n\bdU;(c.sZsK+M*?Va_J8Gg"B$=MP&.MBPGmdfFH(-.%Zs`]Z\SUZGs-LsPi8DiAOD)h(iJ)m/7Di"K_3b
+	_P0&<Q%@%LY_-l8#Y'3r`@ahXWV-FJ6C/Thc7*Ud#D?cYL27K&9p:pCI9DS*g04B_?!uG)E?lHl&rY"K"jp11"GiR?7*E*46<$pXH%-D6!M^JjO77)P:
+	QcjBXgX4`r>/Vq(D?EUmkM<L/#gM.+rD?n$53$f!S0)ZqXX-lI#o\RRdpUaXGq*H*\KIXE[S6A7(XAi23O)&uBN8j6ET8:@ssDOB.bIXBEqA-"p][*kZ
+	7>?ce1'c$>":Q/^YfK9E*rjX[Tq\6MH8Ma=YWLC,t-0N0ejI!E-)2@$@fM;e[nL">k3p<XSY>bX\ffN(-/paq!!gZ^OB]B:u\J>MS7)P9/mQT_riONl?
+	r-M"LTQWmbGY!Rht:%T&fo/RLnp5i]Zei+?)_(mb,T^clq8qLq<pf4'kY8-!CpCcc,gX3-E"pmc_$TIWO)L[F6eAu3pY*-,&%tgeSd$490Uu%j!NR4tQ
+	\K=g^&iF!r[%K[@/8153V3&=!UD_<pRRHCnVKYM"=NC<mIf.>`h>Z85`%Jn<hq%45O7M/qDXeFnZNHf)><u`@X=NK>,._ZN%kjA`6h+CrE<)`-p9_kLG
+	N4QWnqNdPaWmFqfi\W=$ApW.I\U]X&ki7mVaf(WH%:sZ)aKgRf,-j+F3=4r]3MMV%q].V@gD,K'__2Al;j&sT[MN,*\J3VH+*?f21n5^4iAaY\)(]*lq
+	F2$V:=:h_O@PnDHfngjCq_enq%E<L.J?/_t,"XU_gdV[l(H!.PH6gB(&Z?[NU*C;#do&HWfmT_k(uh@buiCs,ReB[N]#W9"BJr[o'=(HFUP4RD6q^Z3N
+	,4>o&JHm"WOhiTtaHb$TsrlVur;Z.Ja,obpBY"Yd82q737kMUK%g3_0*ijABhX2V:qKo'[fTp"]tTPod;211s/,qct5KpMfj*<6_lm4D8soC;2M[Bh&j
+	Z%p)+_WXHFm?^0GMHqs0lb'9>VE0aI0R+G6c)9be'rFp8*./t[6b].^T6m2%@0RUD>d9951N3&c6odD?"@i(/?aq7kDPT\e,]5(H[B@M</$P-mnN_dX6
+	'",mpr@(U;9$#n):hWl-`qcc'8F24nOK,_!E>@SDScV\rbe`$>W/-%XJidWUK$L/_eJ?^uUFDdj\'Z>i8;drb->(Y826+9ngU1=&dmJ^E?i&q-3ZW;q-
+	a/@hpRP;"%g4"EE#P)jneq'\+1k6mG>QJXjh5Dl#$/d3R)pXt8%a\D8=4.n0=;:5Rt:#3b0.I7,%3/_H$1%YI%gj;Q#.S"Y2-^Y:[&MYq!C^mF>[;58$
+	M3#NUa3GN`s>a"B^]K#V9m?+KLGbFpptWFkds^ReacqkdfL6>bL==QBmmec92g@Q`*S%'Ye5pPKfm?FB9fhCdP?TAm=%=`L!fqAPb+hdubVH&fpKHUYU
+	c[F_alVD-!Jn8OTf;H7\FAF-*sK^]=n4NY8qKd1J$<EgjtILZ#>d%K2!5#+gIt/Vd*q\OA`AX3iC8B%(C@--OH;Z:Y%V*k?te#QjA"3MDnRkV@<rPHrn
+	8ANYcgS<9)loMEflaGoY5-K>6$%Fqc"NunZ"[^#lZ)Ruie.J;no+g]`X7Sg3jCYE=E]>N?1]j\OO,tc$91BBb/@*s8YDY\V12Cok=W8nV@@REIDltNo-
+	\Q^dTAIHq&Y?$a\%Y%H9'6KJG^#,%DeilG1ao:u`X<+@pO:-`p*\PJSP+f\Wi*O%aKm_f[W`d,M'c\"g#&apjq(,E`j!jCV]D4lM.dr1fe'9+r-f[pEe
+	t:]$ICkNlT^Vn2BRu?=iHWQUX37mC!lJs&ak\nY7O?qr/>fnr$n$"g4<V3K"-VS[ck[Fk1%+DZ#mCc'laUV>8mc0u.Q0N6+HBQpZE45qRgFKd\Ui9?/]
+	je/FR!%$N3au,Wt4HI`hjc?WpO"j%MF"8E>OiQ4"JSAB%b.g]CF#*AQrA-MrA5Z\W4B@()"_IdFMT#aV]mU*t8V0bai76Q;,H!HCHXsbJh+QD`/TCGsG
+	ZM!`5gY'OVR["&Y/,rVWS22i0a;Y5IL]UU/Hr&&g[)iQb=k76YSDZsmsE%rMX=$PR:*O1<kLq5`qMb0eReXQ%K,D\`aVK+;CaNVe\*WM>DZ;@9e='aKk
+	2=K:GDi]d(b7"5Df[#K:3AY9?=mDR.IT6mY'_K&.%?c=)WX1DI%%sfFTZ#B!U[kDsEeZLZ">3#hlqqUWK_T;;,`qaCEQo'm;EF<:G:3$a5[sh%k0OjG;
+	6B(Uhh\KDlW3>bo?c[K.<;+aPr'<LoNNk_Ql7Xf<*ftD$5Hs+F#f-UQELd84hTH\')[BsIPAR_[1>hM+Uq`R^^2:G@&?Fo9aT*Y;-'FQ7J&003SX!Gud
+	tPk4$+g\6THfG6O*t.D61aIVrkYYP#IR)2(8jA*Q^J>>BmfA=)kHH?)@\8u+jOT^$Oo"O;>Jh$WW`^JI$QmjT<^mgIQOWH<g^mNrY?FDWldY=CO`)ljd
+	Q*O!b_$UoSd$n.TrmDjQ*_@&)-+6^?Sa=B.Fu+FOK_c-1gP.7dX`iL/@MIFd97TUcCeYYaj/FO-KQ20A<`&lr@jhHDUM@`6pd4WN#h!OaUpTH4I*5bBK
+	cJS>_O#C:X&HK</Jc:bmaZg>sfWQ%7VC0H\EKG/&U9;_n/NX^A,omf$:nphOF:f"`OFNAXU6)8EW=i/oTg9I5dWr%i6aO_-8h5qZELY[_TR0j*qYhm/t
+	,fO6<@<m.Id!*o7*%Op'jnd](7>\:=iX`k-$!):M!!C-B\OoP!M<`__heff>X4@V01h*B;n&*:a^Whsqj4$kW[hPRHs^?O9tL^s@&DjABi<S-4Fr^&pt
+	?.W@+4[?3Q@!m)O:u$jUY$F1re*T\n)tD=s0k(dm!`d<4h=^e4kuQCC"REu/.X<7?pZ=>.,0H$irba,IcisFY>EPkZC[ClAD%8&^bPL'B70)L?hpRhce
+	9cU$Zc$SVh%83Y79XYbR^pS]YS3GWVcE(seG.4fGl'h".jP,6H0(`CpV2]8$#RW;gU(`l5KY0ffN=oZT#jUm]cu3<='4502l8<&'[%kZC4k_sZkWEVI@
+	D@OCh9uK>Amq&e3p>;<4-7Ok93U'TcLV95Q(h/(cK?6g4V+*.sN"3=K0m"TgS?7"h>eslRY[EIl)h(V+VjnU7_Tu.Yo:L`+5d'0Rh,S\h:,unM4IT^<^
+	8>d`e09K'lPt[R/ZegYN_--C:Tn*S=@MHLoc;d>=#=+l.j<ic;lWm9ZdcPu($86%'hh-54Lq@Y5eVHZnjH[?E@)<QGX:8Zp;]A^X6Q/g/h%O&MLLEBb7
+	oG'd56e83%9LN_YD#EfGfDZ_eRqNb]Mlpa@+aCYJcJr^PiiE!fGID3(#@t?II[3=u/6[QH\Vp82V'ON>![>&L,Q1=X&AmMBiUArAu*DBG'#:J7f'Y+\4
+	.5``B.Q/%]V5HX&3@;?NhVQAlUZHpclABqC;/fJ+gf8AGj`jCrb/GB6;p'g^##A6&mC;UL^;srJM_"<fVBYss*bq?[\/[H!N9o]*]n2]jF;(CP7hc@kD
+	A6I$$tne_C5l),8@ueJbWUgdU'HFFP[)6W#e/a$X6!jiZ=f_\P?4Zc%hDLjG!/=pCOga1@s`aj_=Q-noZ\J.8g3aYd*Js=I/ih9s8;fW2m#A*JogDVGn
+	GEG#N'$#d2PVSfFFD._f%_k5OCUY]Z>uh#_%/oU[?O7OWGO@Vf,pBWlM]c)!lsm3W/cg^O,AZ5)/7`GN\/`kND^C[)G$hE`r`/^JBI\DuP1SI2E"rQl_
+	lqa)>>`JFZFg$msg`?U<IPc1,ClI=77:rE/%7h#f0a!T1Q]oA9\%(P[%"Z^SddNUCi5@AS=_^Zk04c[NL`A,d_A/,Dt>?-:][Dl\]L7O]]pQFA=#4%Fi
+	LB>r7nf$c(e4[O,-6,1nFQU*G*,5aXg2d:q'nU9'dbOa;W+OuOWme0PYqTZeP<fjl(H_4M"WpJMu]!3Qr<NU.$T\*]B/MNX(,hV7XA-nU^J5M$+VnicU
+	%tGqTJABuZJD9Z[i&s,fCJX+P.#01ImlOt^Z*X-YXlK$)D?j[ujd3<l#7d)Y_ZiThaOTn+Dmic?a7!.XLT4ZC$:5d6!ILatZ:@KqUV/;(a=ZE@U7f#->
+	\f#'_Q]%I.6(ED"Vr9^(?N1!^gmVb/63,CK9"b9mnKDc`?.JrKI-43p<eU$4eaXC-QrQnT1'TR+*6J)3.FOE"fq/63;OHWl\'%Er#hZ;S&Nig4Aoab>S
+	o4Ka.D9),GHsdErb9mqhf@+%fs50>Z/TPCZ=R6`$_BT?bss\Im@_&FY,osR,k""??TQj4Rl))DIc@)k<+^*]'bBjo*MkQY.kqQkO`f_qtELu#V_D@RkA
+	^pGr+-_gHiN4`!fQa$;cjT$.d[(+^6'20U_+*l.53%kJ8dMB#3!Pljf]d/u>9G+d80TV)#Ih.80dI!Q'44_rHu;Z_A$"0<i.s2&JV5fM8b+"2nl%"#t0
+	89_)/4W'XZE]50fFJ^<sBcC=]`.YK]T"jfUo(YQ*^f_pU-"@2#M[2%2'*aKC!<5<7IeL0HZWM"=iUpcaB8olYmAu+Yua8POJC[q)nNFu0Y@[)%J'Y$<C
+	:8/0(g,`7[2;*%d!sR:o/os9Fk&0F6BNFFQlf]aMT*\^'Kfm!B79r=!02a[KoG`;70O6A:;_P(_\"kL%KU(hLh$CT&GE4F)1f15>"LA0fE5hX)GaMGK.
+	=JGiZLQ:C$U$0S@7SrE;IlpKmmZk?J]J-2<2S4_CV5&R5h4S\#P!m"2cF]a..fFFG3*5epg1Ci$F[-L="*gbiCd.6!()Y(Xa?^5\XA]7gB8hu7g1$_%>
+	u@SN`aup6X)H4cu*#TGM."NUOB8/1TM0tR`a<e`%jh&:,/H!&?+&b/%DG_/1I$KQGP$+l&tYuMJqRIR4UM88q^+-dC1u%\ZDCVNCms2eAMJPNaX0"&D"
+	W+^Ge)2"Y/[VYZLltS`,]-Hcgi2<)<G7,`Y%Ijs)!<]$hbKqk#kgEpPkNgFBcka%eRkB_\c45"Y(<SpRfCp"4SNo;Y3-HZmcLKRXoK0NFFEo%+FTp.o8
+	W-4Qfe-,)YHs7&'qs*1r_ohk\c,^o:DpMW7De+(Prg"@IJ*\cu=N,gtiV-$tT(T;VC@.if5;[m:We/FNL)f[csWNTD&!4fiQ_mC7_&>PbTdsRHP<?r/&
+	-!Q>398uas*>I&RLYOY6Eeq9/OP"-.)pYfH?T_39<U]]@e^Y9HC:q*PXK5A[r-8fhZ.pU)S^rS)p]js\SPQ1"C93Z#e(6(+GDN9A-rCI+,#4FYoW!X/%
+	hLeY;XEf4=%*_XiXi_1"lD2_mHUD_X("ib?4sU`QX!"#6%W)&[gn4",?!4!0+<eMA:o\OF$[juPNoHWN#Yr(ZP^u<gAM2:<CpkGE8sN]:$jFj8m]J>fT
+	mma.P.Q*@[aE1m$P'IM%[D@74fh/nl5634W#TWRkH6RZ5HKp%!%]Yr&Fk^2UaI1Yhb/%JR93)H"4n3Ii)qaUkU,]YH4\>i'F<-(&pD;5gU-4Z\[OS?EE
+	etIF=s:N+*ZjW;BV9`UM5s/,,4DSttu2o[Z`KF]_W\D,t(!.=^FT-0#?(@87sbZQS?*Pp9%_C7NNMOmM$9b;;k3,`-O3AK`Ucd2$!(`(tQur8`lQ^\>=
+	r*G)k?*B4d;@I>0dHbYJ;Mbc=9<80YP$;*[D/&:.VQ<CJaY):/\7McfSc-"(_1KE#49U[32<]d!2Dq8uPp<!]<M0.T('3]\m2aCe2.rImnaXC`Ypg'^)
+	f!qDq<^G^r1O1GS4mdZRC1FfA22,:pHkeDOI9+NaWe9=!ZBKB'4d+,doTpkiCpOrYHaOirk"F4J,Xm#Q`+V=HkD]m5=_<S.#fea,;6BZ0;,+oe*2h18d
+	oRn)FEpG\pj/[=FXKfU(H/^$Zm(`70=@[%5MR+&V$^AOd>1ZZ@Q+PJm8;NgMPh2p@=o6W44:%0`WdeJ$nQ-5QWgZQaj5Srms$QU7?o)S`NXr-kkj$<ms
+	L@'k'!;ZcaieT1be;LnB%5)@2K\E58=Vj:'aKF@`7;oSfsp[KchEj/iefs=ET`,Bn(+$/`-YT`^us4jP3[3A]#(P)pUaNlc'ECRB=9Eo`_Pm_slne[FK
+	@W_R*'2d(0h<9M6_hcE,<I=O9?3>A$Ps3Ci;>l5",jXt2"d.id]X\28W"OsQiVh'gJY/*e#o$qsB#5`&]k)M24;nI*be4fbSOq/tiV]h;nLL(sG-'ec@
+	\@Y;g7Q)Ii#F/kh8*EU%Kckpk#Y(Gb%S'MJ<`eoq-OrUG'TjsEA[4,&f'K$f+15PS\q=4!3Gis5I4Xbd_Umn@^2"7?O*Ec0aU]'3?fNhHo-"QF7nPBOH
+	WW',7B/b2Cm8mOXH!,.oGZiif?f\MZU7hXB3$ZRIGfCrVQX*fA_=kX(k8ZOmeS0fi?Ig&[QD,D^h3"QbG<EN.gGVZdfmjdu00o7Y'N[7+d?:M:Y0SFIA
+	PB>D."V+BSgN)Efa(DsX5b(69Y7SI"*E8X`.n1DZ8XP*!hdE3m1uDO<@6;.-.EL"C<`&9Ud>i-Qg`FhNZ"f`f@fVeNXZ?=OgfNe&Z5A?rP<`([+l0QOf
+	$MPKCu@d4f.F)C4T4UQ$6j!?o7m-:.&S1=.'e'Y`<.#mNJsEl5W=@<[;4&@o0(*`S#DST!nN!lCNLoq#g=<(2#`"D^$9t:a<f0.FaHl:n/ShJh%o-F(O
+	K[MJKbO,C0%pbl?GL#7m=.#gUL!BJ?Il#M.J4K")g4.cI<u#]ode3UVbU2QDnVf#35Ag[4\JfDeWk\IFMtUN$u.7K\7,4Nc;]._>aL?qmM>+:-+C%Zn4
+	2/"8i(/U(!<nPM`4?Tkf.e.4,dXa;)CK/.g4arFC!/M$X"QSqjEbbLt,QUVDDLE_6@-u'W"W1lj5^:qYcC!tlU$&u,'F_-\Q2QR59hR*h&c#,N).F,Na
+	5$^MZp#$FsbRT&i_6.`7?Y7SG2bIiE<<fA&[p=m@_-ApkomVlu\a'oL?>*>EY#o[XU8.Rh^+K]pPdb%9acS.fe@8&3@0faOZG9k\+HAY33QI_)_n!h?/
+	^!K0#9iCmU^q4AL&MDARXo$-;"*O<R%N[.R+.kRK2]dnBM7)L%Dm>BD5"U>Z"&mlB$:k$bdTgT\_FcD.U4F.HK=#"nF:Xl-!bEK^^>K[)BRXl]?G#bNB
+	;XPCQ'[J%W*/ddrqb3V$DP0H:b/tlk>+`cQ-N$P>G:Fhl6G_e)rZ,HX-"m;(X=5a(UNeg4n.8B1e'>[O6kl'87G:G`?f>q61)b^VX1_g(.,S#=rl6cAL
+	O)AsD\=d2)i("&jkI4rg19r=n81"L>B_e./8UWbauM4&]jUC0eOMPP&`;NCTdlX\-'$As-(r;WRghR:4=siG:r"q.pfaA>m_HUuREj84ZR0aUS>HU0rN
+	RKit+1m#BgLK\m39n']`TOHh];2;YCQ9bIb,NLt@R:DWpaIAmhW=iM/J01m_I=,:[hd$A>K"n*$q(N2?fBV4N)rUlE=W*J"&Z&R0Mra@g:Qd&k"b&`?J
+	HR.?U+)R[hN-.<]DCr**fZ[RD'^]dSA4%O]YHl](29'pClkjg]\H\'W#kq,Z'MQIB$r0(ZeSo9.)NMmDo8[!qZIEK_A*UYPiA+n5K0W[Z=):\/Rr"AT)
+	_&(]EclYib9jM?fV_7RZ*7dmR!L,V/i$6T8FpP+;5lH^d7b.X)AkBOQB#t&*/%/;6tpb$.C.E^8f+L\S)$&WUo8u8:NhEFc,"JiW.a"8-P786Q$,02ae
+	39b6%(h]gCX'e?jlQ[Td7b7$CLBPHk$9C_:PK6s&M&$6ub;8H^aq]q!rReP<(`#RopQtq98Fk*rWtVa1'%s?p,E>fbht<TeiedYa-l>*:k7nI[%``6P\
+	_QL?bXI'hC#1n)@@LVL,5GfA6J0H0U)a2$LDr+1:g/G;[-D\)aj-@HX;Fikq&5m<#Vs4r7KLf?;#m9^P$;OcY^fEkTg`Ls]P<FT<HA`]4=&$DdD5T727
+	dRNMOXgS6Rm?2(BPoo>@aZcZ+`^S>Fa&*D=;kZn4BruK?*[**PZXTeDX_olm:3Rin]',sHZMr2EL@t%@$Ts*6t!7g520R%!cTUOcW3OP](U1q/T_IX"E
+	D<.e.AL@ADX\RA'2s(++Q<i(El)A@,gML'pZsnG(FFOa6&#4#4ajt,CUJmCk0#9,<[HRq_[<84R!9.hGf+INR-Djp_^qlT_V@a/P'!JRG*cbocMF\opB
+	I\-%)!7VJG3cuj044K_/Bj?8J#ktK_Iq&W9D[YgQa3L13?\C=([Uam3l!q.5jT.a'^@rX@i'.>jH.f1kJ4VXEpGLTVoJ`bYr[%"drEV4!47WMiuY6J?l
+	M'eqdTsZO.X0LXY8qi/sEo7A#Sl?]%MNs>N97UQNKmo90R#048>'df!5,NS!2m!J$aT7NRs*e5\2Buh6C*4XWf-<9iS;7^MB/2-*gYi[jeM+#o??m\0:
+	ES_e/AbJ5NZI)aZ@^TJ1%JH$Xl^(;?5ISmopD't@XFga]m>W6><T/Rr*_,%_(SA=/E43"b>MO/\-4PhJ[c*1jilF*qrti\5fVr.i1VVo`4gs/T6`F[0H
+	sfU)3&=;YQ-\$9j&SF:T&6<(TPUd-L!)eGbp0%m&O3,K44D7M"Q@.fi=VBToAh)ig)]I1^m];8[kL^_QLGp?7,URra787G-Xb%a:';9?q_CiFSMgUk.m
+	YiYkgj31,NBUMjc^M-MgeZ=1_@6iB/J6L.3)NN5^KjAJ>.qb+KG$QAZ<r?gnhH;ltd;h+54id4'f?asKB'=RU0!/0u7bV5)#MsL2rS@n-Vhr`@NQ$`dT
+	R5^JhuCRF-L^Hr`WR7Mfb90+:`=^N`eRQ-WE@!SCNTlqnX?j/(`1_,&"?I+Ys&5P$A?f-<sb@X54VpVLSZJEQ$$JdeVCZJ5IiFj#OLm^!J"K(<k#)88d
+	iSBZ8j,f2L5bpG\8.GD_Y9nEXNu"'P+J9]fYBZ5O::ml]SC#j36bVFtK8#k\HC)WZ[Nne-B<]dIHGc8im\0lJM-QMqdMH8UNG<UUOp&h2lcSn+/\[Onc
+	m6*\dFX<WIm\;be$RJp%-pX%-83]kL5NZH5TQ1!-692l=uVJ,UU\S:A&YJH$sF>:FBsa`/oOq^g>?.eE>0Z!:XbIm3JOa7%5"'>4pX0*NHq#iGJWnd`)
+	2C,[8^V[k<TRZbChgC!_Momj"Zp.c,/BM_'Apaq5%TrY_83*9jpV1S%h$i?)R3A;S>h,!R3g);a0ghLhsOpb8`o0Y%0]N4Kf51g'tZsFPo2M+,tC#VUO
+	8)6ZTDkLT(L-8K:e[B*;9A*3J=!VRQIIIV0Q%Xik9M+Bb[\kO*hI'6>Q/J-F<j8/Ee\[lFM:$+4eJgBB.+rJWj5;8Q%'luI6Nr8IKkk/]oVKPcOdUaAA
+	rYX65bu9*DWRb8ICm1if]c;`@SDS;5tT(-Wh^TY^@)S!h*l.+?qejB?ADh/a\JAO!VjjAn&&n\+Lu)8V/cY_;_(q"T::8ZMmC?@qSV9Q-Z9LDK9KB?%Z
+	er9#3><bhuC0,J$=.bJ)&"Ept,Mts0l9](kd7J+"?<0]oSP?;SO&r,f=]lr-U@-^BjR]V9Aq;'n,<QrM$'VX'^q`=Jser$S[.a5=(JS5n#W[fh2A!:H2
+	)LkTg!k>!PDaVGLH5SQsGo<3:P4anE%!fo)[nSqR_)='2gUWO8:1463[r&iHX!`b".+Jr6C'rX`5-H>*hD(!U3a<W6rEFO$>h1od39YeaJR5DVssV/@s
+	HYW3K;'ZHoUBq7c!0Ds2-mP'9PdIOT#f4(^OX%07][I&Gcb7%&dlt4>;;su%GpWte''6#A[r_5:s'q`p_q1oroZAjr#fBb=6RRH_''\OD<RG0c4JB]+-
+	+`8usZYTig"9]Mll6->#?2g4eUjQA=De&j.1CuT9difGD@<2_hR@;>?&]SS2<p9co*he-N3N0$nQe`RO\pCO8Ylb#!Ch?2Lb/C4=e#o3T8MZS#`U#Dl9
+	#9[i%H]^Pk'D<jEOqB[MTY!;_?(0!dOM#H;?g<4a`DDtljKsQ._aB\V]Zt=0MbG<nO#hA>)C)8mZO>3M=C'S8N5AY?P3rh58Sf!S?Be7XBA)V=l_>&FH
+	m=b>_t07,k_Y`-8=GD]Dt.g53=nVad3@]YY5G4p+:,oRRh+YqQijp&![fJ49;-k301Ed(XpTa2du5A+di7F$BtZOebNcSOY95[9=1`D&0uScDh^2(9Hu
+	c7e&@@t.iQT?0@1S^Wa*gP^1u=+W2t`X0.&0jVi/Ruc)>5F0+rc\O+9PJFH/]PJ-Nm6%V*D?7c].)S_"E+6DE1MLe<Cmb*fntre=ae(<BRbkaNY'7gu\
+	42.'s+TV4D5J7Y:7YuJrm\JKWZ61G/PP8-?$Cj8AXCE\W@b3@m$amk9f!=J'&7H3/bkt#_h#%Y:?&Lf[UA-cTp!HO<\P'/t3To]'RR/cpE[Kc4"Us:Qb
+	\Y^EOpS:hCSQ+l'$t&b8/,b-+q=XSf]9AY-jU%41U=)3g./DA\%*A.i`$:gbUnIcbhV?p&W_%&s6Y5_(D^#@l9PLX'*_Esm$>'h']&aD;npQ6Js.Q@7C
+	[!=&9j(JA5%&<niL^FLFD\[mT<*m"rgdNe$69MRH'T<WB`:E\"-a@Z!Q?Y0QDVcW<aGW>CRi$XnbQ+P0RIqm?eh7;_KhlhS)JM[`qc:6jd*=d^33.o4#
+	UGQ??pSPnQI.S/-QB@]O'Y^UG[fC"U-?qD]*I_j!@oYNO-[O?QCK.HiEU'U$38`79#%M^\0>t@OGaJ.m&]@6U%]pGnu@q]j;(/f);FA-t/0P(f'U#\]h
+	5>mnj(h),(_/.<5Sm="tiXVG>Q>U>^XMW>T</kRqfr#t#YV/W\SMEB`]6(Xq@0SOb!0cX0KX(j6s&ZqS#Vg]GhGFV>BOX/hKl<p'ZjoX_@/;B>ne/g0=
+	8/P#S;LI>F523:pG^0\"oaOHkY6.kr'pDH&H%Wq+W\j>REOKW,IU*t;0&U-&:lpng&1X(OK0/?(=VWM?@`gUm_5/@u3=)4JmDX=&<K;'6)S/5s/Ps3LU
+	^T*de_*[fnI"CbgYOC?1[1)H/p>raUXBQf)9qbUHF#:0#0*Xs&%?k[J!F+;*rQ\2PRe"!@,Eh:I8InQEkqtKArZm_*fdhJSXRnp-j5uq=6@EI]6Z5h4Y
+	[=ce52m;uhJ@FCd$hip#t%ARXXS.I/f+:fHAAi7[=`"5>2M\LGfUgJd5=jS#8uc)&ZA^m1\1C<:!LPgqAK2Od108%kQ'4V746/D1>2U=rL%#IKm+nYpY
+	NZ2GBd-m`q77AZbq-c#f(N[lX/e4gLY_;m#jcA;"I7CfQL[,Ap7ejl9MDH!O7m6Pc&0s$j=i!50>@kMd)*'8\6jfL5uec<.\2=j,E!e)O1\)(:ba(=-s
+	/oYQBmE<k@]'I4I6<!CDXn[YF:E]Ecb3K(Es*jHEiKCNW4**!jau?@L9SVo0l$\;d=2FD%0C)&>l]EIAHu!$T,"abQphpm/5g/ECtnZJ3MCe)kIUr`Li
+	1R:d9/:\V5W[7T!kPTOsZX>k5^LoKH\KI%/u"D>o[=pb&rg;pCrnj"uP4kHj?-'YCKSrGhUiVNC#?m"Z1g?1!n>hs^0.YuF%h*6h9[>@*QeKm8<k,?1:
+	CID$!hUPr/,Z,[#PCr7G*E8]WS;'4,D/(,*;k"adM7-!3mHHl05:B)32KXYZH0Ud/OCUUD%DFU:2\*t]X4]Q*#SlTDX#*)@mFFfnPSS#eMNDH-nGooQY
+	i>"Ub_OC3O]#d@U!EK#aJ_*:I-EiZ(qQL/%-1WjUferI)1qHJSfc)B?fS>=_elYa3aidO1m7YQr?d[pcs\o1\J55kHW]hE0qMlG*'l*Jm+2WtNa<t/6g
+	b$eXgdop&qebUn5L$kQ:4ZaZ57;ZkhbX_>n:"<m890F<?pIN0o3MKp2T9=da#$4o-GBTMYEn-9$bWlV=MkqIhE&$+;L#0jn1^-fd^*-cU3,>Hq"R;onp
+	ZD7%(W]L,)b6$&GFH5^-2=+tKT7XR?;Up3^J?dn[pE+>26tLb4u14YChB9$j*Hm]!/.PB#6)1AJ!JE-1UIpuFF$X]Dof)`td8j.\nXDi2![6OCOfd6T[
+	Qf`nOH#p<J3#B2$Lpa+&%pt<>)!sY'nq#W@o\muY#PhHgaA6gX5I[![`1&!pGb=H`h[*VA7P];I'g?V44J`LUOJqLF(Uo2Zd/]!)f8ZWG=9m)F#:)"b_
+	7g_Ga<>FV4^Uq"]9^m=qd8^:*ht=D5U`'PpQW'B'K)T;>mUPee3$'pKF3QF?[p.Qom>Q>,QgKuVoMt']d!r5hR&6UsnGG3k8@8TIJ7n/m"^\0dk?CV:2
+	D,oT:D43o:BV--$D1`gQ7iX$SW2f.;AI&rFT4dS=%GWfc_j7-/rnMsMH@q$260hn$])e<*&lHL8aAH&Wln%=$RR5&C]m7U#BGb8m`N]8mC0E2]i\*!`f
+	l+"g*,4.lq)s[5<>,2@I-ro!hJAJJMP6PTSdHL/]]PJ0/O&j.uOngPRa<K>c)%P(Q>NXqIF^@eGk$u(Z2[dB%"$J(rJK/kQ9/E,@>ga]u55IGWO`4hn>
+	Pt/d.eCNUdgAW*Z1Qk$Wet<W2ss?iP'EB`dZKrdXrds,V)8I;4Q19$JMdSIUR*3&A7gWdbPErhqqMZcAsQ)E;\F,+54sXF*G@')[^f[^F@0MKRR^,]Y$
+	nlWIYqB/!_Z=\g&S]']H602:M-T1`iT.$pcA?VT#jEn-uG^FN+<)"k\$\A0RnHq-`LH5N?(_hm'25t&70Zu6>Q2hC%3L4%fR#<3]K&;Hl-TLQi'M?RO=
+	s'9g6&"9:8^Tj(_=jsVnS`kW5>YQh>fhCO#6rBsWJr+5tC%\kr=BO<AQJmF<a:qHn7Sg(L'.AhB`%"<"H.:b1"':[f&;[K[!UE:r>G_lL2L*YWc>RH[!
+	7J!,"AFN&3d05/S:bR5Os_t&'"9C/]93GEV7%<q0Q\#ufr\5J/!.U>1qoaVl3;"si#6+3A1>qGcALCW#WY-Ld(MD'n+SoGmg"2fYOrb3rbLi7$rBi2-s
+	C(W2nlJB&&X"lT9;(;basl\Ob$^FB-:jqpu2[?Y$mq*$QKP;f-5<M,?JFQTY(b>P"HN%UlnQ1=/Z;hXp(:TlRfkbqOYG<:h%W8V3Dn7G-+F-nWFm0-_3
+	fmN<FMp>!T6V-P)&GWX/8IcG//Dh556Ra5sbo3.9kir$HDRVflb?:%RKbV8j#B<k"utbd]j,alb@^&2tMF[MNT+:RcA4705HSViZMl()Edi2170iaWnZ
+	=BAATR+02[L*r,VH@KVr(WSkVAB;XKK<&ob-n&bGUorUbdo9?]f;VC"\]!=ok'*)nsEOf?"R^nPu_sP*NR`mqF>EZdj;,in50\92C]dt4pBi4$cgb,8f
+	NWJa2<-5IK)]NRm>IKM3IaCgAJELK0aMk^FhV^`4M6:`PPgb75\X?-R;gW2NJuaeLd2C$Rd+fnG:Ips49Ge0n$5ELfKt>Xa,nnWk/cP;,=O;jI_ZOr^3
+	OXLf:`UgOR$m9Y:i3eAEj;V#\/#s8hB8d7!X.+ANk.Y!0EUS$W#=15+TlWl`hS-S=5%]\iM'@1<[h6IIE!<]MmUQ%(L]1.-GK6%o6XR1Ac<Jg42\&rWR
+	Yh\4XC(Egddu/3iRZ+"7fthe</BE7@"@F5`LS<L<Lie2Nus]msF,]_YVXE$IrE+O1eM;Ji`+XN'gbsO"..KO)!PTJa/TFEO)[:g.F=0,(W#[Hh'n/_It
+	U$Y9.E!6=Lp13!^rm'al(5<3bsr/N<o+:;pZ:1iXnc30CRV7i[gpf;AY0#]9rc5&N]UVD9^u&(>gHSrWEaKSc/#U1KNA3/pYbFc*id+$Y>KOWAQOUglD
+	N=8':14pq]L(C1K/-EuME&XeZ`JY?I`>[[cjD)*,<?]9csLUd#Nh]6BcK/NVE1TY$n.$W%gJk6a<Z-:5R;3kPD->9B7)5=^"_Oa-+>)=k5$P2R8:lOL^
+	L?DG[]F6*CTOh6,]YlMPGJG%#;)f;-s7!gYU+oD?!LUb#MD/\R.UihJRrh"$916kg.k9!@qoiPQmZXn,Z&$sR>5PP2gML<L,q"9/cp)fn"H)1)QK>H*h
+	M2&j2X33^J)mV?*dh+$B1<Ye(bQ'mCCEP:(lkn4?fWBFm\I!'+Hfs."4)Skk%4o@@SVRE@g[@%)Ld`5aj/4j4.ft[krulc7e\"`_qo;u^IR"qRFn3C=K
+	m02VPCTL)HeYH/1O1F0?j6"cr7dhiFH>E;gg9:,#*`<8N';b:lZ02J1"8K*c;]o06o:$r=EAY7>rH2"J^WAdS6D,<F.'tP3q]NfbaQ=nl=qd%X"P8Ml6
+	p%]P6_s"X&&g[#X@YEjnDUOA/VcW1'1Jri1rT0NO8ei8knUdc.-5Urr)IDi:&h:)5t9bOAVS+n>\d[**'T8/`$t2A6)n9nZ,#M(WrM!#&s^H#uMZ&]Jj
+	?R87_2D$c(D!k4&sb7_bdGYj4'Wn2KVAJ^\QgX81.+pS&:O1u\0OXb._Blj7i.R0DN6/o*cjgcK/'\k$fFXXP&q%09S#M+_i@!K3Ms4dAF%BQS\J:_I?
+	oLVBuKne5Njqd"t1f:MD2_8aYQ&8^9%;uU3@fP1dR#@:6Jk3gP9)Ock_&E2\pBG:dR]XY_H9GG#l8iTEmOT"If$<HReMQKgO6s9KPCoKVIrp)7-RmWdm
+	",0mr:?ZnrsqV;(u-<tSElT6Q^\<Ync#3L&kS@biH9Gb!-5Q&TL(6=e5ER[BXLP7A^LI<p86%IL4T.mE@<9J:Y1jNA+Y&H3jV+e4T]qSeksGe.N]bnYk
+	-)"n2Mngoaaf(^3t-Ol:9`oaeKat=1A30-e&@(,d'Ws<%E6>FF4?om!i$;ip2V-Tm3Esi'q+L%mV99iVAu8LR0@n^RQYMhu<Jerp?ohgY`#,^]3])s2X
+	$rqHs9rfDkG\J,O;8qs4:D2q$le#=h:O)(2h?4a`TiDl4e`b"$nBDC*Q@0>Gl";V?.q:h4+k6TQ,YMCa]M<Q&=1g9:`ikh=/l`K?"R^407gMKC6IQud[
+	P,:gtX_jl"daAIPZSKlOK<Ykj;;TQj#,U4U,KbCYo.\Gd"0t0gI^tY(JRmcj66etQgKn3Z)VdMZd<]?cQj5JhD-&sn=XBJ$D["XUiq13@<pg$:"b!WM<
+	eHJ@)Un^"5UtV6tj?T:h=t/E5a&n*Xn>*6r9Kt+fR:`2BA$u48`<*%X((*mr*XmIsD-ZsXDTluPTom&OI"$B2.+R]AdY!bDZSs6b:D;?(*]#8KRO@u@f
+	X0Ki`d7BK%b`=[mi,dK'p([;5r:BhCP:b%(#G?V)a!M=*[ET4Fq(R%R;4RrdBQQ^O%'9T$T9^C>/Fp'KgI%5P#?66eUCc>'/kf9ccrW,@7_(^?/jA_*(
+	^Z^Q;(9'3=3OhFAgHfZc(u)RRh[H?Vs8X'>(8*.W&Cj:8RHkqWRrHqPg>acZl^di/I8'h2Lrlb/'!6)`t^*l!24'a@;at^oe;H^fpaXCSCkHP42rc=Qc
+	5/Z78j>dZZ&$bN,?+E5G2Z>*ZoH5Z43]4Lq:(-rGZO\4"D;,/IL?d8Ee7!J.\u1]b"$IIo?[j)^FR\:i0SCq7c%aS2U2Mn.&h,/"iA\Vr2Bq;eY7[I?q
+	ERS?n'838)7H"`J]\1HP5X\G8nfnsPH&PAACDrN9JWc#('EV:#8=5Rt[RI#72GO_5Q]_Cj(hYUTeW206mdK.04X=C=06PGXe!GtO4qeekQ:hH#OCcOh3
+	\Wbj1GQ(kqDKdK&^)25$h+hV/_"+c*#fbhV@<hgK[gW,br)sVT^L`49O*f-R$-;lfEQMVLXqBl@OY,I'UeO3lS3+g%m!j[@[6%`A^A-Eg>A;fn1o6dVf
+	L%\-Y#c34QDB7-A#>Pt]HtPEUIKqWak2d(RZLGP!,pgPH)<?ELJNtGl.H0rhH`9!^+ZO(95.<sd.igE8>Nn1A'k4$SHcV6]oXY+/=%1u8<(.pTHB).G%
+	iN=pNt(PKU+dsXX?_rn<,):7M0&qcJDHu)VJtVgbX3PQr1;i8H^e*J;8l'lqNeIkRDp>b*>rkTk[b+K7$fp/eb2NRX/'on$\5Hq61*gMI$tjA)GeXQZG
+	o[c_Oq<7C=6A\`V5_Xu_MZaQHOV<*a57WNW=@7k/ff$5eVk"Bg@OfH(NWe'T(),"`C#D9pg4f'GRn]&,1FpO'$&$BIi,/,#kiPHT"G#l8,X$8BC>)OFc
+	&+j.='U/)Lu.=DV$kr,$R#@);8,3O"6Q).CG#,S>k;k9HHhQe9^OQtn**pY;upQtLI]Cj$$rgE1V=Bb,m\?,q9+ec/C)jNTVKaonD)6PVN9h#\&g;FGd
+	]KU?=Y^u!dTgeP8m_NMmD'm-1)Oh_)BgBt&GQ48!L$d$!QqG>KpLW+L!:gdCg/,"ICX;T$1p+BRlaa*I_)[cuCr7Lh;$`fedFa,Y5%e7YP>:<(YV+?A`
+	O(<m]66hUO62'%aB;,:o8Jmp[R/Ir")Aq+BCa6H-5JSR8":R=jY;R%GfS)\<N,aG",AotOA/0Xr#4h@AiT_r&;<#MRbV23g9CDnX'ajSP;D9;BE'JWA%
+	fG'*!i`/?*@)R<CLPN-W.]Qr:^-.=+42LJ4EIa[#giY\&+Q!5=#TsUC.AXK(u2mG"B]5_EY]jA/?46IigW.:E+cW_XBjVYm8,>EW=kfj_BqVjn>$B5Fo
+	JOr6l_mrVU?uIJA6jiWo70jTee$V^fCQ/757&i<@G/Ep*=>-h?0jEB!HlrHLQt0E(Z;jKJLVX2nZCn^g&&r:lc&s,.tK)u6slr8#&0E"1X/r>S1>KU(<
+	/pEJN";)Z!`nk+<1]C:e@%Xp>>+9ukPVTX,?m=*P[1J24HL^3rR-WK-:55]E-#sB,sAB7c>Z&2i+OdHC4G<r\rT`-,SXk5K>,fH9-p>p^=IGdV%f"Prj
+	T&4C7mJW:Li$0`1$U13/I[Xah.BLq&f'"rtcB:&rG_+dHp@n9l*A+PZZu0Mpmg70Bk0jb$7Bn9JGK.(H_MIL0*h]o+%J^nlfMoi,4fW^EcU&Zocf<'u(
+	:eHaGoLl[XK9F[BsYH1h,h!<3P()NQf^$0,XkJIl=NN]4jhF5/*]R*B7*@?QZ.pgY?US-Y%s3bgpDnRkVZ+q5SPJ#>5mGAl[u'(K!eE=[>$4[8K.mWLg
+	+.;W9mj)JES7fn>\E?3^%f@,bl$jNo#co?ZJBbO8W/Lo-F$ZJtK5UrsX@jNr@T!o1eQn_U#]rs!RU;0)#=4qtEPiLjaW9:t7*)Umj9S.H$U#5*%^*Dq9
+	"5K'8F%^;b@$$gutM%IE6USR"s>2RqX%^;)kWO&3c',DNU>[LJVEbJWGhnmHaE4B*BdJ#n4$EE`/+/4Y=u@;-a:S'>hooHM,8,@*R3Bp/7*8g34m5Lr#
+	,f[3RkrrIh<hVe'''
 		exec(zlib.decompress(base64.a85decode(_SRC_B85)).decode("utf-8"), multiCMD.__dict__)
 	try:
 		import xxhash  # type: ignore
@@ -334,9 +355,9 @@ finally:
 	if _IMPORT_MASK is not None and _signal.SIGINT not in _IMPORT_MASK:
 		_signal.pthread_sigmask(_signal.SIG_UNBLOCK, (_signal.SIGINT,))
 
-version = '10.05'
+version = '10.06'
 __version__ = version
-COMMIT_DATE = '2026-12-14'
+COMMIT_DATE = '2026-12-26'
 
 MAGIC_NUMBER = 1.61803398875
 RANDOM_DESTINATION_SELECTION = False
@@ -466,6 +487,10 @@ REMOVE_FILES_WHILE_LISTING = True
 SINGLE_PASS_FILE_LIMIT = 1_000_000
 
 #%% ---- Helper Functions ----
+class _Finished(RuntimeError):
+	"""What ends a run that has done what it was asked, or has said what stopped it: its text is shown and is no error. Any other
+	RuntimeError that hpcp() meets is one."""
+
 # The one mark of stdout's line: True while a progress frame (a bar's, the listing's or a removal's line) is the last thing on
 # it, the line left open for the next frame to start over. A frame sets it as it is drawn; whatever ends the line clears it:
 # _end_line, an error line whose start ended stdout's line too (_error_line), a bar's frame at its total, and a bar's stop()
@@ -561,9 +586,16 @@ _TASK_LINES = []
 _TASK_LINES_MAX = 10000
 _TASK_LINES_OVER = 0
 
+# What a terminal acts on in a text it is shown: a file's name, a link's target, a disk's label can hold such characters.
+_CONTROLS = re.compile('[\x00-\x08\x0b-\x1f\x7f-\x9f]')
+
+def _controls_shown(text, controls=_CONTROLS):
+	"""text with its control characters as \\xNN, as cp and rsync show a name's; line ends and tabs stay."""
+	return controls.sub(lambda found: '\\x%02x' % ord(found.group()), text)
+
 def eprint(*args, **kwargs):
 	global ERRORS
-	text = kwargs.get('sep', ' ').join(map(str, args)) + kwargs.get('end', '\n')
+	text = _controls_shown(kwargs.get('sep', ' ').join(map(str, args))) + kwargs.get('end', '\n')
 	_line(text, kwargs.get('file'))
 	stringRep = ' '.join(map(str,args))
 	if ':' in stringRep:
@@ -1010,6 +1042,15 @@ def _mtimes_agree(first_ns, second_ns):
 	float_step_ns = 2.0 ** (math.frexp(max(abs(first_ns), abs(second_ns)) / 1e9)[1] - 53) * 1e9
 	return abs(first_ns - second_ns) <= max(_mtime_step_ns(first_ns), _mtime_step_ns(second_ns), float_step_ns)
 
+def _one_time(source_ns, landing_ns, landing, dev):
+	"""Whether a landing (on the filesystem dev) has its source's time, so that the end of the two contents may speak for the rest.
+	Times that agree (_mtimes_agree) a second or more apart are one time on a FAT alone, which keeps every other second. Elsewhere either
+	has another reason (a copy that went through a FAT or a zip, or a source written anew a second later), and only the contents,
+	read in full, say which."""
+	apart = abs(source_ns - landing_ns)
+	return not apart or _mtimes_agree(source_ns, landing_ns) and (apart < 10**9 or
+		apart < 2 * 10**9 and _keeps_even_seconds_only(landing, dev))
+
 def _time_stored_as(stored_ns, wanted_ns):
 	"""Whether a destination that reads back stored_ns holds wanted_ns as well as it can: within the step it keeps (its own
 	time's, _mtime_step_ns) or one float step (_mtimes_agree). Not within the wanted time's step: a source time on an even
@@ -1093,44 +1134,31 @@ def _statfs_type(path):
 		raise _libc_error()
 	return buffer.raw[72:88].split(b'\0', 1)[0].decode('ascii', 'replace')
 
-def expand_paths(paths):
-	"""
-	Expand a list of paths with glob patterns.
+def _path_words(paths):
+	"""The paths these words name (one str or path-like object is one word), each as it is written, as cp, mv and rm take theirs:
+	the shell has expanded what was typed, and any name can hold '*', '?' or '[' or begin with '~'."""
+	return [_one_root(os.fspath(path)) for path in ([paths] if isinstance(paths, (str, os.PathLike)) else paths or ())]
 
-	Args:
-		paths (list): The list of paths to expand (a single str is one pattern, not a list of characters).
+def _one_root(path):
+	"""path with one '/' where it begins with more ("$ROOT/data" with ROOT=/): Python keeps two (os.path.abspath, normpath), and what is
+	below //data would be no path below /data."""
+	return '/' + path.lstrip('/') if os.name == 'posix' and path.startswith('//') else path
 
-	Returns:
-		list: The list of expanded paths.
-	"""
-	if isinstance(paths, str):
-		paths = [paths]
-	output_list = []
-	for src_pattern in paths:
-		src_pattern = os.path.expanduser(src_pattern)
-		if os.name != 'nt':
-			try:
-				output_list.extend(glob.glob(src_pattern,include_hidden=True,recursive=True))
-			except Exception:
-				output_list.extend(glob.glob(src_pattern,recursive=True))
-		else:
-			output_list.append(src_pattern)
-	return output_list
+def _expandable(path):
+	"""Whether a shell may read path, unquoted, as a pattern or a home directory: hpcp takes it as it is written, and says so where
+	nothing has that name."""
+	return path.startswith('~') or glob.has_magic(path)
+
+def _expand_hint(path):
+	"""What an error adds that says path is not there."""
+	return " (hpcp expands no pattern and no '~': the shell does, outside quotes)" if _expandable(path) else ''
 
 def _named_sources(src_path, may_name_destination):
-	"""(sources as expand_paths gives them, the last word when it is held back). A pattern that matches nothing is kept as the
-	name it is: verify_src_path then reports it as it does a list entry, and a file whose name holds glob characters is that
-	file. may_name_destination: the last of several may be the destination (get_dest_from_path), which need not exist, so a
-	last word that matches nothing is held back until that is known."""
-	patterns = [src_path] if isinstance(src_path, str) else list(src_path)
-	named, held = [], None
-	for index, pattern in enumerate(patterns):
-		found = expand_paths([pattern])
-		if not found and may_name_destination and len(patterns) > 1 and index == len(patterns) - 1:
-			held = pattern
-		elif not found:
-			found = [os.path.expanduser(pattern)]
-		named.extend(found)
+	"""(the sources, the last word when it is held back). One that is not there keeps its name: verify_src_path reports it, as it
+	does a list entry. may_name_destination: the last of several may be the destination (get_dest_from_path), which need not
+	exist, so a last word that is not there is held back until that is known."""
+	named = _path_words(src_path)
+	held = named.pop() if may_name_destination and len(named) > 1 and not os.path.lexists(named[-1]) else None
 	return named, held
 
 # What a person, a shell or a service manager stops a run with. Each turns into the cleanup path of Ctrl-C (_stop).
@@ -1614,6 +1642,17 @@ def _fork_without_tempdir():
 			multiprocessing.set_start_method('fork', force=True)
 		finally:
 			tempfile.tempdir = before
+
+def _helpers_leave_cwd_out():
+	"""multiprocessing starts its fork server and resource tracker (Python 3.14's default on Linux) and each spawned worker (macOS's)
+	as `python -c`, which looks modules up in the working directory first: another's file there, or a project's own json.py. -P
+	(Python 3.11+; before it -I) leaves that directory out; a worker takes this process's sys.path all the same, which
+	multiprocessing hands it. main() asks it once, before any pool (a program that calls hpcp() keeps its own way). The function
+	it wraps is multiprocessing's own (there in 3.6 to 3.15): on a Python without it hpcp runs, and the tests of this fail."""
+	flags = getattr(multiprocessing.util, '_args_from_interpreter_flags', None)
+	flag = '-P' if sys.version_info >= (3, 11) else '-I'
+	if flags is not None:
+		multiprocessing.util._args_from_interpreter_flags = lambda: [flag] + [given for given in flags() if given != flag]
 
 def _register_worker_start():
 	"""multiprocessing runs its after-fork hooks in each child it starts, before the child's work (a pool worker's loop):
@@ -2131,13 +2170,15 @@ def _wait(futures, pool, timeout=1):
 	return done
 
 #%% -- Exclude --
-def is_excluded(path, exclude=None):
+def is_excluded(path, exclude=None, directory=False):
 	"""
 	Check if a given path is excluded based on a list of patterns.
 
 	Args:
 		path (str): The path to check.
 		exclude (list[str], optional): List of patterns to exclude. Defaults to None.
+		directory (bool, optional): path is a directory: a pattern with a slash at its end ('keep/', rsync's form, and what
+			a shell's Tab gives) names directories only, and matches one written without its slash too. Defaults to False.
 
 	Returns:
 		bool: True if the path is excluded, False otherwise.
@@ -2149,13 +2190,27 @@ def is_excluded(path, exclude=None):
 		False
 		>>> is_excluded('/data/tmp/cache', None)
 		False
+		>>> is_excluded('/data/tmp/cache', ['*/cache/']), is_excluded('/data/tmp/cache', ['*/cache/'], directory=True)
+		(False, True)
 	"""
-	if exclude is None:
+	if not exclude:
 		return False
-	for pattern in exclude:
-		if fnmatch.fnmatch(path, pattern):
-			return True
-	return False
+	fits, fits_directory, _, paths = _exclude_tests(frozenset(exclude))
+	if fits(os.path.normcase(path)) or directory and fits_directory and fits_directory(os.path.normcase(path + '/')):
+		return True
+	if not paths or path.startswith(os.sep) or os.path.isabs(path):
+		return False
+	# A path in exclude names a place, however a listing spells its way there ('out/keep' for '-d out/'): it is held against the full path.
+	return is_excluded(os.path.abspath(path) + (os.sep if path.endswith(os.sep) else ''), paths, directory)
+
+@functools.lru_cache(maxsize=64)
+def _exclude_tests(exclude):
+	"""exclude (a frozenset of patterns) for is_excluded: the match of one expression that joins them all, so that twenty cost a listing
+	little more than one; that of those with a slash at their end (None where there is none); those from '/'; and the paths among these."""
+	def joined(patterns):
+		return re.compile('|'.join(fnmatch.translate(os.path.normcase(pattern)) for pattern in patterns)).match
+	directories = [pattern for pattern in exclude if pattern.endswith('/')]
+	return joined(exclude), joined(directories) if directories else None, frozenset(_absolute_patterns(exclude)), frozenset(_paths(exclude))
 
 def _path_and_parents(path, stop=None):
 	"""path, then each directory above it, ending below stop (exclusive) or at the filesystem root."""
@@ -2166,11 +2221,87 @@ def _path_and_parents(path, stop=None):
 			return
 		path = parent
 
-def _excluded_or_below(path, exclude, stop=None):
+def _excluded_or_below(path, exclude, stop=None, directory=False):
 	"""True when path, or a directory above it below stop, matches exclude: the listing prunes an excluded directory
 	with everything below it, so a path reached another way (a symlink's target) is checked against its parents too,
-	but (with stop) not above where the listing could have reached it."""
-	return bool(exclude) and any(is_excluded(part, exclude) for part in _path_and_parents(os.path.normpath(os.path.abspath(path)), stop))
+	but (with stop) not above where the listing could have reached it. directory: path is one itself."""
+	if not exclude:
+		return False
+	path = os.path.normpath(os.path.abspath(path))
+	return any(is_excluded(part, exclude, directory or part != path) for part in _path_and_parents(path, stop))
+
+def _absolute_patterns(exclude):
+	return [pattern for pattern in exclude or () if pattern.startswith('/')]
+
+def _is_path(pattern):
+	"""Whether pattern is a path, neither a name (cache/) nor one with a '*', '?' or set in it."""
+	return '/' in pattern.rstrip('/') and _plain_part(pattern) == pattern
+
+def _paths(exclude):
+	"""The paths from '/' in exclude: each is a place, whatever links lead to it (_by_every_name), where a pattern with a '*' is held against
+	names as they are written. Without those that a slash ends: one fits a root that is spelled so (/backup/ for -d /backup/), no more."""
+	return [pattern for pattern in _absolute_patterns(exclude) if not pattern.endswith('/') and _is_path(pattern)]
+
+def _in_excluded_place(directory, exclude):
+	"""Whether a pattern from '/' in exclude names directory, or one that it lies in, as it is spelled; or a path does where links lead it
+	(/home/u/old, a link to /data/archive/u, for /data/archive)."""
+	patterns, paths = _exclude_tests(frozenset(exclude or ()))[2:]
+	return (_excluded_or_below(directory, patterns, directory=True) or
+		bool(paths) and _excluded_or_below(os.path.realpath(directory), paths, directory=True))
+
+def _plain_part(pattern):
+	"""What pattern begins with, up to its first '*', '?' or set, those that glob.escape wrote aside: that part stands for itself."""
+	return re.match(r'(?:[^*?\[]|\[[*?\[]\])*', pattern).group()
+
+def _unescaped(plain):
+	"""The name that glob.escape made plain of."""
+	return re.sub(r'\[([*?\[])\]', r'\1', plain)
+
+def _as_the_kernel_finds(pattern):
+	"""pattern, one from '/', with the directories it begins with (_plain_part) as the kernel finds them: links and '..' followed. Its
+	last name stays as it is: a link there is itself what is named, as in a source. (A path goes without a slash at its end: with one it
+	fits a root that is spelled so, and that only as the operator wrote it.)"""
+	if _plain_part(pattern) == pattern:
+		pattern = pattern.rstrip('/') or '/'
+	way = _plain_part(pattern).rpartition('/')[0]
+	return glob.escape(os.path.realpath(_unescaped(way) or '/').rstrip('/')) + pattern[len(way):]
+
+def _by_name(patterns, real, name):
+	"""What patterns, all from '/', say of single things in the directory real, as patterns that call that directory name. One that is about
+	all of it ('/data/*' for /data, or for /data/x) says nothing here, nor does real itself: name can be a link, an entry like any other."""
+	way = glob.escape(real.rstrip('/')) + '/'
+	return {glob.escape(name) + '/' + pattern[len(way):] for pattern in patterns if pattern.startswith(way) and pattern[len(way):].strip('*')}
+
+def _by_every_name(exclude, roots):
+	"""exclude, with each path in it (_paths) also as the listings of roots, the sources and destinations of this run, spell the place it
+	names. Every link that leads to a place gives it a name; a listing has the one that its root was named by, and an exclude may be
+	written with another: the shell's $PWD, what realpath prints, what a quota report holds. So the directories on the way are read as
+	the kernel reads them, and what each link on the way to a root leads to is called by the link too.
+	A pattern with a '*' gets no other name: '/mnt/*' in a general list would stand for all of a source that a link leads into /mnt."""
+	places = {_as_the_kernel_finds(path) for path in _paths(exclude)}
+	names, seen = {}, set()
+	# (A list can name every file of a tree: its directories say as much.)
+	for root in {os.path.dirname(root) if isinstance(root, _ListedSource) else root for root in roots} if places else ():
+		for part in _path_and_parents(os.path.abspath(root)):
+			if part in seen:
+				break
+			seen.add(part)
+			if os.path.islink(part):
+				names[part] = os.path.realpath(part)
+	return frozenset(exclude or ()).union(places, *(_by_name(places, real, name) for name, real in names.items()))
+
+def _in_words_of(root, exclude):
+	"""exclude for a listing of root: where that is written relative ('out/', '.'), each pattern that goes on below it, from '/' or at any
+	depth ('*/out/keep'), also as the listing spells what is in it; a path as that alone, where is_excluded would work out the full path
+	of every entry."""
+	if not exclude or os.path.isabs(root):
+		return exclude
+	_, _, patterns, paths = _exclude_tests(frozenset(exclude))
+	contents = _listed_root(root).endswith('/')  # (a path can name a file or a link that is root itself)
+	place, name = os.path.abspath(root), root[:-1] if root.endswith('/') else root
+	at_any_depth = [pattern[2:] for pattern in exclude if pattern.startswith('*/')]
+	words = _by_name(patterns, place, name).union(*(_by_name(at_any_depth, place[slash.end():], name) for slash in re.finditer('/', place)))
+	return frozenset(exclude).difference(paths if contents else ()).union(words) if words or contents else exclude
 
 def format_exclude(exclude = None,exclude_file = None) -> frozenset:
 	"""
@@ -2191,32 +2322,62 @@ def format_exclude(exclude = None,exclude_file = None) -> frozenset:
 
 	Note:
 		- Patterns not starting with '/' will have '*/' prepended unless they already start with '*/'.
-		- The function handles errors gracefully if the exclude_file doesn't exist or can't be read.
+		- One with a part '.' or '..' ('./run/keep', '../run/keep') is a path from the working directory, as such a source is; 'run/keep'
+		  is that path too, beside a 'run/keep' at any depth.
+		- One with a '[' in it ('job[3]') is the name written so as well.
+		- A slash at the end of a name or of a pattern with a '*' ('keep/') is for directories only; a path is what stands there with or
+		  without one.
+		- The function handles errors gracefully if the exclude_file doesn't exist, can't be read or holds a NUL (hpcp() then removes nothing).
 
 	Examples:
 		>>> sorted(format_exclude(['cache', '*/logs']))
 		['*/cache', '*/logs']
+		>>> sorted(format_exclude(['/data//keep', '/data/run/../old/']))
+		['/data/keep', '/data/old', '/data/old/']
 		>>> format_exclude(None)
 		frozenset()
 	"""
-	if not exclude:
-		exclude = set()
-	else:
-		exclude = set(exclude)
+	exclude = set(_path_words(exclude))
 	if exclude_file:
 		if os.path.exists(exclude_file):
 			try:
-				with open(exclude_file,'r') as f:
-					exclude.update(f.read().splitlines())
+				# surrogateescape: a name in another encoding is held as Python holds it in a path, and costs no other line.
+				with open(exclude_file,'r',errors='surrogateescape') as f:
+					text = f.read().lstrip('\ufeff')  # (the mark that Windows' editors put before the first line)
+				exclude.update(line for line in text.split('\n') if '\0' not in line)
+				if '\0' in text:
+					# (Or what a crash left of a list.) What it names beside those lines is not known.
+					eprint(f"Exclude file read error: {exclude_file} holds a NUL (from find -print0, or UTF-16 text?): write one pattern on each line")
 			except Exception:
 				eprint(f"Exclude file read error: Error encountered while reading exclude file {exclude_file}, skipping")
 		else:
 			eprint(f"Exclude file not exist: Exclude file {exclude_file} does not exist, skipping")
 
+	try:
+		here = os.getcwd()
+	except OSError:
+		here = ''  # (removed: no source is found from it either)
+	def spelled(pattern):
+		"""pattern as a listing spells the paths it is matched against: with no '//', '.' or '..'."""
+		dots = {os.curdir, os.pardir}.intersection(pattern.split('/'))
+		if pattern.startswith('/') or dots:
+			pattern = pattern if pattern.startswith('/') else glob.escape(here) + '/' + pattern
+			# A '..' after a link: a source that is written so is what the kernel finds there, a destination what the text says.
+			ways = [pattern, _as_the_kernel_finds(pattern)] if os.pardir in dots else [pattern]
+			words = [os.path.normpath(re.sub(r'/+', '/', way)) + ('/' if way.endswith('/') and way.strip('/') else '') for way in ways]
+		else:
+			words = [re.sub(r'/+', '/', pattern if pattern.startswith('*/') else '*/' + pattern)]
+		# A path ('/data/old/', 'app/now/' at any depth) is what stands there, a link too, whether or not a slash ends it (a shell's Tab
+		# writes one); after a name, or with a '*' in it, a slash is for directories.
+		return words + [word.rstrip('/') for word in words if _is_path(word[2:] if word.startswith('*/') else word)]
 	# A blank value (an empty -e, a blank line in an -x file) would become '*/', which matches every root: skip it.
-	exclude = set([re.sub(r'/+','/','*/'+ path if not path.startswith('*/') else path) if not path.startswith('/') else path for path in exclude if path.strip()])
-	# freeze frozenset
-	return frozenset(exclude)
+	exclude = {pattern for pattern in exclude if pattern.strip()}
+	# A name with a '[' in it is that name too, as every other word is ($PWD in a job's directory 'job[3]'; a list of names in an -x
+	# file): as a pattern, '[3]' stands for '3'.
+	exclude |= {pattern.replace('[', '[[]') for pattern in exclude}
+	# 'run/keep' is that place from the working directory too: a relative root ('-d run/') is not spelled with a '/' before 'run'.
+	exclude |= {'./' + pattern for pattern in exclude if here and '/' in pattern.rstrip('/') and not pattern.startswith(('/', '*/'))}
+	return frozenset(itertools.chain.from_iterable(map(spelled, exclude)))
 
 #%% -- DD --
 def _dev_path(kernel_name):
@@ -3046,7 +3207,8 @@ def fix_fs(target_partition, fs_type=None):
 
 def create_loop_device(image_path,read_only=False):
 	"""
-	Create a loop device for the image file.
+	Create a loop device for the image file. Every image a run attaches comes through here, and one it would write must not be
+	attached already (_refuse_if_image_in_use).
 
 	Args:
 		image_path (str): The path to the image file.
@@ -3055,6 +3217,9 @@ def create_loop_device(image_path,read_only=False):
 	Returns:
 		str: The path to the created loop device.
 	"""
+	if not read_only:
+		_refuse_if_image_in_use(image_path)
+	image_path = os.path.join(os.curdir, image_path)  # a path, never an option to losetup
 	if read_only:
 		loop_device_dest = run_command_in_multicmd_with_path_check(["losetup", '--partscan', '--find', '--show', '--read-only', image_path],strict=True)[0].strip()
 	else:
@@ -3093,12 +3258,12 @@ def get_target_partition(image, partition_name):
 		image = loop_device
 	# Need to get a partition path for mkfs
 	_, partitions = _lsblk_disk_rows(image, 'NAME')
-	target_partition = ''
-	for row in partitions:
-		if row[0].endswith(partition_name):
-			target_partition = row[0]
-			break
-	return target_partition, loop_device
+	return _partition_node([row[0] for row in partitions], partition_name), loop_device
+
+def _partition_node(nodes, number):
+	"""The one of a disk's partition nodes (get_partitions') that is partition number's, '' when there is none: its name ends in
+	the number, with no other digit before it (sda1 is partition 1's, sda11 is not)."""
+	return next((node for node in nodes if re.search('(?<![0-9])' + re.escape(number) + '$', node)), '')
 
 @functools.lru_cache(maxsize=None)
 def get_partition_details(device, partition,sector_size=512, identity=True):
@@ -3571,23 +3736,46 @@ def is_device(path):
 	mode = os.stat(path).st_mode
 	return stat.S_ISCHR(mode) or stat.S_ISBLK(mode)
 
-def get_mount_table():
-	"""
-	Get the mount table of the system.
-
-	Returns:
-		dict: A dictionary where the keys are device paths and the values are lists of mount points.
-	"""
-	mount_table = {}
-	with open('/proc/mounts', 'r') as f:
-		for line in f:
-			parts = line.split()
-			if len(parts) >= 2:
-				mount_table.setdefault(parts[0], []).append(parts[1])
-	return mount_table
-
 #%% -- Symbolic Links --
-def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_tracked=None):
+_LINKS_HAVE_KINDS = os.name == 'nt'  # a link to a directory is made as one (os.symlink's target_is_directory)
+
+def _sync_tracked(source, landings, exclude):
+	"""-lt: the directories that source, a link's target copied to landings, needs there, as a listed source's are given
+	(_sync_implied_parents): those missing on the way that the link's own text names, and for a directory its tree, each with
+	its source's owner, mode and xattrs before a file goes in. Returns the finish's records (finish_directories)."""
+	records = []
+	for landing in landings:
+		missing = []
+		above, below = os.path.dirname(source), os.path.dirname(landing)
+		while not os.path.lexists(below) and os.path.basename(above) == os.path.basename(below):
+			missing.append((above, below))
+			above, below = os.path.dirname(above), os.path.dirname(below)
+		for above, below in reversed(missing):
+			records += _sync_directory(os.path.realpath(above) if os.path.islink(above) else above, [below])[3]
+	if os.path.isdir(source) and not os.path.islink(source):
+		records += sync_directories_serial_batch([(source, landings)], exclude=exclude)[1]
+	return records
+
+def _settle_link(base, name, st):
+	"""Give the link just made at name in base (the door's result for its directory: _at) its source's owner and group (st, its
+	lstat; as cp -a keeps them, _chown_like_cp) and times, on Linux with /proc: through a descriptor of it (O_PATH), and nothing
+	where something else stands at the name by then. Elsewhere, and under -co, none are given; where they cannot be, the link
+	is as it was made."""
+	if not _PATH_FDS or CONTENT_ONLY:
+		return
+	with contextlib.suppress(OSError):
+		fd = os.open(*_at(base, name), _CARRY_PATH_FLAGS, **_fd_of(base))
+		try:
+			now = os.fstat(fd)
+			if stat.S_ISLNK(now.st_mode):
+				path = '/proc/self/fd/%d' % fd  # leads to the link itself, and no further
+				if (now.st_uid, now.st_gid) != (st.st_uid, st.st_gid):
+					_chown_like_cp(path, st, base)
+				os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+		finally:
+			os.close(fd)
+
+def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_tracked=None,dir_records=None):
 	"""Recreate symLinks ({src link: [dest paths]}). Returns a (target's destination path, target's source path, link's
 	destination path) triple for each relative link whose target is excluded, and with link tracking (-lt) for each one
 	whose target exists at the source (copied now or already there): -rme keeps those targets, except where the copy
@@ -3596,7 +3784,9 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 	nothing made), and the link already there, its removal, the test for what holds its place and the new link go relative
 	to what the door holds. _tracked: the (target, its destinations) pairs link tracking already copied, or tried to, in this
 	call and the nested ones it makes: each is copied once, so a target whose copy fails and that holds a link to itself
-	(src/k/a/a -> ../a) is not tried again for each link the attempt finds in it, until Python's recursion limit."""
+	(src/k/a/a -> ../a) is not tried again for each link the attempt finds in it, until Python's recursion limit.
+	dir_records (a list, the run's directory records): each tracked target's directories are synced first (_sync_tracked), and
+	their records added for the run's finish; None: not synced."""
 	global RANDOM_DESTINATION_SELECTION, _BAR_DRAWN
 	tracked_targets = set()
 	_tracked = set() if _tracked is None else _tracked
@@ -3674,16 +3864,20 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 			keep_target = False
 			if not os.path.isabs(linkedTargetFile):
 				# Files are spread over the dests: a relative link goes where its target is, so that it resolves.
+				# Looked at only where it decides something (several dests, tracking): a look at a target can wait on another mount.
 				destLinkedFiles = [os.path.join(os.path.dirname(d), linkedTargetFile) for d in dests]
-				dest = next((d for d, destLinkedFile in zip(dests, destLinkedFiles) if os.path.exists(destLinkedFile)), '')
+				if len(dests) > 1 or link_tracking:
+					dest = next((d for d, destLinkedFile in zip(dests, destLinkedFiles) if os.path.exists(destLinkedFile)), '')
 				# The target by the link's own spelling with '..' resolved, so -e patterns match it and the tracked tree;
 				# used only when the kernel resolves the link to that same file (no '..' after a symlinked directory).
 				linked = os.path.join(os.path.dirname(src), linkedTargetFile)
 				sourceLinkedFile = os.path.normpath(linked)
 				# Not copied, but an earlier copy of it in the destination is kept, as for any excluded path: with or
 				# without tracking (an -e protects it either way).
+				# (Whether it is a directory, which 'keep/' asks, is looked at with tracking only, which looks at it anyway.)
 				excluded_target = bool(exclude) and _excluded_or_below(sourceLinkedFile, exclude,
-					stop=os.path.commonpath([sourceLinkedFile, os.path.dirname(os.path.abspath(src))]))
+					stop=os.path.commonpath([sourceLinkedFile, os.path.dirname(os.path.abspath(src))]),
+					directory=link_tracking and os.path.isdir(sourceLinkedFile) and not os.path.islink(sourceLinkedFile))
 				# Two realpath calls, so only when tracking or an excluded target needs it.
 				through_symlinked_dir = bool(link_tracking or excluded_target) and os.pardir in linkedTargetFile.split(os.sep) and os.path.realpath(sourceLinkedFile) != os.path.realpath(linked)
 				keep_target = excluded_target and not through_symlinked_dir
@@ -3705,6 +3899,8 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 							key = (sourceLinkedFile, tuple(destLinkedFiles))
 							if key not in _tracked:
 								_tracked.add(key)
+								if dir_records is not None:
+									dir_records += _sync_tracked(sourceLinkedFile, destLinkedFiles, exclude)
 								_, _ , rtnSymLinks , _ = copy_files_serial(sourceLinkedFile, destLinkedFiles,exclude=exclude)
 								nestedSymLinks.update(rtnSymLinks)
 							dest = next((d for d, destLinkedFile in zip(dests, destLinkedFiles) if os.path.lexists(destLinkedFile)), '')
@@ -3728,9 +3924,11 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 						# yet); under -ncd, a missing one by its path, which the link's make meets.
 						bases[dest] = _kept(_dest_directory(os.path.dirname(dest), make=not NO_CREATE_DIR, source_file=src))
 					base = bases[dest] if bases[dest] is not None else os.path.dirname(dest)
-					# A relative target is resolved from the link's directory (Windows makes directory and file links apart).
-					os.symlink(linkedTargetFile, *_at(base, os.path.basename(dest)),
-						target_is_directory=os.path.isdir(os.path.join(os.path.dirname(src), linkedTargetFile)), **_fd_of(base))
+					# Windows makes directory and file links apart (a relative target is resolved from the link's directory);
+					# elsewhere the target is not looked at.
+					os.symlink(linkedTargetFile, *_at(base, os.path.basename(dest)), target_is_directory=_LINKS_HAVE_KINDS and
+						os.path.isdir(os.path.join(os.path.dirname(src), linkedTargetFile)), **_fd_of(base))
+					_settle_link(base, os.path.basename(dest), source_stat)
 					if link_dirs is not None:
 						link_dirs.add(os.path.dirname(os.path.abspath(dest)))
 					if keep_target:
@@ -3784,7 +3982,8 @@ Skipping...""")
 	print(f"Time taken:             {endTime-start_time:0.4f} seconds")
 	if len(nestedSymLinks) > 0:
 		print(f"\nNested Symbolic Links:   {len(nestedSymLinks)}")
-		tracked_targets |= create_sym_links(nestedSymLinks,exclude=exclude,link_tracking=link_tracking,link_dirs=link_dirs,_tracked=_tracked)
+		tracked_targets |= create_sym_links(nestedSymLinks,exclude=exclude,link_tracking=link_tracking,link_dirs=link_dirs,_tracked=_tracked,
+			dir_records=dir_records)
 	return tracked_targets
 
 #%% -- File list --
@@ -3987,14 +4186,14 @@ def _hash_stream(f, size, full_hash):
 	if not full_hash:
 		# Only hash the last hash_size bytes
 		f.seek(-min(HASH_SIZE,size), os.SEEK_END)
-	for chunk in iter(lambda: f.read(4096), b''):
+	for chunk in iter(lambda: f.read(65536), b''):  # (the default HASH_SIZE: one read, also where f is not buffered)
 		hasher.update(chunk)
 	return hasher.hexdigest()
 
-def is_file_identical(src_path, dest_path,src_size,full_hash=False,compare_metadata=False,src_st=None,dest_st=None,dest_open=None):
-	"""src_st, dest_st: their stats, when the caller has them (copy_file's looks): nothing is stat'ed again. dest_open: a
-	callable that opens the destination as a binary file (copy_file's: relative to the directory the door holds), read
-	uncached; without it the destination is read by its path, through hash_file's cache, as the source always is."""
+def is_file_identical(src_path, dest_path,src_size,full_hash=False,compare_metadata=False,src_st=None,dest_st=None,dest_open=None,src_open=None):
+	"""src_st, dest_st: their stats, when the caller has them (copy_file's looks): nothing is stat'ed again. src_open, dest_open:
+	callables that open the source, the destination unbuffered (io.FileIO; copy_file's: the file it holds, and relative to the
+	directory the door holds), read uncached; without one that side is read by its path, through hash_file's cache."""
 	dst_size = dest_st.st_size if dest_st is not None else os.path.getsize(dest_path)
 	# try to find the mtime are different
 	if src_size != dst_size:
@@ -4003,18 +4202,20 @@ def is_file_identical(src_path, dest_path,src_size,full_hash=False,compare_metad
 	# A landing at a time its filesystem could not keep (a source from before 1980, on vfat at or after it) says nothing of its
 	# contents: both are read in full, as the move's backstop does, for those files only. Two reads instead of a copy on
 	# every rerun; reading on every other time that differs would read a changed file twice before copying it anyway.
-	floored = src_st.st_mtime_ns < _FAT_TIME_FLOOR_NS <= dst_st.st_mtime_ns
-	if not floored and not _mtimes_agree(src_st.st_mtime_ns, dst_st.st_mtime_ns):
+	src_ns, dst_ns = src_st.st_mtime_ns, dst_st.st_mtime_ns
+	floored = src_ns < _FAT_TIME_FLOOR_NS <= dst_ns
+	if not floored and not _mtimes_agree(src_ns, dst_ns):
 		return False
+	# (Times that only a step could make one are read in full too: once, as such a landing gets its source's time.)
+	whole = floored or not _one_time(src_ns, dst_ns, dest_path, dst_st.st_dev)
 	# A node has no contents to compare, and opening one is an act of its own (a FIFO waits for a writer): nodes of one kind for
 	# the same device are the same, and a changed device number is not.
 	if not (stat.S_ISREG(src_st.st_mode) and stat.S_ISREG(dst_st.st_mode)):
 		return not floored and stat.S_IFMT(src_st.st_mode) == stat.S_IFMT(dst_st.st_mode) and src_st.st_rdev == dst_st.st_rdev
-	if floored:
-		if not _same_contents(src_path, dest_path, dest_open):
+	if whole:
+		if not _same_contents(src_path, dest_path, dest_open, src_open):
 			return False
-	elif hash_file(src_path,src_size,full_hash) != (hash_file(dest_path,dst_size,full_hash) if dest_open is None else
-			'' if HASH_SIZE <= 0 else _hash_opened(dest_open, dst_size, full_hash)):
+	elif _hash_side(src_path, src_open, src_size, full_hash) != _hash_side(dest_path, dest_open, dst_size, full_hash):
 		return False
 	if compare_metadata:
 		src_st = os.lstat(src_path)
@@ -4027,17 +4228,32 @@ def is_file_identical(src_path, dest_path,src_size,full_hash=False,compare_metad
 			return False
 	return True
 
-def _hash_opened(opener, size, full_hash):
-	"""hash_file's hash of the file opener() opens: not cached, as what it opens is not named by a path (a key of
-	/proc/self/fd/D/NAME would come back for another directory once D is reused)."""
+def _hash_side(path, opener, size, full_hash):
+	"""hash_file's hash of path, or, with an opener, of the file opener() opens: not cached then, as what it opens is not named
+	by a path (a key of /proc/self/fd/D/NAME would come back for another file once D is reused)."""
+	if opener is None:
+		return hash_file(path, size, full_hash)
+	if HASH_SIZE <= 0:
+		return ''
 	with opener() as f:
 		return _hash_stream(f, size, full_hash)
 
+class _NameKept(str):
+	"""A 'Listing error' in ERRORS of an entry that is in the listing all the same, by its name (get_file_repr)."""
+
 def get_file_repr(filename,append_hash=False,full_hash=False):
+	"""filename as a listing holds it; with append_hash as a line of a stored list (-fl): with its hash, or a link's target. One that
+	cannot be read is an error and keeps its name, with no hash (as with -hs 0): the list says that it is there."""
 	if append_hash:
-		if os.path.islink(filename):
-			return f'{filename}:{os.readlink(filename)}'
-		return f'{filename}:{hash_file(filename,os.path.getsize(filename),full_hash)}'
+		try:
+			if os.path.islink(filename):
+				return f'{filename}:{os.readlink(filename)}'
+			return f'{filename}:{hash_file(filename,os.path.getsize(filename),full_hash)}'
+		except OSError as e:
+			error = _NameKept(f'Listing error: {filename}: {e}')
+			eprint(error)
+			ERRORS[-1] = error
+			return f'{filename}:'
 	return filename
 
 #%% -- Path --
@@ -4061,6 +4277,44 @@ def trim_paths(paths, baseDir):
 #%% ---- Generate File List ----
 _get_file_list_cache = {}
 
+# {a directory as get_file_list was given it: _place_of's answer at its listing}, in the process that lists.
+_LISTED_ROOTS = {}
+
+def _place_of(path):
+	"""Where a directory about to be listed really lies, links followed as the operator named it: (its path, its (st_dev,
+	st_ino)), by one descriptor. None without /proc (_PATH_FDS), or where it cannot be opened: its files are then taken by
+	their paths."""
+	if not _PATH_FDS:
+		return None
+	with contextlib.suppress(OSError):
+		fd = os.open(path, _HOLD_PATH_FLAGS)
+		try:
+			st = os.fstat(fd)
+			return os.readlink('/proc/self/fd/%d' % fd), (st.st_dev, st.st_ino)
+		finally:
+			os.close(fd)
+	return None
+
+def _as_listed(fd, st, listed):
+	"""Whether the source fd holds (copy_file's src_fd, st its fstat) lies in the directory it was listed in. listed: the
+	source root's _place_of and the file's path below it. The kernel is asked where the held file lies, so a directory on
+	its way that has become a link, or another directory's, is seen whenever it changed. A file renamed within its directory
+	is the one listed. Where the two paths differ (a filesystem that folds case may spell a directory another way; a path
+	too long to be told), the walk a move's removal takes decides, from the root down and through no link (_parent_below)."""
+	root, root_id, below = listed
+	with contextlib.suppress(OSError):
+		if os.path.dirname(os.readlink('/proc/self/fd/%d' % fd)) == os.path.dirname(os.path.join(root, below)):
+			return True
+	parent = None
+	try:
+		parent, name, _ = _parent_below(root, root_id, below)
+		return os.path.samestat(os.stat(name, dir_fd=parent, follow_symlinks=False), st)
+	except OSError:
+		return False
+	finally:
+		if parent is not None:
+			os.close(parent)
+
 def _get_file_list_cache_key(path, exclude, append_hash, full_hash, boundary=None):
 	exclude_key = frozenset(exclude) if isinstance(exclude, (list, set)) else exclude
 	return (path, exclude_key, append_hash, full_hash, boundary)
@@ -4078,6 +4332,7 @@ def get_file_list(path, exclude=None, append_hash=False, full_hash=False, max_wo
 	# Said for a directory only: a list (-sfl) gives one source per file, two lines each say nothing.
 	announce = os.path.isdir(path)
 	if announce:
+		_LISTED_ROOTS[path] = _place_of(path)
 		_end_line()
 		print(f"Getting file list for {path}")
 	if parallel_file_listing:
@@ -4325,6 +4580,8 @@ def get_file_list_serial(root,exclude=None,append_hash=False,full_hash=False,rec
 	# filesystem, left alone. The root is the destination (its device is the boundary's): opened, not checked. Each is
 	# read through its descriptor (_scan_target).
 	enter = boundary is not None and boundary[1] is not None
+	# The patterns that name directories only ('keep/', is_excluded): asked once an entry is known to be one.
+	of_directories = frozenset(pattern for pattern in exclude or () if pattern.endswith('/'))
 	pending = [root]
 	try:
 		while pending:
@@ -4417,6 +4674,8 @@ def get_file_list_serial(root,exclude=None,append_hash=False,full_hash=False,rec
 								size += get_file_size(path)
 							file_list.add(get_file_repr(path,append_hash,full_hash))
 						elif entry.is_dir(follow_symlinks=False):
+							if of_directories and is_excluded(path, of_directories, directory=True):
+								continue
 							if recurse:
 								pending.append(path)
 							else:
@@ -4689,21 +4948,24 @@ def delete_file_list_parallel(file_list, max_workers, verbose=False,files_per_jo
 	return (apb.item_counter, apb.size_counter, removed) + (() if freed is None else (freed,))
 
 #%% ---- Copy Files ----
-def _chown_like_cp(path, st, **how):
+def _chown_like_cp(path, st, base=None, **how):
 	"""Give path st's owner and group, as cp -a does: without privileges another user's ownership cannot be kept,
-	so keep at least the group (one the user belongs to) and treat the rest as no error. Root failures raise.
+	so keep at least the group (one the user belongs to) and treat the rest as no error. So for root where the filesystem keeps no
+	such owner (_keeps_owner; base: a directory on it, its descriptor or path); root's other failures raise.
 	Returns (owner kept, group kept), as path has them now (it may have had the right owner already). how: os.chown's and
 	os.stat's keywords (follow_symlinks=False: a link at the name is changed, never what it leads to)."""
+	refused = errno.EPERM, errno.EACCES, errno.EINVAL  # (EINVAL: an id that a container's user namespace does not hold)
 	try:
 		os.chown(path, st.st_uid, st.st_gid, **how)
 		return True, True
-	except PermissionError:
-		if os.geteuid() == 0:
+	except OSError as e:
+		if e.errno not in refused or os.geteuid() == 0 and (base is None or _keeps_owner(base, os.stat(base).st_dev, st.st_uid, st.st_gid)):
 			raise
 		try:
 			os.chown(path, -1, st.st_gid, **how)
-		except PermissionError:
-			pass
+		except OSError as group:
+			if group.errno not in refused:
+				raise
 	now = os.stat(path, **how)
 	return now.st_uid == st.st_uid, now.st_gid == st.st_gid
 
@@ -5113,20 +5375,31 @@ _NESTED_MEMO = [None, False]
 
 def _landing_path(dest_path):
 	"""(where a copy to dest_path writes, named), as _landing_of gives them, without its lstat of the landing: below a named
-	destination nothing is looked at."""
+	destination nothing is looked at. A link the operator named leads where one open through it, as cp's goes (the kernel's
+	own rules for following it apply), led: the path of what it reached (Linux with /proc). One that leads nowhere, or that the
+	kernel refuses, or that leads to what has no path (a pipe, a socket, a removed file: a link to /proc/self/fd/1, say), is
+	its own landing, which _judge_landing judges."""
 	absolute = os.path.abspath(dest_path)
 	root = _named_root(absolute)
 	named = root is None or root == absolute
 	target = dest_path
 	if named and os.path.islink(dest_path):
+		if _PATH_FDS:
+			with contextlib.suppress(OSError):
+				reached = os.open(dest_path, os.O_PATH | getattr(os, 'O_CLOEXEC', 0))
+				try:
+					path = os.readlink('/proc/self/fd/%d' % reached)
+					if os.path.samestat(os.stat(path), os.fstat(reached)):  # (not one unlinked since: "... (deleted)")
+						target = path
+				finally:
+					os.close(reached)
+			return target, named
 		try:
 			os.stat(dest_path)  # through the link, as cp's open goes: the kernel's own rules for following it apply
-		except PermissionError:
-			pass  # the kernel refuses it (fs.protected_symlinks), so it is not followed here: _cp_once keeps it
-		except OSError:
-			target = os.path.realpath(dest_path)  # dangling or a loop
-		else:
-			target = os.path.realpath(dest_path)
+		except OSError as e:
+			if e.errno not in (errno.ENOENT, errno.ELOOP):
+				return target, named  # refused (fs.protected_symlinks), or an I/O error: not followed here, _judge_landing keeps it
+		target = os.path.realpath(dest_path)
 	return target, named
 
 def _kind_of(st):
@@ -5363,6 +5636,10 @@ class _KeptOld(Exception):
 	"""A copy that left what is at its landing as it was (a rewrite beside whose new copy could not be made, filled, written to
 	disk or renamed over it; -rbw's source failing on read; a named link that leads nowhere): 'leaving DEST as it is', 190."""
 
+class _WrittenThrough(Exception):
+	"""A copy into a FIFO or device the operator named that failed (cp's message): its reader, or the device, may have a part
+	already, so the file is not tried there again (a FIFO whose reader left would hold the run until another came)."""
+
 def _why(e):
 	"""What failed, in a few words: an OSError's strerror, or what cp said (multiCMD's error ends with its last lines)."""
 	if isinstance(e, OSError) and e.strerror:
@@ -5454,6 +5731,22 @@ def _io(base, name, path):
 	door holds (only name is looked up there); else path, the logical one (macOS; Linux without /proc)."""
 	return '/proc/self/fd/%d/%s' % (base, name) if isinstance(base, int) and _PATH_FDS else path
 
+def _source_io(src):
+	"""(what a call that reads a source takes for it, its keywords), src being its path, never followed, or the descriptor
+	copy_file holds it by (Linux with /proc: opened O_PATH): its /proc/self/fd entry, which leads to that file, whatever is at
+	the path by now."""
+	return ('/proc/self/fd/%d' % src, {}) if src.__class__ is int else (src, {'follow_symlinks': False})
+
+def _cp_source(command, src_path, src_fd):
+	"""(cp's command with its source, the descriptors it inherits for it). A regular source copy_file holds (src_fd), where cp
+	opens a descriptor it inherits by its /proc/self/fd entry (_held_route): that one, followed (-L), so the file the copy was
+	decided on is the file it copies. Else its path, which cp -f does not follow either (-P; macOS's cp knows -P only with
+	-R)."""
+	flags, rest = command[1], command[2:]
+	if src_fd is not None and _held_route():
+		return [command[0], flags + 'L' if flags.startswith('-a') else flags] + rest + [_HELD_NAME % src_fd], (src_fd,)
+	return [command[0], flags + 'P' if flags == '-f' and sys.platform != 'darwin' else flags] + rest + [src_path], ()
+
 def _cp_io(base, name, path):
 	"""cp's argument for name in base, the door's result for path's directory: below base's /proc/self/fd entry (_io) where cp
 	writes a held file (_held_route: it opens its own /proc/self/fd/N), else path. A cp the probe did not prove able to open
@@ -5478,21 +5771,24 @@ def _shown(e, directory, base):
 					setattr(e, attribute, os.path.join(directory, name))
 	return e
 
-def _cp_failed(e, given, target):
+def _cp_failed(e, given, target, src_path=None, src_fds=()):
 	"""Raise e, cp's failure on target, naming target where cp was given another name for it (given: the held file's
-	/proc/self/fd/N or /dev/fd/N; the landing below its held directory, /proc/self/fd/D/NAME), in the error the runner
-	recorded (ERRORS[-1]) and in the one raised; a stop (no Exception) as it is."""
-	if given == target:
+	/proc/self/fd/N or /dev/fd/N; the landing below its held directory, /proc/self/fd/D/NAME), and src_path where it was given
+	the source by its descriptor (src_fds: _cp_source's), in the error the runner recorded (ERRORS[-1]) and in the one raised;
+	a stop (no Exception) as it is."""
+	pairs = [(re.compile(re.escape(_HELD_NAME % fd) + '(?![0-9])'), src_path) for fd in src_fds]
+	if given != target:
+		pairs.append((re.compile(re.escape(given) + '(?![0-9])'), target))
+		name = os.path.basename(target)
+		if given.endswith(os.sep + name) and given.startswith('/proc/self/fd/'):
+			pairs.append((re.compile(re.escape(given[:-len(name)])), os.path.dirname(target) + os.sep))
+	if not pairs:
 		raise e
-	pairs = [(re.compile(re.escape(given) + '(?![0-9])'), target)]
-	name = os.path.basename(target)
-	if given.endswith(os.sep + name) and given.startswith('/proc/self/fd/'):
-		pairs.append((re.compile(re.escape(given[:-len(name)])), os.path.dirname(target) + os.sep))
 	def mapped(text):
 		for pattern, replacement in pairs:
 			text = pattern.sub(lambda match: replacement, text)
 		return text
-	if ERRORS and given in ERRORS[-1]:
+	if ERRORS and any(pattern.search(ERRORS[-1]) for pattern, _ in pairs):
 		ERRORS[-1] = mapped(ERRORS[-1])  # cp's return-code error, as the runner recorded it
 	if not isinstance(e, Exception):
 		raise e
@@ -5913,6 +6209,13 @@ def _mount_type(dev):
 		_MOUNT_TYPES.setdefault(key, None)
 	return _MOUNT_TYPES[key]
 
+def _keeps_even_seconds_only(path, dev):
+	"""Whether path's filesystem (dev: its st_dev) is a FAT, which keeps a file's time to 2 seconds. One that cannot be asked is none."""
+	try:
+		return (_statfs_type(path) if sys.platform == 'darwin' else _mount_type(dev)) in ('vfat', 'msdos')
+	except (OSError, ImportError, AttributeError):  # (Windows has no st_dev to ask by)
+		return False
+
 def _claim_space(dev):
 	"""True when this process prints dev's warning: the run's first claim of it, across its workers. Without slots, with all
 	taken, or without the lock within 1 s (far longer than a scan of them takes: a holder died, and printing again beats
@@ -5974,21 +6277,22 @@ def _repeat_space_warnings():
 		_flush(sys.stdout)
 		print('\n'.join(['', 'Space warnings in this run (repeated from above):'] + warnings), file=sys.stderr)
 
-def _cp_to(command, src_path, target, space=None, base=None):
+def _cp_to(command, src_path, target, space=None, base=None, src_fd=None):
 	"""cp src_path to target by name (a first copy; a FIFO or device the operator named, written through); its size. base:
-	the door's result for its directory (None: its path), cp given the landing below it (_io). A part it leaves goes
-	(_remove_what_failed)."""
+	the door's result for its directory (None: its path), cp given the landing below it (_io). src_fd: _cp_source. A part it
+	leaves goes (_remove_what_failed)."""
 	base = os.path.dirname(target) if base is None else base
 	name = os.path.basename(target)
 	if space is not None:
 		_space_warning(target, src_path, space[0], space[1], 0)
 	given = _cp_io(base, name, target)
 	before = _copy_state(base, name)
+	command, src_fds = _cp_source(command, src_path, src_fd)
 	try:
-		run_command_in_multicmd_with_path_check(command + [src_path, given], quiet=True, strict=True, pass_fds=_io_fds(base, given, target))
+		run_command_in_multicmd_with_path_check(command + [given], quiet=True, strict=True, pass_fds=_io_fds(base, given, target) + src_fds)
 	except BaseException as e:
 		_remove_what_failed(base, name, before)
-		_cp_failed(e, given, target)
+		_cp_failed(e, given, target, src_path, src_fds)
 	return get_file_size(*_at(base, name), **_fd_of(base))
 
 # A landing opened to be written in place: never through a link put there (ELOOP), never waiting on a FIFO (ENXIO) or a
@@ -6100,7 +6404,7 @@ def _held_route():
 				os.close(opened.pop())
 	return _HELD[1]
 
-def _cp_held(command, src_path, target, fd, fst, space, through_link, new=False, base=None):
+def _cp_held(command, src_path, target, fd, fst, space, through_link, new=False, base=None, src_fd=None):
 	"""cp src_path into target, the regular file with one name this process holds open (fd, fst its fstat); its size. cp
 	writes the held file through the descriptor it inherits (_held_route), so a link put at the name since the open is never
 	written through; with no route, the name, as in 9.84. The inode stays. A cp that fails or is stopped after it changed the
@@ -6108,13 +6412,15 @@ def _cp_held(command, src_path, target, fd, fst, space, through_link, new=False,
 	(through_link: kept for the retry, 9.84). -rbw reads the source first; its failure keeps the file (_KeptOld). new: the
 	file is one hpcp just made (_cp_made): no -rbw read, no old copy, and a failure takes the name while it leads to
 	it. Errors name target, not the descriptor's name. base: the door's result for target's directory (None: its path), where
-	the name is looked at and taken, and cp with no route gets the landing below it (_io). Under -co on macOS (_mac_co) cp
-	gets -X, and the names that belong to the content are given through fd (_mac_content_xattrs), as part of the copy: the
-	file's other names, and its ACL, stay as they are."""
+	the name is looked at and taken, and cp with no route gets the landing below it (_io). src_fd: the source as copy_file
+	holds it (_cp_source), which every read here is of. Under -co on macOS (_mac_co) cp gets -X, and the names that belong to
+	the content are given through fd (_mac_content_xattrs), as part of the copy: the file's other names, and its ACL, stay as
+	they are."""
 	base = os.path.dirname(target) if base is None else base
 	name = os.path.basename(target)
+	src = src_path if src_fd is None else src_fd
 	if READ_FIRST and not new:
-		failed = _read_through(src_path)
+		failed = _read_through(_source_io(src)[0])
 		if failed is not None:
 			raise _KeptOld(f'{src_path} failed on read ({_why(failed)})')
 	if space is not None:
@@ -6129,9 +6435,10 @@ def _cp_held(command, src_path, target, fd, fst, space, through_link, new=False,
 		# cp -X copies the data and com.apple.quarantine and no other xattr: the old file's names stay as they are, and hpcp gives
 		# it the source's names that belong to the content, through fd
 		command = [command[0], command[1] + 'X'] + command[2:]
+	command, src_fds = _cp_source(command, src_path, src_fd)
 	try:
-		run_command_in_multicmd_with_path_check(command + [src_path, given], quiet=True, strict=True,
-			pass_fds=(fd,) if held else _io_fds(base, given, target))
+		run_command_in_multicmd_with_path_check(command + [given], quiet=True, strict=True,
+			pass_fds=((fd,) if held else _io_fds(base, given, target)) + src_fds)
 		if content_names:
 			# part of the copy: a name that cannot be given (an SMB share without named streams takes no resource fork) fails
 			# it, as cp -f's own copy of the xattrs failed it in 9.97, with the same cleanup below
@@ -6145,7 +6452,7 @@ def _cp_held(command, src_path, target, fd, fst, space, through_link, new=False,
 			if (not through_link and (new or (now.st_size, now.st_mtime_ns, now.st_ctime_ns) != (fst.st_size, fst.st_mtime_ns, fst.st_ctime_ns))
 					and (named.st_dev, named.st_ino) == (fst.st_dev, fst.st_ino)):
 				os.unlink(*_at(base, name), **_fd_of(base))
-		_cp_failed(e, given, target)
+		_cp_failed(e, given, target, src_path, src_fds)
 	if CONTENT_ONLY and not new and hasattr(os, 'geteuid') and fst.st_uid == os.geteuid() != 0:
 		# The set-ID bits a write by its owner clears (_write_clears) go, as a plain write leaves them: macOS's cp (copyfile's
 		# data copy) puts back the mode it found once its writes have cleared them. Only an owner can have had them put back.
@@ -6153,9 +6460,9 @@ def _cp_held(command, src_path, target, fd, fst, space, through_link, new=False,
 		if now & cleared:
 			os.fchmod(fd, now & ~cleared)
 	if not CONTENT_ONLY and not new:
-		_remove_stale_xattrs(src_path, fd)
+		_remove_stale_xattrs(src, fd)
 		if held is not None:
-			_label_like(src_path, fd)
+			_label_like(src, fd)
 	return os.fstat(fd).st_blocks * 512
 
 # A file hpcp makes for cp to write (_cp_made: a first copy, the beside route's new file): never through a link or onto a
@@ -6185,63 +6492,40 @@ def _drop_made(base, name, made):
 		if (named.st_dev, named.st_ino) == (made.st_dev, made.st_ino):
 			os.unlink(*_at(base, name), **_fd_of(base))
 
-def _has_acl(fd):
-	"""Whether the file fd is open on carries POSIX ACL entries beyond its mode (Linux; False where it cannot be asked)."""
-	try:
-		return 'system.posix_acl_access' in os.listxattr(fd)
-	except (OSError, AttributeError, TypeError):
-		return False
+def _drop_inherited_acl(fd):
+	"""Take off the new file fd is open on the POSIX ACL entries its directory's default ACL gave it (Linux; nothing where there
+	are none, or no ACLs): a plain copy's permissions are its source's alone, which cp -a sets as it ends."""
+	with contextlib.suppress(OSError, AttributeError):
+		os.removexattr(fd, 'system.posix_acl_access')
 
-def _cp_made(command, src_path, target, src_st, space, base=None):
+def _cp_made(command, src_path, target, src_st, space, base=None, src_fd=None, private=False):
 	"""cp src_path, a regular file, into target, a new file hpcp makes for it (O_EXCL: never through a link put at the name;
 	FileExistsError when a name is there) and cp writes through its own descriptor (_cp_held): (that descriptor, still open
-	for the caller to close, the made file's fstat, the size); None where cp has to make it by name (below). A failure
-	removes the made file while its name still leads to it.
-	A plain run gives the new file the source's SELinux label (_label_like) before cp writes it, and its owner and group too
-	where a default ACL gave it entries beyond its mode: cp -a gives a file it did not make another owner only after
-	narrowing its mode and ACL to the owner's (the entries go), where a file it makes keeps them. Where they cannot be given
-	(not root) and the file has such entries: None, the file removed, for cp by name as in 9.86; and so for a root run of
-	a file whose owner or group is not the made file's (another user's or another group's), where giving it first charges
-	root's write to that owner's or group's quota (below). A root run of a file whose owner and group are the made file's
-	(root:root, or root and the group of a setgid directory) gives nothing and keeps the held route. Without such entries
-	cp -a gives the owner once it has written, as by name: given first, the data would be charged to the owner while it is
-	written (XFS enforces an owner's or a group's quota on a root write, not on root's chown: a user, or a group, at the hard
-	limit got Disk quota exceeded where 9.86 completed). A mode its owner cannot write (-co's 0444 source, a umask taking
-	owner write) has owner write while cp writes, which cp's reopen needs; -co puts the mode back. base: the door's result for
-	target's directory (None: its path), which the file is made in."""
+	for the caller to close, the made file's fstat, the size). A failure removes the made file while its name still leads to
+	it.
+	A plain run gives the new file the source's SELinux label (_label_like) before cp writes it, and takes off the ACL entries
+	its directory gave it (_drop_inherited_acl); cp -a gives it the owner once it has written: given first, the data would be
+	charged to the owner while it is written (XFS enforces an owner's or a group's quota on a root write, not on root's
+	chown: a user, or a group, at the hard limit got Disk quota exceeded where 9.86 completed). A mode its owner cannot write
+	(-co's 0444 source, a umask taking owner write) has owner write while cp writes, which cp's reopen needs; -co puts the
+	mode back. base: the door's result for target's directory (None: its path), which the file is made in. src_fd: the source
+	as copy_file holds it (_cp_source). private: the file starts at mode 0600 under -co too, for a caller that gives it its
+	mode once it is whole (_cp_beside's _carry_over)."""
 	base = os.path.dirname(target) if base is None else base
 	name = os.path.basename(target)
 	src_st = src_st or os.lstat(src_path)
 	# the descriptor, held from its create on (_create): a stop's cleanup below always finds the file it made
 	opened, made = [], None
 	try:
-		fd = _create(base, name, _NEW_FILE_FLAGS, _new_file_mode(src_st), opened)
+		fd = _create(base, name, _NEW_FILE_FLAGS, 0o600 if private else _new_file_mode(src_st), opened)
 		made = os.fstat(fd)
 		if not CONTENT_ONLY:
-			_label_like(src_path, fd)
-			if _has_acl(fd):
-				# Only where a default ACL gave the file entries, which cp -a would narrow away once it gives a file it did not
-				# make another owner. Elsewhere cp -a gives the owner once it has written, as by name. A root run does not give
-				# another user or another group the file first: the data would be charged to that owner's or group's quota while
-				# root writes it (XFS enforces both on a root write, not on root's chown), so there cp makes the file by name,
-				# as in 9.86. Only a change of owner or group is charged differently: a file with the made file's owner and group keeps the route.
-				by_name = os.geteuid() == 0 and (made.st_uid, made.st_gid) != (src_st.st_uid, src_st.st_gid)
-				if not by_name:
-					try:
-						os.fchown(fd, src_st.st_uid, src_st.st_gid)
-					except PermissionError:
-						by_name = True
-				if by_name:
-					_drop_made(base, name, made)
-					made = None
-					# out of opened before the close: a stop raised as it returns would have the handler below close it again,
-					# whose EBADF took the stop's place (a false Copy failed, the stop left to the task's end)
-					os.close(opened.pop())
-					return None
+			_label_like(src_path if src_fd is None else src_fd, fd)
+			_drop_inherited_acl(fd)
 		narrow = not made.st_mode & stat.S_IWUSR
 		if narrow:
 			os.fchmod(fd, stat.S_IMODE(made.st_mode) | stat.S_IWUSR)
-		size = _cp_held(command, src_path, target, fd, made, space, False, new=True, base=base)
+		size = _cp_held(command, src_path, target, fd, made, space, False, new=True, base=base, src_fd=src_fd)
 		if narrow and CONTENT_ONLY:
 			os.fchmod(fd, stat.S_IMODE(made.st_mode))
 		return fd, made, size
@@ -6256,43 +6540,146 @@ def _cp_made(command, src_path, target, src_st, space, base=None):
 			os.close(opened.pop())
 		raise
 
-def _cp_new(command, src_path, target, src_st, space, base=None):
+def _cp_new(command, src_path, target, src_st, space, base=None, src_fd=None):
 	"""A first copy (nothing at target) of a regular source, where cp writes a held file (_held_route): made by hpcp in base
-	(the door's result for its directory) and written through cp's own descriptor (_cp_made), else by name (_cp_to).
-	FileExistsError when a name appeared there since the look, for the caller to look again."""
-	made = _cp_made(command, src_path, target, src_st, space, base)
-	if made is None:
-		return _cp_to(command, src_path, target, space, base)
-	os.close(made[0])
-	return made[2]
+	(the door's result for its directory) and written through cp's own descriptor (_cp_made). FileExistsError when a name
+	appeared there since the look, for the caller to look again."""
+	fd, _, size = _cp_made(command, src_path, target, src_st, space, base, src_fd)
+	os.close(fd)
+	return size
 
-def _label_like(src_path, fd):
-	"""The source's SELinux label on fd, a held file cp -a writes through its descriptor's name (after a rewrite, before a first
-	copy). cp -a gives an existing destination the source's label by name (lsetfilecon, coreutils 8.22 on), which through
-	/proc/self/fd/N reaches the /proc link, not the file, and it says nothing when that fails; by name (9.84) and on a new file
-	(9.85) the label came along.
+def _label_like(src, fd):
+	"""The source's SELinux label (src: its path, or its descriptor: _source_io) on fd, a held file cp -a writes through its
+	descriptor's name (after a rewrite, before a first copy). cp -a gives an existing destination the source's label by name
+	(lsetfilecon, coreutils 8.22 on), which through /proc/self/fd/N reaches the /proc link, not the file, and it says nothing
+	when that fails; by name (9.84) and on a new file (9.85) the label came along.
 	Set through the descriptor, only where it differs, and as cp -a does it: silently where it cannot be (no label, not
 	permitted, a filesystem that labels itself)."""
+	src, how = _source_io(src)
 	with contextlib.suppress(OSError, AttributeError):
-		label = os.getxattr(src_path, 'security.selinux', follow_symlinks=False)
+		label = os.getxattr(src, 'security.selinux', **how)
 		if os.getxattr(fd, 'security.selinux') != label:
 			os.setxattr(fd, 'security.selinux', label)
 
-def _in_place_hint(target, st, src_path, base=None):
+_OWNERS_KEPT = {}  # {(st_dev, uid, gid, mode bits): _keeps_owner's answer}, per process
+_OWNERS_GIVEN = {}  # {st_dev: the owner that a new file of this run has there (None: not known yet)}, for a filesystem that did not take another
+
+def _keeps_owner(base, dev, uid, gid=-1, bits=0):
+	"""Whether the filesystem base (a directory's descriptor or path; dev its st_dev) is on keeps uid as a file's owner, gid (-1: not
+	asked) as its group, and bits (set-ID, sticky) in its mode. One that gives every file the mount's owner (vfat, ntfs-3g, CIFS with
+	uid=) or changes the owner it is given (an NFS export that squashes) does not: there a new file has the owner that the
+	filesystem gives (_OWNERS_GIVEN), whoever's it is.
+	Asked by doing it, once a process for each filesystem and owner: an empty file of mode 0600 made there, given to them, and
+	removed. Where none can be made the answer is for this file alone: no where root is refused (EACCES: a server takes it for another
+	user), else yes, and the copy that follows says why. A no is said once a run."""
+	kept = _OWNERS_KEPT.get((dev, uid, gid, bits))
+	if kept is None:
+		kept, name, opened = True, '.hpcp-owner-probe-%d-%s' % (os.getpid(), uuid.uuid4().hex), []
+		try:
+			fd = _create(base, name, _NEW_FILE_FLAGS, 0o600, opened)
+			given = os.fstat(fd).st_uid
+			with contextlib.suppress(OSError):
+				os.fchown(fd, uid, gid)
+				if bits:
+					os.fchmod(fd, 0o600 | bits)
+			now = os.fstat(fd)
+			kept = _OWNERS_KEPT[dev, uid, gid, bits] = now.st_uid == uid and gid in (-1, now.st_gid) and now.st_mode & bits == bits
+			if now.st_uid != uid:
+				_OWNERS_GIVEN[dev] = given
+		except OSError as e:
+			if e.errno == errno.EACCES:
+				kept = False
+				_OWNERS_GIVEN.setdefault(dev, None)
+		finally:
+			if opened:
+				_drop_made(base, name, os.fstat(opened[0]))
+				os.close(opened.pop())
+			else:
+				# Linux can refuse the very file that it has just made: in a folder like /tmp on an export that maps root, it is
+				# another user's (fs.protected_regular). The name is nobody else's.
+				with contextlib.suppress(OSError):
+					os.unlink(*_at(base, name), **_fd_of(base))
+		if not kept:
+			_line('Note: a destination does not keep the owners, or the set-ID bits, that the sources have (a FAT, or a server that maps '
+				'users): what is copied there has the owner it gives, and no set-ID bit for another; a copy of another user\'s that is there '
+				'and looks the same stays as it is\n', sys.stdout, note=True)
+	return kept
+
+def _takes_data_only(base, st, named, src_st, again=False):
+	"""Whether cp writes the data alone (cp -f) and hpcp gives the rest (_settle_identical, which knows what cannot be given): for a
+	regular source of a root run, where the filesystem of base, the landing's directory, does not keep its owner, its group or its
+	set-ID and sticky bits (_keeps_owner). There cp -a writes the file whole and fails, as if it had not. st, named: the landing's
+	look (_landing_of). GNU cp's rule: nothing is asked for another. Nor for a landing that has the owner and group already, but where the
+	filesystem is known to give its own, or cp has failed (again): the new file that takes the landing's place has another owner there."""
+	if (CONTENT_ONLY or os.name != 'posix' or os.geteuid() != 0 or src_st is None or not stat.S_ISREG(src_st.st_mode) or
+			named and st is not None and not stat.S_ISREG(st.st_mode) or not cp_supports_sparse()):
+		return False
+	owner, bits = (src_st.st_uid, src_st.st_gid), stat.S_IMODE(src_st.st_mode) & ~0o777
+	if st is not None and (st.st_uid, st.st_gid) == owner and not (again or bits or st.st_dev in _OWNERS_GIVEN):
+		return False
+	try:
+		return not _keeps_owner(base, os.stat(base).st_dev, *owner, bits=bits)
+	except OSError:
+		return False  # a directory that is not there is the copy's to name
+
+def _chmod(path, mode, call='chmod', **how):
+	"""os.chmod (call: or os.fchmod), without the set-ID and sticky bits on a filesystem that takes none (vfat, exFAT: EPERM)."""
+	try:
+		getattr(os, call)(path, mode, **how)
+	except PermissionError:
+		if not mode & ~0o777:
+			raise
+		getattr(os, call)(path, mode & 0o777, **how)
+
+def _needs_new_file(src_path, src_st, st, base, src_fd=None, identical=False):
+	"""Why the regular file at a landing (st) is not given what a root run gives a copy (its source's owner, mode and
+	capabilities) but replaced by a new file beside it (_cp_beside), or None. identical: the skip check took it for its source's.
+	- Its source has a set-user-ID or set-group-ID bit, or a file capability: what gets those is a file the run wrote, which no
+	  one had open before. An identical one stays where it has the source's owner, group and set-ID bits already
+	  (_settle_identical asks for the capability). Not where the filesystem keeps no owners (_keeps_owner): none is given there.
+	- It is to be written anew on a server that maps root, and has another owner than the run's files get there (_OWNERS_GIVEN): its
+	  mode could not be given, and the data would stay as open as the file is.
+	Whose it is decides nothing else: the skip check is trusted, and -fh is there for copies that others may change.
+	None for a run that is not root's, which gives no one else's rights, and under -co, which gives none."""
+	if CONTENT_ONLY or os.name != 'posix' or os.geteuid() != 0:
+		return None
+	set_id, bits, why = stat.S_ISUID | stat.S_ISGID, src_st.st_mode & (stat.S_ISUID | stat.S_ISGID), None
+	if bits and not (identical and (st.st_uid, st.st_gid, st.st_mode & set_id) == (src_st.st_uid, src_st.st_gid, bits)):
+		why = 'its source has a set-user-ID or set-group-ID bit'
+	elif not identical and _capability(src_path if src_fd is None else src_fd):
+		why = 'its source has a file capability'
+	elif identical or st.st_uid == src_st.st_uid and st.st_dev not in _OWNERS_GIVEN:
+		return None
+	if _keeps_owner(base, st.st_dev, src_st.st_uid, bits=bits):
+		return why
+	if identical or st.st_uid == _OWNERS_GIVEN.get(st.st_dev, st.st_uid):
+		return None
+	return f'it belongs to uid {st.st_uid}, and a root run is another user there'
+
+def _capability(src):
+	"""The file capability (security.capability, Linux) of src, a source's path or descriptor (_source_io); None where it has
+	none, or cannot be asked."""
+	src, how = _source_io(src)
+	with contextlib.suppress(OSError, AttributeError):
+		return os.getxattr(src, 'security.capability', **how)
+	return None
+
+def _in_place_hint(target, st, src_path, base=None, src_st=None, src_fd=None):
 	"""Under -wb, the end of a failed rewrite's reason where the default would have written it in place (one name, and it
-	opens for writing: asked by opening it in base, the door's result for its directory, nothing written; and a regular
-	source, as cp -a makes the rest anew)."""
-	if WRITE_BESIDE and stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and _regular_source(src_path):
+	opens for writing: asked by opening it in base, the door's result for its directory, nothing written; a regular
+	source, as cp -a makes the rest anew; and no new file asked for by _needs_new_file)."""
+	if (WRITE_BESIDE and stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and _regular_source(src_path, src_st) and
+			(src_st is None or not _needs_new_file(src_path, src_st, st, base or os.path.dirname(target), src_fd))):
 		base = os.path.dirname(target) if base is None else base
 		with contextlib.suppress(OSError):
 			os.close(os.open(*_at(base, os.path.basename(target)), _LANDING_FLAGS, **_fd_of(base)))
 			return '; without -wb it would be written in place'
 	return ''
 
-def _cp_beside(command, src_path, target, st, why, space, src_st=None, base=None):
+def _cp_beside(command, src_path, target, st, why, space, src_st=None, base=None, src_fd=None):
 	"""cp src_path to a new name beside target, write it to disk and rename it over target once whole; its size. st: what is
-	at target (lstat, or the held file's fstat); why: why it goes beside (None for a non-file). Never in place: a failure
-	keeps what is there, a file as _KeptOld (190) naming why and what failed, a FIFO, socket, device or link as _Refused
+	at target (lstat, or the held file's fstat); why: why it goes beside (None for a non-file); src_fd: _cp_source. Never in
+	place: a failure keeps what is there, a file as _KeptOld (190) naming why and what failed, a FIFO, socket, device or link as _Refused
 	(213). Under -co the new file gets the old one's owner, group, mode, carried xattrs and FAT bits (where they cannot be
 	carried: one name keeps its old copy, 190; other names get a file the runner owns, and keep the old content). base: the
 	door's result for target's directory (None: its path): the new name is made, looked at and renamed in it, and a call
@@ -6314,7 +6701,7 @@ def _cp_beside(command, src_path, target, st, why, space, src_st=None, base=None
 		if CONTENT_ONLY and regular and carried is None and st.st_nlink < 2:
 			cause = ('its xattrs cannot be read without read permission' if mac and old is None and os.geteuid() in (0, st.st_uid)
 				else 'its owner, group or an xattr cannot be given to a new file')
-			raise _KeptOld(f'{why}; {cause}{_in_place_hint(target, st, src_path, base)}')
+			raise _KeptOld(f'{why}; {cause}{_in_place_hint(target, st, src_path, base, src_st, src_fd)}')
 		if space is not None:
 			_space_warning(target, src_path, space[0], space[1], 0)
 		temp, renamed, what = _temp_sibling(target), False, 'the new copy beside it failed: %s'
@@ -6326,22 +6713,22 @@ def _cp_beside(command, src_path, target, st, why, space, src_st=None, base=None
 		try:
 			try:
 				if _regular_source(src_path, src_st) and _held_route():
-					made = _cp_made(command, src_path, temp, src_st, None, base)
-					if made is not None:
-						fd, made = made[:2]
-				if fd is None:
+					# (private: what the old file's readers may not see before the new one has its mode, _carry_over)
+					fd, made, _ = _cp_made(command, src_path, temp, src_st, None, base, src_fd, private=carried is not None)
+				else:
 					given = _cp_io(base, tname, temp)
+					command, src_fds = _cp_source(command, src_path, src_fd)
 					try:
-						run_command_in_multicmd_with_path_check(command + [src_path, given], quiet=True, strict=True, pass_fds=_io_fds(base, given, temp))
+						run_command_in_multicmd_with_path_check(command + [given], quiet=True, strict=True, pass_fds=_io_fds(base, given, temp) + src_fds)
 					except BaseException as e:
-						_cp_failed(e, given, temp)
+						_cp_failed(e, given, temp, src_path, src_fds)
 				attributes = None
 				if carried is not None:
 					what = 'its owner, group or an xattr cannot be given to the new copy (%s)'
 					_carry_over(st, temp, carried, fd, base, stat.S_IFMT((src_st or os.lstat(src_path)).st_mode), old)
 					attributes = _fat_attributes(*_at(base, name), **_fd_of(base))
-				elif not CONTENT_ONLY:
-					_remove_stale_xattrs(src_path, _io(base, tname, temp) if fd is None else fd)
+				elif fd is None and not CONTENT_ONLY:
+					_remove_stale_xattrs(src_path, _io(base, tname, temp))  # (one hpcp made has none: _drop_inherited_acl)
 				# Renamed unsynced, a power cut could leave nothing where the old copy was.
 				what = 'the new copy cannot be written to disk (%s)'
 				if fd is None:
@@ -6366,7 +6753,7 @@ def _cp_beside(command, src_path, target, st, why, space, src_st=None, base=None
 					parent = os.path.dirname(target)
 					raise _Refused(f'cannot replace the {_kind_of(st)} {target} ({parent}: {_why(_shown(e, parent, base))}): not writing ',
 						f' into it; make {parent} writable, or remove {target}')
-				raise _KeptOld(f'{why}; {what % _why(_shown(e, os.path.dirname(target), base))}{_in_place_hint(target, st, src_path, base)}')
+				raise _KeptOld(f'{why}; {what % _why(_shown(e, os.path.dirname(target), base))}{_in_place_hint(target, st, src_path, base, src_st, src_fd)}')
 			# Relative to the directory the door holds, as the rename: by its path (Linux without /proc), a directory on the way
 			# swapped for a link led them elsewhere (9.93).
 			if attributes is not None and attributes != _fat_attributes(*_at(base, name), **_fd_of(base)):
@@ -6381,18 +6768,19 @@ def _cp_beside(command, src_path, target, st, why, space, src_st=None, base=None
 		if old is not None:
 			os.close(old)
 
-def _cp_once(src_path, dest_path, cp_flags, sparse, space=None, look=None, src_st=None, base=None, landing=None):
+def _cp_once(src_path, dest_path, cp_flags, sparse, space=None, look=None, src_st=None, base=None, landing=None, src_fd=None):
 	"""One attempt at copying src_path to dest_path (copy_file); the size copied. Raises _Refused for what this run will not
 	write, _KeptOld for a rewrite that kept what is there. space: (free, need) when the room is short (_space_warning). By
 	what is at the landing (_landing_of): nothing, or a FIFO or device the operator named: cp writes the name (_cp_to). A
 	regular file with one name that opens for writing, of a regular source: in place, through the held file (_cp_held); a
 	running program too on macOS, which has no ETXTBSY and keeps the running process's pages (ran on macOS 26.6.2: it ends
 	on its old code). Anything else (other names, not writable, a running program on Linux, a source cp makes anew; a FIFO,
-	socket, device or link below a destination, never opened), anything the open finds changed since the look, and every
-	rewrite under -wb: beside it, renamed over it once whole (_cp_beside); never to cp by name. Under -co on macOS a file hpcp
-	holds takes the source's names that belong to the content and keeps its own (_cp_held, _cp_beside); cp by name (_cp_to)
-	gives it all of the source's, as 9.97. look: _landing_of(dest_path, base) when the caller just
-	took it (copy_file's first attempt); src_st: the source's lstat. base: the door's result for the landing's directory
+	socket, device or link below a destination, never opened), anything the open finds changed since the look, what a root
+	run gives a new file only (_needs_new_file), and every rewrite under -wb: beside it, renamed over it once whole
+	(_cp_beside); never to cp by name. Under -co on macOS a file hpcp holds takes the source's names that belong to the
+	content and keeps its own (_cp_held, _cp_beside); cp by name (_cp_to) gives it all of the source's, as 9.97. look:
+	_landing_of(dest_path, base) when the caller just took it (copy_file's first attempt); src_st: the source's lstat; src_fd: a regular source, held since that look, which
+	everything the copy takes comes from (_cp_source; None: by its path). base: the door's result for the landing's directory
 	(copy_file's), every name below it made, looked at and written relative to it; None: the door is asked here (made, not
 	under -ncd). landing: _landing_path(dest_path) as copy_file worked it out once for the file, so a retry's look and a
 	re-look go where the first attempt went (a -d link retargeted since is not followed again). An OSError raised out names
@@ -6406,12 +6794,16 @@ def _cp_once(src_path, dest_path, cp_flags, sparse, space=None, look=None, src_s
 				base = directory
 		target, st, named = look or _landing_of(dest_path, base, landing)
 		_judge_landing(dest_path, target, st, named)
-		command = ["cp", cp_flags] + (["--sparse=always"] if sparse and cp_supports_sparse() else [])
+		data_only = _takes_data_only(base, st, named, src_st, again=look is None)
+		command = ["cp", "-f" if data_only else cp_flags] + (["--sparse=always"] if sparse and cp_supports_sparse() else [])
 		# A name that appears at a first copy's landing between the look and hpcp's create is looked at again, judged as the
 		# first look was, and the route that fits it taken; 3 times, the door's bound for the same race.
 		for _ in range(3):
 			try:
-				return _cp_landing(command, src_path, dest_path, target, st, named, space, src_st, base)
+				size = _cp_landing(command, src_path, dest_path, target, st, named, space, src_st, base, src_fd)
+				if data_only and not _settle_identical(src_path, src_st, target, os.lstat(*_at(base, os.path.basename(target)), **_fd_of(base)), base, src_fd, written=True):
+					raise OSError(errno.EAGAIN, 'it was replaced as it was copied', target)
+				return size
 			except FileExistsError:
 				target, st, named = _landing_of(dest_path, base, landing)
 				_judge_landing(dest_path, target, st, named)
@@ -6421,62 +6813,75 @@ def _cp_once(src_path, dest_path, cp_flags, sparse, space=None, look=None, src_s
 
 def _judge_landing(dest_path, target, st, named):
 	"""What no look at a landing lets through (_cp_once), at every look: a dangling link the operator named (cp writes through
-	none, nor does hpcp: a planted one would have it make directories and a file anywhere), one the kernel will not follow
-	for this run, and a directory (cp would copy into it, through whatever is there)."""
+	none, nor does hpcp: a planted one would have it make directories and a file anywhere), any other link it named that
+	_landing_path did not follow to a path, a loop aside, and a directory (cp would copy into it, through whatever is there)."""
 	if named and st is None and os.path.islink(dest_path):
 		raise _KeptOld(f'{dest_path} is a link to {os.readlink(dest_path)}, which does not exist (cp writes through no dangling link)')
 	if named and st is not None and stat.S_ISLNK(st.st_mode):
-		# _landing_of left it: the kernel will not follow it for this run (another user's link in a sticky directory:
-		# fs.protected_symlinks), as cp's open meets it; or it appeared at the name after copy_file worked the landing out
-		# (_cp_once's re-look: a dangling one is refused as at the first look); a loop is replaced, as in 9.85.
+		# The kernel will not follow it for this run (another user's link in a sticky directory: fs.protected_symlinks), as cp's
+		# open meets it; what it leads to has no path; or it appeared at the name after copy_file worked the landing out. The link
+		# the operator named stays (/dev/stdout is one, and in a pipeline it leads to a pipe). A loop is replaced, as in 9.85.
+		why = 'which leads to something without a path (a pipe, a socket, a removed file), or was put there during the run'
 		try:
 			os.stat(dest_path)
-		except PermissionError as e:
-			raise _KeptOld(f'{dest_path} is a link to {os.readlink(dest_path)}, which cannot be followed ({_why(e)})')
 		except FileNotFoundError:
-			raise _KeptOld(f'{dest_path} is a link to {os.readlink(dest_path)}, which does not exist (cp writes through no dangling link)')
-		except OSError:
-			pass
+			why = 'which does not exist (cp writes through no dangling link)'
+		except OSError as e:
+			why = None if e.errno == errno.ELOOP else f'which cannot be followed ({_why(e)})'
+		if why:
+			raise _KeptOld(f'{dest_path} is a link to {os.readlink(dest_path)}, {why}')
 	if st is not None and stat.S_ISDIR(st.st_mode):
 		raise _Refused(f'{target} is a directory, not copying ', ' over it')
 
-def _cp_landing(command, src_path, dest_path, target, st, named, space, src_st, base):
+def _cp_landing(command, src_path, dest_path, target, st, named, space, src_st, base, src_fd=None):
 	"""_cp_once's copy onto target, dest_path's landing, by what its look found there (st, named), relative to base (the door's
 	result for its directory). FileExistsError: a first copy's name taken since."""
 	held = _claim_device(target, st, named, src_path)
+	new_file = None
 	try:
 		if not _written_beside(st, named):
 			if st is None and _regular_source(src_path, src_st) and _held_route():
-				return _cp_new(command, src_path, target, src_st, space, base)
-			return _cp_to(command, src_path, target, space if st is None else None, base)
+				return _cp_new(command, src_path, target, src_st, space, base, src_fd)
+			if st is None:
+				return _cp_to(command, src_path, target, space, base, src_fd)
+			if _regular_source(src_path, src_st):
+				# Written, and nothing else: -a would give the operator's FIFO or device the source's owner, mode and times, and -f would
+				# put a file in the place of one that cannot be opened. (-H changes nothing without -R; it stands where the flags do, _cp_source.)
+				command = [command[0], '-H'] + command[2:]
+			try:
+				return _cp_to(command, src_path, target, None, base, src_fd)
+			except Exception as e:
+				raise _WrittenThrough(str(e)) from e
 		if not WRITE_BESIDE and stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and _regular_source(src_path, src_st):
 			try:
 				fd = os.open(*_at(base, os.path.basename(target)), _LANDING_FLAGS, **_fd_of(base))
 			except FileNotFoundError:
 				# gone since the lstat: a first copy
 				if _held_route():
-					return _cp_new(command, src_path, target, src_st, space, base)
-				return _cp_to(command, src_path, target, space, base)
+					return _cp_new(command, src_path, target, src_st, space, base, src_fd)
+				return _cp_to(command, src_path, target, space, base, src_fd)
 			except BlockingIOError as e:
 				# A lease another program holds on it (Samba's oplocks, an NFS server's delegation, fcntl's F_SETLEASE): the open
 				# waits for its break, as the skip check's read does, so the inode stays.
 				fd = _open_after_lease(base, os.path.basename(target), st)
 				if fd is None:
-					return _cp_beside(command, src_path, target, st, f'it cannot be opened for writing ({_why(e)})', space, src_st, base)
+					return _cp_beside(command, src_path, target, st, f'it cannot be opened for writing ({_why(e)})', space, src_st, base, src_fd)
 			except OSError as e:
-				return _cp_beside(command, src_path, target, st, f'it cannot be opened for writing ({_why(e)})', space, src_st, base)
+				return _cp_beside(command, src_path, target, st, f'it cannot be opened for writing ({_why(e)})', space, src_st, base, src_fd)
 			try:
 				st = os.fstat(fd)  # what the descriptor holds decides from here on
 				if stat.S_ISREG(st.st_mode) and st.st_nlink == 1:
-					return _cp_held(command, src_path, target, fd, st, space, target != dest_path, base=base)
+					new_file = src_st and _needs_new_file(src_path, src_st, st, base, src_fd)
+					if not new_file:
+						return _cp_held(command, src_path, target, fd, st, space, target != dest_path, base=base, src_fd=src_fd)
 			finally:
 				os.close(fd)
 			# Changed since the lstat (another name, a FIFO someone holds open): beside, never cp by name.
 		# Why it goes beside: the start of the reason a failure gives.
 		why = ('-wb writes beside it' if WRITE_BESIDE else None if not stat.S_ISREG(st.st_mode) else
 			'it has other names, which a write in place would change' if st.st_nlink > 1 else
-			f'{src_path} is no regular file, which cp makes anew')
-		return _cp_beside(command, src_path, target, st, why, space, src_st, base)
+			new_file or f'{src_path} is no regular file, which cp makes anew')
+		return _cp_beside(command, src_path, target, st, why, space, src_st, base, src_fd)
 	finally:
 		if held is not None:
 			os.close(held)
@@ -6537,15 +6942,17 @@ def _can_open(path, st=None):
 	"""False when cp could not read the regular file path. Asked by opening, with the ids cp runs with: access() answers for
 	the real uid, and a service with a read capability or a setuid wrapper can open more. Only a regular file: cp -a makes a
 	new node for the rest, and opening one is an act of its own (a FIFO's writer wakes, a watchdog arms). No search
-	permission on the way answers as a file does."""
+	permission on the way answers as a file does. None for one that is gone: on a network filesystem a file copy_file holds
+	too, once another client has renamed a new one over it (ESTALE)."""
 	try:
 		# st: the caller's lstat (its source is no link), else a stat: a link to a file is read as cp -a's caller reads it.
 		if stat.S_ISREG((st or os.stat(path)).st_mode):
 			os.close(os.open(path, os.O_RDONLY))
 	except PermissionError:
 		return False
-	except OSError:
-		pass
+	except OSError as e:
+		if e.errno in (errno.ENOENT, errno.ESTALE):
+			return None
 	return True
 
 def _can_make_node(src_path, dest_paths, src_st=None, bases=None, landings=None):
@@ -6603,17 +7010,16 @@ def _can_make_node(src_path, dest_paths, src_st=None, bases=None, landings=None)
 	return True
 
 def _copy_state(base, name):
-	"""What a copy to name in base (_at) would change at that name itself: a link stays whatever cp did through it, so a retry
-	writes through it again and its target ends whole or the file fails. None when nothing is there."""
+	"""What is at name in base (_at): its (st_dev, st_ino); None when nothing is there."""
 	try:
 		st = os.lstat(*_at(base, name), **_fd_of(base))
 	except OSError:
 		return None
-	return st.st_ino, st.st_size, st.st_mtime_ns
+	return st.st_dev, st.st_ino
 
 def _remove_what_failed(base, name, before):
-	"""After a failed copy to name in base (_at), whose _copy_state was before: its part goes. What it never touched is the
-	destination's old copy, maybe the only good one, so that stays."""
+	"""After a failed copy to name in base (_at), whose _copy_state was before: what the copy made there goes. What was there
+	before stays, whatever cp wrote through it: a FIFO or device the operator named is theirs."""
 	if _copy_state(base, name) not in (None, before):
 		try:
 			os.remove(*_at(base, name), **_fd_of(base))
@@ -6626,7 +7032,7 @@ def _remove_what_failed(base, name, before):
 # failed ("not seekable", 191).
 _LANDING_READ_FLAGS = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_CLOEXEC', 0)
 
-def _known_identical(src_path, dest_path, src_size, full_hash, src_st=None, dest_st=None, base=None):
+def _known_identical(src_path, dest_path, src_size, full_hash, src_st=None, dest_st=None, base=None, src_fd=None, read=None):
 	"""is_file_identical, where a side that may not be read is not known to be the same: the copy then goes on, and a source
 	stops at _can_open, its old copy kept. Only that: any other read error stays a crash, because cp would truncate first.
 
@@ -6635,27 +7041,42 @@ def _known_identical(src_path, dest_path, src_size, full_hash, src_st=None, dest
 	reads only the last HASH_SIZE bytes, missing a change before them. Under -hs 0 ("file attributes only") it is rewritten.
 
 	base: the door's result for the landing's directory (copy_file's): the landing is read by its name there, never through
-	a link put at it since the look (O_NOFOLLOW; one there, or the name gone, is not known to be the same)."""
-	dest_open = None
+	a link put at it since the look (O_NOFOLLOW; one there, or the name gone, is not known to be the same). src_fd: the
+	source as copy_file holds it, which is what is read. read: a list that takes the descriptor the landing was read through
+	where the two are the same, for _settle_identical, and the caller to close: what is settled is the file that was read."""
+	dest_open = src_open = None
+	opened = []
 	if base is not None:
 		name = os.path.basename(dest_path)
-		if base.__class__ is int:
-			dest_open = lambda: open(os.open(name, _LANDING_READ_FLAGS, dir_fd=base), 'rb')
-		else:
-			name = os.path.join(base, name)
-			dest_open = lambda: open(os.open(name, _LANDING_READ_FLAGS), 'rb')
+		def dest_open():
+			opened.append(os.open(name, _LANDING_READ_FLAGS, dir_fd=base) if base.__class__ is int else
+				os.open(os.path.join(base, name), _LANDING_READ_FLAGS))
+			return io.FileIO(opened[0], closefd=False)
+	if src_fd is not None:
+		src_open = functools.partial(io.FileIO, _source_io(src_fd)[0])
+	same = False
 	try:
 		if CONTENT_ONLY and HASH_SIZE > 0:
 			src_st, dest_st = src_st or os.stat(src_path), dest_st or os.stat(dest_path)
 			if stat.S_ISREG(src_st.st_mode) and stat.S_ISREG(dest_st.st_mode):
-				return src_st.st_size == dest_st.st_size and _same_contents(src_path, dest_path, dest_open)
-		return is_file_identical(src_path, dest_path, src_size, full_hash, src_st=src_st, dest_st=dest_st, dest_open=dest_open)
+				same = src_st.st_size == dest_st.st_size and _same_contents(src_path, dest_path, dest_open, src_open)
+				return same
+		same = is_file_identical(src_path, dest_path, src_size, full_hash, src_st=src_st, dest_st=dest_st, dest_open=dest_open, src_open=src_open)
+		return same
 	except PermissionError:
 		return False
 	except OSError as e:
-		if dest_open is not None and e.errno in (errno.ELOOP, errno.ENXIO, errno.ENOENT):
-			return False  # a link (O_NOFOLLOW) or a socket put at the landing since the look, or the landing gone: the copy looks again
+		if dest_open is not None and e.errno in (errno.ELOOP, errno.ENXIO, errno.ENOENT, errno.ESTALE):
+			# a link (O_NOFOLLOW) or a socket put at the landing since the look, or the landing gone, or either side replaced by
+			# another client of its network filesystem: the copy looks again
+			return False
 		raise
+	finally:
+		if opened:
+			if same and read is not None:
+				read.append(opened.pop())
+			else:
+				os.close(opened.pop())
 
 # The errors shutil.copystat's xattr copy ignores (3.6 to 3.14, together): a name the destination or the runner cannot have; and
 # EOPNOTSUPP, which a filesystem that has no xattrs or ACLs may answer with (Linux's ENOTSUP is the same number; macOS's are 45
@@ -6669,26 +7090,31 @@ _XATTR_NOT_REMOVED = _XATTR_SKIPPED | {errno.ENOENT}
 _SETTLE_PATH_FLAGS = getattr(os, 'O_PATH', 0) | _O_NOFOLLOW | getattr(os, 'O_CLOEXEC', 0)
 _SETTLE_READ_FLAGS = os.O_RDONLY | _O_NOFOLLOW | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_CLOEXEC', 0)
 
-def _settle_identical(src_path, src_st, dest, look, base=None):
+def _settle_identical(src_path, src_st, dest, look, base=None, src_fd=None, read_fd=None, written=False):
 	"""Give dest, a landing the skip check found identical to src_path (look: its lstat then; src_st: the source's, taken before
 	the check read it), what the skip has always given it (9.86's _remove_stale_xattrs, copystat, _chown_like_cp, chmod and
 	utime): stale portable xattrs removed and the source's set, owner and group as cp -a keeps them, the mode less set-user-ID
 	or set-group-ID where the owner or group is not kept, the times where the modification time differs (a read time alone
 	is left: reads move it), BSD flags last. Each only where it differs, all through one descriptor checked against the
-	look. False, with nothing set, when dest is no longer the file looked at (a link, or
-	another file's name, put there since: neither gets the source's owner or mode), for the caller to look again.
+	look. False, with nothing set, when dest is no longer the file looked at (a link, or another file's name, put there
+	since: neither gets the source's owner or mode), for the caller to look again. None, with nothing set, where a root run
+	gives its source's rights to a new file only (_needs_new_file; a file capability dest does not have): the caller copies.
+	Another user's file that a root run can give nothing, where a server maps root, stays as it is (True; in a move that raises).
+	src_fd: the source as copy_file holds it, whose xattrs these are. written: dest is the file this run has just written
+	(_takes_data_only): nothing is asked about whose it was, and what cannot be given to it raises.
 
-	On Linux an O_PATH descriptor, reached by its /proc/self/fd name (as _carry_over); elsewhere a regular file opened for
-	reading without following a link (the check just read it), and a node by its name in base, its owner, times and (where
-	chmod can be told so) mode set relative to base without following a link put at it, its xattrs (Linux without /proc; none
-	on macOS) and BSD flags (macOS) by name (no dir_fd form). A FIFO is never opened for reading: that lets in a writer blocked
-	on it, and what it writes is lost (on macOS even an O_EVTONLY open does, 9.94 final review). base: the door's result for
-	dest's directory (None: its path), which the landing is opened in."""
+	read_fd: the descriptor the skip check read dest through (_known_identical's read), so the file that was read is the one
+	settled. Without one (-hs 0, a node): on Linux an O_PATH descriptor, reached by its /proc/self/fd name (as
+	_carry_over); elsewhere a regular file opened for reading without following a link, and a node by its name in base, its
+	owner, times and (where chmod can be told so) mode set relative to base without following a link put at it, its xattrs
+	(Linux without /proc; none on macOS) and BSD flags (macOS) by name (no dir_fd form). A FIFO is never opened for reading:
+	that lets in a writer blocked on it, and what it writes is lost (on macOS even an O_EVTONLY open does, 9.94 final
+	review). base: the door's result for dest's directory (None: its path), which the landing is opened in."""
 	base = os.path.dirname(dest) if base is None else base
 	leaf = os.path.basename(dest)
-	fd = None
+	fd = read_fd
 	try:
-		if _PATH_FDS or stat.S_ISREG(look.st_mode):
+		if fd is None and (_PATH_FDS or stat.S_ISREG(look.st_mode)):
 			how = _SETTLE_PATH_FLAGS if _PATH_FDS else _SETTLE_READ_FLAGS
 			fd = os.open(leaf, how, dir_fd=base) if base.__class__ is int else os.open(os.path.join(base, leaf), how)
 	except OSError as e:
@@ -6703,24 +7129,41 @@ def _settle_identical(src_path, src_st, dest, look, base=None):
 			# a node, by its name in base: calls with a dir_fd form never follow a link put at it; xattrs have none
 			path, how = _at(base, leaf)[0], dict(_fd_of(base), follow_symlinks=False)
 			xpath, xhow = _io(base, leaf, dest), {'follow_symlinks': False}
-		elif _PATH_FDS:
-			path, how = '/proc/self/fd/%d' % fd, {}  # leads to the descriptor's file, and no further
-			xpath, xhow = path, how
 		else:
-			path, how = fd, {}
+			path, how = '/proc/self/fd/%d' % fd if _PATH_FDS and read_fd is None else fd, {}  # the first leads to the descriptor's file, and no further
 			xpath, xhow = path, how
+		if not written and stat.S_ISREG(now.st_mode) and _needs_new_file(src_path, src_st, now, base, src_fd, identical=True):
+			return None
+		src, src_how = _source_io(src_path if src_fd is None else src_fd)
+		xattrs = _XATTRS is not None and (fd is not None or _XATTRS[0] is not _mac_listxattr)
+		if xattrs:
+			listxattr, getxattr, setxattr, removexattr = _XATTRS
+			try:
+				src_names = listxattr(src, **src_how)
+			except OSError as e:
+				if e.errno not in _XATTR_SKIPPED:
+					raise
+				src_names = None
+			if not written and src_names and 'security.capability' in src_names and os.geteuid() == 0:
+				try:
+					if getxattr(xpath, 'security.capability', **xhow) != getxattr(src, 'security.capability', **src_how):
+						return None
+				except OSError as e:
+					if e.errno == errno.ENODATA:
+						return None  # (any other: a filesystem that keeps none)
 		owner_kept = group_kept = True
 		chowned = os.name == 'posix' and (now.st_uid, now.st_gid) != (src_st.st_uid, src_st.st_gid)
 		if chowned:
-			owner_kept, group_kept = _chown_like_cp(path, src_st, **how)
+			owner_kept, group_kept = _chown_like_cp(path, src_st, base, **how)
 		# xattrs after the owner, as cp -a: a chown clears a file capability (security.capability), and before the mode, which
 		# may make the file read-only. None to a node on macOS: no xattr call there takes a dir_fd, so they would go by the
 		# landing's full path, which a directory on the way swapped for a link leads elsewhere (9.89 carried none there; 9.93).
-		if _XATTRS is not None and (fd is not None or _XATTRS[0] is not _mac_listxattr):
-			listxattr, getxattr, setxattr, removexattr = _XATTRS
+		if xattrs:
+			dest_names = ()  # (a source whose names cannot be listed gives none and takes none away)
 			try:
-				src_names = listxattr(src_path, follow_symlinks=False)
-				dest_names = listxattr(xpath, **xhow)
+				if src_names is not None:
+					dest_names = listxattr(xpath, **xhow)
+				src_names = src_names or ()
 			except OSError as e:
 				if e.errno not in _XATTR_SKIPPED:
 					raise
@@ -6734,7 +7177,7 @@ def _settle_identical(src_path, src_st, dest, look, base=None):
 							raise
 			for name in src_names:
 				try:
-					value = getxattr(src_path, name, follow_symlinks=False)
+					value = getxattr(src, name, **src_how)
 					if name not in dest_names or getxattr(xpath, name, **xhow) != value:
 						setxattr(xpath, name, value, **xhow)
 				except OSError as e:
@@ -6752,7 +7195,7 @@ def _settle_identical(src_path, src_st, dest, look, base=None):
 		if chowned or stat.S_IMODE(now.st_mode) != mode:
 			# a node by its name in base: not through a link put at it where chmod can say so (macOS's lchmod; Linux has none,
 			# so there, without /proc, the mode follows one)
-			os.chmod(path, mode, **(how if os.chmod in os.supports_follow_symlinks else _fd_of(base) if fd is None else {}))
+			_chmod(path, mode, **(how if os.chmod in os.supports_follow_symlinks else _fd_of(base) if fd is None else {}))
 		if now.st_mtime_ns != src_st.st_mtime_ns:
 			# The read time goes with it, as cp -a gives it; alone it is not chased: a read moves it (relatime moves one older
 			# than the change time, which setting it makes it), so the skip check's own read would have it set on every rerun.
@@ -6767,8 +7210,13 @@ def _settle_identical(src_path, src_st, dest, look, base=None):
 				if e.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
 					raise
 		return True
+	except PermissionError:
+		# (A move fails here, as before 10.06: its source would go, and the one copy left be a file that somebody else can change or remove.)
+		if written or SYNC_COPIES or os.name != 'posix' or os.geteuid() != 0 or _keeps_owner(base, look.st_dev, src_st.st_uid, src_st.st_gid):
+			raise
+		return True
 	finally:
-		if fd is not None:
+		if fd is not None and read_fd is None:
 			os.close(fd)
 
 def _settle_content_names(src_path, dest, look, base=None):
@@ -6846,7 +7294,7 @@ def _copy_failed(source, text, said=False):
 	if ERRORS and ERRORS[-1] == text:
 		ERRORS[-1] = _CopyFailure(text, source)
 
-def copy_file(src_path, dest_paths, full_hash=False, verbose=False, concurrent_processes=0):
+def copy_file(src_path, dest_paths, full_hash=False, verbose=False, concurrent_processes=0, listed=None):
 	"""
 	Copy a file from the source path to the destination path.
 
@@ -6856,6 +7304,7 @@ def copy_file(src_path, dest_paths, full_hash=False, verbose=False, concurrent_p
 		full_hash (bool, optional): Whether to perform a full hash comparison to determine if the files are identical. Defaults to False.
 		verbose (bool, optional): Whether to print verbose output. Defaults to False.
 		concurrent_processes (int, optional): The number of concurrent processes running in parralle. Used to calculate preemptive back-off to next dest threashold. Defaults to 0 ( Do not back-off ).
+		listed (tuple, optional): For a file a listing found (_as_listed): it is copied only from the directory it was listed in. Defaults to None (src_path is followed as named).
 
 	Returns:
 		tuple: A tuple containing the size of the copied file, the time taken for the copy operation, and a dictionary of symbolic links encountered during the copy.
@@ -6864,13 +7313,19 @@ def copy_file(src_path, dest_paths, full_hash=False, verbose=False, concurrent_p
 	# written relative to it. Lent by the door, and nothing here asks it for another directory below the same destination
 	# while one is in use, except with several landings (-d repeated), which may lie below one named destination (one -d inside
 	# another): the call for one closes the other's levels and their numbers are reused. There each is a dup (_kept), kept in
-	# owned and closed here whatever happens.
-	bases, owned = {}, {}
-	try:
-		return _copy_file(src_path, dest_paths, full_hash, verbose, concurrent_processes, bases, owned)
-	finally:
-		if owned:
-			_close_bases(owned)
+	# owned and closed here whatever happens, as is the source's descriptor (owned[None]).
+	# A source that another client of its network filesystem has replaced since the look is looked at again: NFS goes on giving
+	# the old file for as long as it caches the lookup (acdirmax, 60 s by default), and only its open meets ESTALE. 3 times,
+	# the door's and the landing's bound for such a race.
+	for again in (True, True, False):
+		bases, owned = {}, {}
+		try:
+			done = _copy_file(src_path, dest_paths, full_hash, verbose, concurrent_processes, bases, owned, listed, again)
+		finally:
+			if owned:
+				_close_bases(owned)
+		if done is not None:
+			return done
 
 def _look(dest, bases, landing):
 	"""copy_file's look at dest (_landing_of; landing: its _landing_path), relative to the door's answer for its directory
@@ -6878,9 +7333,10 @@ def _look(dest, bases, landing):
 	there is only what the door found missing (None)."""
 	return _landing_of(dest, bases[dest] if dest in bases else os.path.dirname(landing[0]), landing)
 
-def _copy_file(src_path, dest_paths, full_hash, verbose, concurrent_processes, bases, owned):
+def _copy_file(src_path, dest_paths, full_hash, verbose, concurrent_processes, bases, owned, listed, again):
 	"""copy_file's body; bases: {dest: the door's answer for its landing's directory}, filled here; owned: those that are
-	dups (_kept), closed by copy_file."""
+	dups (_kept), and under None the source's descriptor, closed by copy_file. again: copy_file calls anew on None, given for
+	a source that is gone by the time it is opened, here or by cp, whose part is taken away as any failed copy's."""
 	global RANDOM_DESTINATION_SELECTION
 	global NO_CREATE_DIR
 	global CONTENT_ONLY
@@ -6893,11 +7349,37 @@ def _copy_file(src_path, dest_paths, full_hash, verbose, concurrent_processes, b
 	start_time = time.monotonic()
 	# The source is looked at once (its kind, size, times), and each landing once (_landing_of): what the skip check and the
 	# first attempt act on. A later attempt looks again.
+	# On Linux with /proc the look is through a descriptor (O_PATH, never through a link: it opens no file for reading and
+	# acts on no node), and a regular file is held by it to the end: what the skip check reads and settles, and what cp
+	# copies, is the file looked at, whatever is put at its path meanwhile (src_fd; None elsewhere: by its path). What cannot be
+	# looked at, and a directory (which no caller names: one put at a listed file's path), is no file to copy: cp is not asked,
+	# which would copy whatever is at the path when it starts, a directory whole. Nor is what stands at a listed file's path in
+	# another directory than it was listed in (_as_listed: asked before the skip check, which settles a landing too), or is a
+	# node by now. Without a descriptor to be had (EMFILE, ENFILE) it is taken by its path, as a named one.
+	src_fd = None
 	try:
-		src_st = os.lstat(src_path)
-	except OSError:
-		src_st = None  # gone: cp says so
-	src_is_link = src_st is not None and stat.S_ISLNK(src_st.st_mode)
+		if _PATH_FDS:
+			try:
+				owned[None] = os.open(src_path, _CARRY_PATH_FLAGS)
+				src_st = os.fstat(owned[None])
+				if stat.S_ISREG(src_st.st_mode):
+					src_fd = owned[None]
+			except OSError as e:
+				if e.errno not in (errno.EMFILE, errno.ENFILE):
+					raise
+				src_st = os.lstat(src_path)  # no descriptor to be had: by its path
+		else:
+			src_st = os.lstat(src_path)
+		lost = 'it is a directory now' if stat.S_ISDIR(src_st.st_mode) else None
+		if listed and not lost and (not (stat.S_ISREG(src_st.st_mode) or stat.S_ISLNK(src_st.st_mode)) or
+				None in owned and not _as_listed(owned[None], src_st, listed)):
+			lost = 'it, or a directory on its way, was replaced since it was listed'
+	except OSError as e:
+		lost = _why(e)
+	if lost:
+		_copy_failed(src_path, f'Copy failed: cannot copy {src_path} ({lost}), leaving {dest_paths} as they are')
+		return 0, time.monotonic() - start_time, symLinks
+	src_is_link = stat.S_ISLNK(src_st.st_mode)
 	# Each destination's directories go through the door first (_dest_directory, nothing made: the file lands on one of
 	# them), so a link there is replaced before anything looks below it, and what follows (the look, the skip check and its
 	# metadata, the node probe, the copy) goes relative to the directory it holds (bases). A destination the door refuses is
@@ -6950,9 +7432,9 @@ def _copy_file(src_path, dest_paths, full_hash, verbose, concurrent_processes, b
 			return 0, 0, symLinks
 		dest_paths = usable
 	try:
-		src_size = _allocated_size(src_st) if src_st is not None else get_file_size(src_path)
+		src_size = _allocated_size(src_st)
 		copiedSize = 0
-		src_kind = stat.S_IFMT(src_st.st_mode) if src_st is not None else None
+		src_kind = stat.S_IFMT(src_st.st_mode)
 		for dest in dest_paths:
 			base = bases.get(dest)
 			# A landing that changed between the skip check's look and its settling is looked at and judged again, as the door
@@ -6961,15 +7443,18 @@ def _copy_file(src_path, dest_paths, full_hash, verbose, concurrent_processes, b
 				target, dest_st, _ = looks[dest]
 				# Only a regular file, or a node of the source's own kind, can be the same: a link is never identical, and its
 				# target's mode and owner are never touched.
-				if src_st is None or src_is_link or dest_st is None or not (stat.S_ISREG(dest_st.st_mode) or
+				if src_is_link or dest_st is None or not (stat.S_ISREG(dest_st.st_mode) or
 						(not stat.S_ISDIR(dest_st.st_mode) and stat.S_IFMT(dest_st.st_mode) == src_kind)):
 					break
-				if not _known_identical(src_path, target, src_st.st_size, full_hash, src_st=src_st, dest_st=dest_st, base=base):
+				read = None if CONTENT_ONLY else []
+				if not _known_identical(src_path, target, src_st.st_size, full_hash, src_st=src_st, dest_st=dest_st, base=base, src_fd=src_fd, read=read):
 					break
 				try:
 					settled = (_settle_content_names(src_path, target, dest_st, base) if CONTENT_ONLY else
-						_settle_identical(src_path, src_st, target, dest_st, base))
+						_settle_identical(src_path, src_st, target, dest_st, base, src_fd, read[0] if read else None))
 				except OSError as e:
+					if again and e.errno == errno.ESTALE:
+						return None  # the source is gone from its server since the check read it: looked at again
 					# Identical, but what the skip gives it cannot be set (a read-only mount, another user's file): a failed
 					# copy that names the landing. Under -co only the source's names of the content are given (no owner, mode or
 					# time), and the text is the copy route's (_cp_held).
@@ -6977,8 +7462,11 @@ def _copy_file(src_path, dest_paths, full_hash, verbose, concurrent_processes, b
 						f'data, but the source\'s xattrs that belong to its content cannot be given to it ({_why(e)})' if CONTENT_ONLY else
 						f'content, but its owner, mode, times or xattrs cannot be set ({_why(e)})'))
 					return 0, time.monotonic() - start_time, symLinks
+				finally:
+					if read:
+						os.close(read.pop())
 				if settled is None:
-					break  # a landing with other names is replaced, not written through: the copy takes it beside (_settle_content_names)
+					break  # replaced by a new file, not written through: the copy takes it beside (_settle_content_names, _needs_new_file)
 				if not settled:
 					looks[dest] = _look(dest, bases, landings[dest])
 					continue
@@ -6999,7 +7487,10 @@ def _copy_file(src_path, dest_paths, full_hash, verbose, concurrent_processes, b
 		if src_is_link:
 			symLinks[src_path] = dest_paths
 		else:
-			if not _can_open(src_path, src_st):
+			readable = _can_open(src_path if src_fd is None else _source_io(src_fd)[0], src_st)
+			if readable is None and again:
+				return None
+			if readable is False:
 				# No cp at all: cp -a takes away a destination with other names before it finds it cannot read.
 				_copy_failed(src_path, f'Copy failed: cannot open {src_path}, leaving {dest_paths} as they are')
 				return 0, time.monotonic() - start_time, symLinks
@@ -7061,7 +7552,7 @@ def _copy_file(src_path, dest_paths, full_hash, verbose, concurrent_processes, b
 								bases[dest_path] = base
 							# The first attempt at a destination acts on its look; a later one looks again.
 							copiedSize = _cp_once(src_path, dest_path, cp_flags, sparse, space, look=looks.pop(dest_path, None), src_st=src_st,
-								base=bases[dest_path], landing=landings[dest_path])
+								base=bases[dest_path], landing=landings[dest_path], src_fd=src_fd)
 						elif CONTENT_ONLY:
 							shutil.copy(src_path, dest_path, follow_symlinks=False)
 						else:
@@ -7074,8 +7565,18 @@ def _copy_file(src_path, dest_paths, full_hash, verbose, concurrent_processes, b
 						# What is there will not be written, by any attempt.
 						failures[dest_path] = e
 						break
-					except Exception as e:
+					except _WrittenThrough as e:
 						failures[dest_path] = e
+						for paths in (dest_paths, bak_dest_paths):
+							paths[:] = [path for path in paths if path != dest_path]
+						break
+					except Exception as e:
+						if not (isinstance(e, _KeptOld) and dest_path in failures):  # (what an attempt has written is not as it was)
+							failures[dest_path] = e
+						if again and src_fd is not None and _can_open(_source_io(src_fd)[0], src_st) is None:
+							# gone from its server since it was opened above: looked at again, and this attempt's errors go
+							ERRORS[copy_error_start:] = [error for error in ERRORS[copy_error_start:] if error.startswith('Space warning:')]
+							return None
 						if os.name != 'posix':
 							break
 						if sparse and using_bak_paths and not dest_paths and not verbose:
@@ -7085,7 +7586,7 @@ def _copy_file(src_path, dest_paths, full_hash, verbose, concurrent_processes, b
 							print(f'Error copying {src_path} to {dest_path}, {e}')
 				if copied:
 					break
-				if using_bak_paths and not dest_paths:
+				if not dest_paths and (using_bak_paths or not bak_dest_paths):
 					for failure in failures.values():
 						if isinstance(failure, _Refused):
 							_copy_failed(src_path, failure.text(src_path), failure.said)
@@ -7158,13 +7659,13 @@ def copy_files_bulk_batch(current_jobs, full_hash=False, verbose=False, concurre
 	total_time = 0
 	symLinks = {}
 	# tasks_to_run = []
-	for (src_path, dest_paths, f) in current_jobs:
+	for (src_path, dest_paths, f, root) in current_jobs:
 		source_relative_path = os.path.relpath(f, src_path)
 		if source_relative_path == '.':
 			dests = dest_paths
 		else:
 			dests = [os.path.join(dest_path, source_relative_path) for dest_path in dest_paths]
-		size , cpTime , rtnSymLinks = copy_file(f, dests, full_hash, verbose,concurrent_processes)
+		size , cpTime , rtnSymLinks = copy_file(f, dests, full_hash, verbose,concurrent_processes, listed=root and root + (source_relative_path,))
 		total_size += size
 		total_time += cpTime
 		symLinks.update(rtnSymLinks)
@@ -7294,10 +7795,12 @@ def copy_file_list_parallel(file_list, links, src_path, dest_paths, max_workers,
 	return apb.item_counter, apb.size_counter , symLinks ,file_list
 
 def get_copy_file_job_iter(jobs):
-	"""(src_path, dest_paths, file) for each file of each job, a job's files in path order (_path_order)."""
+	"""(src_path, dest_paths, file, src_path's _LISTED_ROOTS entry or None) for each file of each job, a job's files in path
+	order (_path_order)."""
 	for src_path, dest_paths, file_list in jobs:
+		root = _LISTED_ROOTS.get(src_path)
 		for f in _path_order(file_list):
-			yield (src_path, dest_paths, f)
+			yield (src_path, dest_paths, f, root)
 
 def _path_order(paths):
 	"""paths sorted as strings: every directory's subtree is one run (the paths that start with its own and a separator), so a
@@ -7518,6 +8021,7 @@ def copy_files_serial(src_path, dest_paths, full_hash=False, verbose=False,exclu
 		src_size, _ , symLinks = copy_file(src_path, dest_paths,full_hash=full_hash, verbose=verbose)
 		return 1, src_size , symLinks , frozenset([src_path])
 	file_list,links,init_size,_ = get_file_list(src_path,exclude=exclude,parallel_file_listing=False)
+	root = _LISTED_ROOTS.get(src_path)
 	links = set(links)
 	total_files = len(file_list)
 	print(f"Number of files: {total_files}")
@@ -7526,7 +8030,8 @@ def copy_files_serial(src_path, dest_paths, full_hash=False, verbose=False,exclu
 	for file in _path_order(file_list):
 		_check_stop()
 		srcRelativePath = os.path.relpath(file, src_path)
-		size, cpTime ,rtnSymLinks = copy_file(file, [os.path.join(dest_path, srcRelativePath) for dest_path in dest_paths],full_hash = full_hash, verbose=verbose)
+		size, cpTime ,rtnSymLinks = copy_file(file, [os.path.join(dest_path, srcRelativePath) for dest_path in dest_paths],full_hash = full_hash, verbose=verbose,
+			listed=root and root + (srcRelativePath,))
 		#update_progress_bar(copy_counter, copy_size_counter, total_files, start_time)
 		apb.update(num_files=1,cpSize=size,cpTime=cpTime,files_per_job=1)
 		links.update(rtnSymLinks)
@@ -7593,10 +8098,12 @@ def copy_files_serial_batch(jobs, full_hash=False, verbose=False,exclude=None,ex
 	apb.item_counter = copied_count
 	apb.size_counter = copied_size
 	for src_path, dest_paths, file_list, links, init_size in newJobs:
+		root = _LISTED_ROOTS.get(src_path)
 		for file in _path_order(file_list):
 			_check_stop()
 			srcRelativePath = os.path.relpath(file, src_path)
-			size, cpTime ,rtnSymLinks = copy_file(file, [os.path.join(dest_path, srcRelativePath) for dest_path in dest_paths],full_hash = full_hash, verbose=verbose)
+			size, cpTime ,rtnSymLinks = copy_file(file, [os.path.join(dest_path, srcRelativePath) for dest_path in dest_paths],full_hash = full_hash, verbose=verbose,
+				listed=root and root + (srcRelativePath,))
 			#update_progress_bar(copy_counter, copy_size_counter, total_files, start_time)
 			apb.update(num_files=1,cpSize=size,cpTime=cpTime,files_per_job=1)
 			links.update(rtnSymLinks)
@@ -7714,16 +8221,37 @@ def _make_dest_directory(src_path, dest_path):
 			_line(f"Destination path {dest_path} maybe a mounted dir, known issue with os.path.exists\nContinuing without creating dest folder...\n")
 		return dest_path
 
-def _sync_xattrs(src_path, dest):
-	"""Give the directory dest src_path's xattrs: stale portable ones removed (_remove_stale_xattrs' rule), and each of the
-	source's set where dest lacks it or holds another value, so a rerun sets none. The errors copystat ignores are ignored
-	(Python 3.14's set: a name the destination's filesystem or the runner may not have). Returns whether it tried to change
-	any (an ACL is an xattr, and setting one sets the mode's group bits)."""
+def _xattr_names(path):
+	"""path's xattr names, None where they cannot be asked for (the errors copystat ignores; no xattr calls)."""
 	if _XATTRS is None:
+		return None
+	try:
+		return _XATTRS[0](path)
+	except OSError as e:
+		if e.errno not in _XATTR_SKIPPED:
+			raise
+		return None
+
+def _group_alone(path, mode):
+	"""mode, that of a directory with a POSIX ACL (path), as it is right without the ACL: the group bits of a mode are then the
+	ACL's mask, the most its named users and groups get; the group itself gets what the ACL gives it."""
+	with contextlib.suppress(OSError, struct.error):
+		entries = {tag: perm for tag, perm, _ in struct.iter_unpack('<HHI', os.getxattr(path, 'system.posix_acl_access')[4:])}
+		mode &= ~stat.S_IRWXG | entries.get(0x04, 0) << 3  # (0x04: ACL_GROUP_OBJ, linux/posix_acl.h)
+	return mode
+
+def _sync_xattrs(src_path, dest, src_names=...):
+	"""Give the directory dest src_path's xattrs (src_names: _xattr_names of it, where the caller has them): stale portable
+	ones removed (_remove_stale_xattrs' rule), and each of the source's set where dest lacks it or holds another value, so a
+	rerun sets none. The errors copystat ignores are ignored (Python 3.14's set: a name the destination's filesystem or the
+	runner may not have). Returns whether it tried to change any (an ACL is an xattr, and setting one sets the mode's group
+	bits)."""
+	if src_names is ...:
+		src_names = _xattr_names(src_path)
+	if src_names is None:
 		return False
 	listxattr, getxattr, setxattr, removexattr = _XATTRS
 	try:
-		src_names = listxattr(src_path)
 		dest_names = set(listxattr(dest))
 	except OSError as e:
 		if e.errno not in _XATTR_SKIPPED:
@@ -7778,10 +8306,12 @@ def _shown_directory(e, given, dest_path):
 
 def _start_directory(src_path, dest_path, st, held=None):
 	"""The directory sync's part of dest_path's metadata (src_path's lstat st): what does not stop the copy writing into it,
-	each made only where dest_path differs. Its xattrs, its owner and group (_chown_like_cp), and its mode, plus read, write
-	and search for its owner when the runner is not root and owns it (rsync's rule; root needs none): a 0555 source
-	directory still takes its files. Its times and BSD flags, and the exact mode, wait for the finish, after what goes in it
-	(finish_directories), as cp -a and rsync set a directory's last. Returns the finish's record: (src_path, dest_path, the
+	each made only where dest_path differs. Its owner and group (_chown_like_cp), and its mode, plus read, write and search
+	for its owner when the runner is not root and owns it (rsync's rule; root needs none, but where a server maps it): a 0555 source directory still
+	takes its files. Then its xattrs: an error there (no room for them, say) is said, and the directory has its owner and
+	mode all the same, and gets the rest at the finish. A source's POSIX ACL that dest_path does not take leaves the mode
+	without the ACL's mask (_group_alone), with a note once a run. Its times and BSD flags, and the exact mode, wait for the
+	finish, after what goes in it (finish_directories), as cp -a and rsync set a directory's last. Returns the finish's record: (src_path, dest_path, the
 	mode, atime_ns, mtime_ns, BSD flags or None); the mode is None under -co, which sets no directory metadata. held: the
 	door's result for dest_path (_make_dest_directory), which every call acts on (_held_directory): never a link put on
 	the way since the door walked it."""
@@ -7794,26 +8324,49 @@ def _start_directory(src_path, dest_path, st, held=None):
 		now = os.stat(looked)
 		current = stat.S_IMODE(now.st_mode)
 		runner = os.geteuid() if hasattr(os, 'geteuid') else 0
-		if runner and now.st_uid == runner and current & stat.S_IRWXU != stat.S_IRWXU:
-			# A rerun meets the restrictive mode the finish gave it: opened before its xattrs, or its owner may not set them
-			# (EACCES, which copystat's rule ignores) and a source's changed xattr would never come.
-			current |= stat.S_IRWXU
-			os.chmod(directory, current)
-		if _sync_xattrs(src_path, directory):
-			now = os.stat(looked)
-			current = stat.S_IMODE(now.st_mode)
+		opened = current
+		names, failed = None, None
+		try:
+			names = _xattr_names(src_path)
+		except OSError as e:
+			failed = e
+		acl = bool(names) and 'system.posix_acl_access' in names
 		if os.name == 'posix':
 			if (now.st_uid, now.st_gid) != (st.st_uid, st.st_gid):
-				owner_kept, group_kept = _chown_like_cp(directory, st)
+				if not runner and ~current & stat.S_IRWXU:
+					# A root that its server maps to another user can make nothing in a 0555 directory of its own (a rerun's), what
+					# asks about owners (_keeps_owner) neither. Another's is left to what follows.
+					with contextlib.suppress(OSError):
+						_chmod(directory, current | stat.S_IRWXU)
+				owner_kept, group_kept = _chown_like_cp(directory, st, looked)
 				# chmod after chown: no set-user-ID / set-group-ID bit for an owner / group not kept (9.86's rule).
 				mode &= ~((0 if owner_kept else stat.S_ISUID) | (0 if group_kept else stat.S_ISGID))
 				now = os.stat(looked)
 				current = stat.S_IMODE(now.st_mode)
-			opened = mode
-			if runner and now.st_uid == runner:
-				opened |= stat.S_IRWXU
+			# (A rerun meets the restrictive mode the finish gave it: opened before its xattrs, or its owner may not set them,
+			# EACCES, which copystat's rule ignores, and a source's changed xattr would never come.)
+			# (What a root run makes where a server maps root is that user's: _OWNERS_GIVEN.)
+			owners = stat.S_IRWXU if now.st_uid == (runner or _OWNERS_GIVEN.get(now.st_dev)) else 0
+			opened = mode | owners
 			if current != opened:
-				os.chmod(directory, opened)
+				# Until its source's ACL is on it, the group has what the ACL gives it, not the mask (_group_alone).
+				first = _group_alone(src_path, mode) | owners if acl else opened
+				if current != first:
+					_chmod(directory, first)
+		try:
+			changed = _sync_xattrs(src_path, directory, names)
+		except OSError as e:
+			changed, failed = True, e
+		if failed is not None:
+			eprint(f'Directory sync error: {src_path} to {dest_path}: {_shown_directory(failed, directory, dest_path)}')
+		if acl and 'system.posix_acl_access' not in (_xattr_names(directory) or ()):
+			mode = _group_alone(src_path, mode)
+			opened = mode | owners
+			_line('Note: where a destination takes no POSIX ACLs, a directory that has one is copied without it: its group gets '
+				'what the ACL gave it, and the users and groups the ACL names get nothing there\n', sys.stdout, note=True)
+			changed = True
+		if changed and stat.S_IMODE(os.stat(looked).st_mode) != opened:
+			_chmod(directory, opened)  # an ACL sets the mode's group bits
 		return (src_path, dest_path, mode, st.st_atime_ns, st.st_mtime_ns, getattr(st, 'st_flags', None))
 	except OSError as e:
 		# the error names the directory by what the call was given (its /proc/self/fd entry, or the descriptor): its path, as 9.87's did
@@ -7822,7 +8375,7 @@ def _start_directory(src_path, dest_path, st, held=None):
 def _sync_directory(src_path, dest_paths):
 	"""The directory sync of src_path onto dest_paths: each made (_make_dest_directory) and given its start
 	(_start_directory). (count, seconds, {link: dests} for a source that is a link, the finish's records); a source that is
-	no directory is copied as a file (copy_file), with no records."""
+	no directory any more is an error, with no records."""
 	start_time = time.monotonic()
 	dest_paths = _validate_paths(src_path, dest_paths)
 	if dest_paths is None:
@@ -7834,7 +8387,9 @@ def _sync_directory(src_path, dest_paths):
 		eprint(f'Directory sync error: {src_path} no longer exists')
 		return 1, time.monotonic() - start_time, {}, []
 	if not os.path.isdir(src_path):
-		return copy_file(src_path, dest_paths) + ([],)
+		# The same, and something else took its place: no file the listing found, so not one to copy.
+		eprint(f'Directory sync error: {src_path} is no longer a directory')
+		return 1, time.monotonic() - start_time, {}, []
 	try:
 		st = os.stat(src_path)
 	except OSError as e:
@@ -7930,7 +8485,7 @@ def _finish_directory(record, sync=False, late=False):
 			now = os.fstat(fd)
 			wanted = mode if late else _first_mode(mode)
 			if stat.S_IMODE(now.st_mode) != wanted:
-				os.fchmod(fd, wanted)
+				_chmod(fd, wanted, 'fchmod')
 			# The read time with the modification time, as cp -a gives both; one that alone differs is left, as a file's
 			# (_settle_identical): a read moves it where it is not after the change time, which any set makes now, so a rerun
 			# chasing it would set it and move the change time on every run (EL8, relatime: the rerun's own listing did).
@@ -8549,15 +9104,17 @@ def get_entry_state(path, full_hash=False, read_xattrs=True, mark_full=False, st
 def _remove_stale_xattrs(src, dest):
 	"""Remove portable xattrs (user.*, POSIX ACLs, capabilities) that dest has and src does not.
 
-	shutil.copystat() and cp -a copy and overwrite xattrs but never remove one. dest: a path (never followed), or
+	shutil.copystat() and cp -a copy and overwrite xattrs but never remove one. src: a path (never followed), or the
+	descriptor copy_file holds the source by (_source_io). dest: a path (never followed), or
 	a descriptor (a rewrite in place). Non-portable, filesystem-internal names are never removed. Skipped under
 	CONTENT_ONLY; unsupported, forbidden or already-gone removals are ignored.
 	"""
 	if CONTENT_ONLY or not hasattr(os, 'listxattr'):
 		return
 	how = {} if isinstance(dest, int) else {'follow_symlinks': False}  # Python refuses follow_symlinks with a descriptor
+	src, src_how = _source_io(src)
 	try:
-		src_names = set(os.listxattr(src, follow_symlinks=False))
+		src_names = set(os.listxattr(src, **src_how))
 		dest_names = os.listxattr(dest, **how)
 	except OSError:
 		return
@@ -8585,11 +9142,26 @@ def _check_key(key):
 	if any(part in ('', '.', '..') for part in key.rstrip('/').split('/')):
 		raise ValueError(f'unsafe path {key!r}')
 
+class _NewName(str):
+	"""The name of a file that is only ever made anew: one hpcp made up itself (_own_list_name), in a directory where another may
+	have put a file or a link at it."""
+	__slots__ = ()
+
+def _own_list_name(new, base, tar):
+	"""A name for -dfl's list where none is given, in the working directory: DIFF_new_TO_base_<time>_file_list.txt."""
+	start = f'DIFF_{new}_TO_{base}_{int(time.time())}'
+	for number in itertools.count():
+		name = f"{start}{f'_{number}' if number else ''}_{'tar_' if tar else ''}file_list.txt"
+		if not os.path.lexists(name):
+			return _NewName(name)
+
 def _open_names(path, mode):
 	"""A list of file names (changes.tsv, the manifest) opened as text that holds each name's own bytes (os.fsencode's: the
 	filesystem encoding and its error handler), under any locale, so a name read back is the name written and the file it names
 	is found. UTF-8 held other bytes than the file's under Latin-1, EUC-JP or KOI8-R, and an apply read them as names that are
-	no file's. disk.tsv holds tool output (labels, GPT names, which multiCMD decodes as UTF-8) and stays UTF-8."""
+	no file's. disk.tsv holds tool output (labels, GPT names, which multiCMD decodes as UTF-8) and stays UTF-8. A _NewName is made,
+	and what is there by then is never written (FileExistsError)."""
+	mode = 'x' if isinstance(path, _NewName) else mode
 	return open(path, mode, encoding=sys.getfilesystemencoding(), errors=sys.getfilesystemencodeerrors(), newline='\n')
 
 def _wrote_utf8_names(meta):
@@ -8796,14 +9368,14 @@ def read_disk_tsv(source):
 			rows.append(DiskRow(*fields))
 	return rows
 
-def _logically_excluded(rel, logical_root, exclude):
-	"""True when rel (relative to a listed root) or one of its ancestors matches exclude
+def _logically_excluded(rel, logical_root, exclude, directory):
+	"""True when rel (relative to a listed root; directory: it is one) or one of its ancestors matches exclude
 	once placed under logical_root."""
 	if rel in ('', '.'):
 		return False
 	parts = rel.split(os.sep)
 	for depth in range(1, len(parts) + 1):
-		if is_excluded(os.path.join(logical_root, *parts[:depth]), exclude):
+		if is_excluded(os.path.join(logical_root, *parts[:depth]), exclude, directory or depth < len(parts)):
 			return True
 	return False
 
@@ -8824,7 +9396,7 @@ def _listing_error_excluded(error, root, logical_root, exclude):
 	path = _listing_error_path(error)
 	if path is None or not (path == root or path.startswith(root.rstrip(os.sep) + os.sep)):
 		return False
-	return _logically_excluded(os.path.relpath(path, root), logical_root, exclude)
+	return _logically_excluded(os.path.relpath(path, root), logical_root, exclude, True)
 
 def build_entry_map(root, prefix='', parents=None, exclude=None, logical_root=None,
 		max_workers=multiprocessing.cpu_count(), parallel_file_listing=False):
@@ -8869,7 +9441,7 @@ def build_entry_map(root, prefix='', parents=None, exclude=None, logical_root=No
 			rel = os.path.relpath(path, root)
 			if rel == '.':
 				continue
-			if post_filter and _logically_excluded(rel, logical_root, exclude):
+			if post_filter and _logically_excluded(rel, logical_root, exclude, is_dir):
 				continue
 			entries[prefix + rel.replace(os.sep, '/') + ('/' if is_dir else '')] = path
 	return entries
@@ -9033,23 +9605,25 @@ def compute_changes(new_map, base_map, full_hash=False, max_workers=multiprocess
 	return sort_change_rows(rows)
 
 def _printable_path(path):
-	"""path for a terminal: undecodable bytes (surrogate-escaped) shown as backslash escapes."""
-	return path.encode('utf-8', 'surrogateescape').decode('utf-8', 'backslashreplace')
+	"""path for a terminal, on one line: undecodable bytes (surrogate-escaped) and control characters shown as backslash escapes."""
+	return _controls_shown(path.encode('utf-8', 'surrogateescape').decode('utf-8', 'backslashreplace')).replace('\n', '\\n').replace('\t', '\\t')
 
 def report_changes(rows, diff_file_list=None, tar_diff_file_list=False):
 	"""Write diff_file_list (if given), then print the A / M / D lists and counts.
 
 	The file is changes.tsv format, or with tar_diff_file_list a plain newline list of
 	added / modified paths for `tar -T`; the root './' and modified directories are left
-	out there, since tar would archive their whole subtree. The file is written first so a
-	name the terminal cannot show never costs the list.
+	out there, since tar would archive their whole subtree. GNU tar undoes backslash escapes in a line,
+	and one that begins with a dash is an option to it: each line is written so that it is the
+	name. The file is written first so a name the terminal cannot show never costs the list.
 	"""
 	if diff_file_list:
 		if tar_diff_file_list:
 			with _open_names(diff_file_list, 'w') as f:
 				for row in rows:
 					if (row.op == 'A' and row.path != './') or (row.op == 'M' and not row.path.endswith('/')):
-						f.write(row.path + '\n')
+						# (tar drops blanks before it looks for the dash.)
+						f.write(('./' if row.path.lstrip().startswith('-') else '') + _escape_field(row.path) + '\n')
 		else:
 			write_changes(diff_file_list, rows)
 	labels = (('A', 'Added (in src, not in dest)'), ('M', 'Modified'), ('D', 'Deleted (in dest, not in src)'))
@@ -9221,18 +9795,24 @@ def _payload_allocation(rows):
 				size += _IMAGE_BLOCK
 	return size
 
-def _claim_volume_names(output, count):
-	"""Create every planned volume file exclusively (O_EXCL, O_NOFOLLOW); on a clash remove what this call created."""
+def _claim_volume_names(output, count, first=None):
+	"""Create every planned volume file exclusively (O_EXCL, O_NOFOLLOW); on a clash remove what this call created. first (-di, and a
+	-dd image): the index of the first to create, with the mode the umask gives: 0 where nothing had the operator's name when
+	the run began, 1 where a link has it (what that leads to is written)."""
 	claimed = []
-	for name in [_split_dest_image_name(output, i) for i in range(count)]:
+	names = [_split_dest_image_name(output, i) for i in range(first or 0, count)]
+	for name in names:
 		try:
-			os.close(os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600))
+			os.close(os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600 if first is None else 0o666))
 		except FileExistsError:
 			for done in claimed:
 				try:
 					os.unlink(done)
 				except OSError:
 					pass
+			if first is not None:
+				there = [name for name in names if os.path.lexists(name)] or [name]
+				raise RuntimeError(f"Invalid arguments: {', '.join(there)} already exist{'s' if len(there) == 1 else ''}, where a new {output} is to be made; nothing copied")
 			raise RuntimeError(f'Diff image error: output {name} already exists')
 		claimed.append(name)
 	return claimed
@@ -9511,10 +10091,27 @@ def _unlisted_children(key, path, deleted_keys, case_insensitive=False):
 			unlisted.append(child_key)
 	return unlisted
 
+def _rows_below_what_is_gone(rows, target_root):
+	"""The D rows below a directory that rows remove too and that is no directory on the target: it is missing, or a link or a
+	file has its place, as once the patch is applied. What such a row speaks of went with its directory, and what its path
+	leads to now (app/f through app -> v2) is another entry, so it is absent, before the apply and after it."""
+	gone = set()
+	for row in rows:
+		if row.op == 'D' and row.path.endswith('/'):
+			try:
+				directory = stat.S_ISDIR(os.lstat(_key_path(target_root, row.path)).st_mode)
+			except (FileNotFoundError, NotADirectoryError):
+				directory = False
+			except OSError:
+				continue  # it cannot be looked at: its own row says so
+			if not directory:
+				gone.add(row.path)
+	return {row for row in rows if row.op == 'D' and any(parent in gone for parent in _parent_keys(row.path))} if gone else set()
+
 def check_patch_target(rows, target_root, compare_hash=True, full_hash=False, max_workers=1, metadata=True, case_insensitive=False, tz_tolerant=False):
 	"""Classify every row against target_root as 'apply', 'skip' or 'conflict'.
 
-	D: target == old -> apply; absent, or already the replacing A row's state -> skip.
+	D: target == old -> apply; absent (_rows_below_what_is_gone too), or already the replacing A row's state -> skip.
 	A: absent -> apply; == new -> skip. M: == old -> apply; == new -> skip.
 	Anything else is a conflict, as is a D directory holding entries the patch does not
 	delete or one that cannot be listed.
@@ -9530,9 +10127,10 @@ def check_patch_target(rows, target_root, compare_hash=True, full_hash=False, ma
 	tz_tolerant: a FAT section (see states_equal).
 	"""
 	fold = _fold_name if case_insensitive else (lambda name: name)
-	paths = {row.path: _key_path(target_root, row.path) for row in rows}
+	below_gone = _rows_below_what_is_gone(rows, target_root)
+	paths = {row.path: _key_path(target_root, row.path) for row in rows if row not in below_gone}
 	# Without hashes to compare (another algorithm) nothing is hashed in full.
-	marked = {paths[row.path] for row in rows if _full_marked(row.old) or _full_marked(row.new)} if compare_hash else set()
+	marked = {paths[row.path] for row in rows if row.path in paths and (_full_marked(row.old) or _full_marked(row.new))} if compare_hash else set()
 	states = _states_for_paths(set(paths.values()), full_hash=full_hash, read_xattrs=metadata, max_workers=max_workers, marked=marked)
 	same = functools.partial(states_equal, compare_hash=compare_hash, metadata=metadata, full_hash=full_hash, tz_tolerant=tz_tolerant)
 	added_by_name = {fold(row.path.rstrip('/')): row for row in rows if row.op == 'A'}
@@ -9542,6 +10140,9 @@ def check_patch_target(rows, target_root, compare_hash=True, full_hash=False, ma
 	removed_names = {}
 	for row in rows:
 		if row.op != 'D':
+			continue
+		if row in below_gone:
+			checks[row] = PatchCheck(row, 'skip', '-', 'already absent')
 			continue
 		name = row.path.rstrip('/')
 		found = states[paths[row.path]]
@@ -9623,6 +10224,15 @@ def _validate_patch_rows(rows):
 			if parent.rstrip('/') in symlinks:
 				raise RuntimeError(f'Patch format error: row {row.op} {row.path!r} lies under symlink {parent.rstrip("/")!r} created by the same patch')
 
+def _patch_file(volume_root, name, shown=None):
+	"""The path of one of a patch's own files (the manifest, a change list, the disk table) on a volume: a regular file inside
+	the volume, as a payload is (_payload_source). Anything else, a link or a FIFO included, is not read. shown: the volume's
+	name in the message."""
+	path = os.path.join(volume_root, DIFF_DIR_NAME, name)
+	if not (_inside_root(os.path.realpath(volume_root), path) and _holds_type(path, 'f:')):
+		raise RuntimeError(f'Incomplete patch: {shown or volume_root} has no {DIFF_DIR_NAME}/{name}')
+	return path
+
 def _load_patch(volume_roots, volume_names=None):
 	"""Read and cross-check every volume's manifest.
 
@@ -9632,10 +10242,7 @@ def _load_patch(volume_roots, volume_names=None):
 	names = list(volume_names) if volume_names else [str(root) for root in volume_roots]
 	metas = []
 	for volume_root, name in zip(volume_roots, names):
-		manifest = os.path.join(volume_root, DIFF_DIR_NAME, 'manifest')
-		if not os.path.isfile(manifest):
-			raise RuntimeError(f'Incomplete patch: {name} has no {DIFF_DIR_NAME}/manifest')
-		metas.append(read_manifest(manifest))
+		metas.append(read_manifest(_patch_file(volume_root, 'manifest', name)))
 	for name, meta in zip(names, metas):
 		if not meta.get('patch_id'):
 			raise RuntimeError(f'Incomplete patch: {name} has no patch_id')
@@ -9668,10 +10275,10 @@ def _load_patch(volume_roots, volume_names=None):
 	meta = ordered[0][2]
 	sections = []
 	for name, payload_dir, changes_file in meta['sections']:
-		rows = read_changes(os.path.join(ordered[0][0], DIFF_DIR_NAME, changes_file), _wrote_utf8_names(meta))
+		rows = read_changes(_patch_file(ordered[0][0], changes_file, ordered[0][1]), _wrote_utf8_names(meta))
 		_validate_patch_rows(rows)
 		sections.append((name, payload_dir, rows))
-	return meta, sections, [entry[0] for entry in ordered]
+	return meta, sections, [os.path.realpath(entry[0]) for entry in ordered]
 
 def load_patch_volumes(volume_roots, volume_names=None):
 	"""Single-filesystem patch: (meta, rows, volume roots ordered by volume number)."""
@@ -9713,13 +10320,16 @@ def _resolve_conflict_lines(lines, force):
 		if (answer or '').strip().lower() not in ('y', 'yes'):
 			raise RuntimeError(f'Patch conflict: {len(lines)} conflicting path(s); nothing applied')
 	for _, short in lines:
-		print(f"Warning: forcing {short}", file=sys.stderr)
+		print(f"Warning: forcing {_printable_path(short)}", file=sys.stderr)
+
+def _lies_in(root, real):
+	"""True when real (a real path) is the directory root (a real path too) or lies in it."""
+	return (real + os.sep).startswith(root.rstrip(os.sep) + os.sep)
 
 def _inside_root(root, path):
-	"""True when path's parent directory resolves inside root (no symlinked escape)."""
-	root_real = os.path.realpath(root)
-	parent_real = os.path.realpath(os.path.dirname(path))
-	return parent_real == root_real or parent_real.startswith(root_real.rstrip(os.sep) + os.sep)
+	"""True when path's parent directory resolves inside root (no symlinked escape). root is a real path, resolved once, before
+	the apply looks at anything (apply_patch_tree, _load_patch): the directory every later look is about."""
+	return _lies_in(root, os.path.realpath(os.path.dirname(path)))
 
 def _payload_source(volume_roots, row):
 	"""Path of row's payload in the first volume holding a safe copy, else None.
@@ -10042,7 +10652,7 @@ def _remove_tree_around_mounts(path, mount_points=None, target_root=None):
 	refused, never followed (this runs as root on trees other users may write to). The apply runs only on Linux, which
 	has every descriptor function this needs.
 
-	target_root: the tree the removal must stay in (the apply's target; '/' when None). The top's parent is resolved once and must lie inside it; it is then reached from a descriptor of target_root one component at a time with O_NOFOLLOW, and the top is examined, entered and removed relative to its parent's descriptor. A directory above the top swapped for a symlink after the apply checked the path therefore refuses the removal instead of acting outside the target (this runs as root on trees other users may write to).
+	target_root: the tree the removal must stay in (the apply's target, a real path resolved before the apply looked at anything; '/' when None). The top's parent is resolved once and must lie inside it; it is then reached from / one component at a time with O_NOFOLLOW, and the top is examined, entered and removed relative to its parent's descriptor. A directory above the top, the target itself and those above it included, swapped for a symlink after the apply checked the path therefore refuses the removal instead of acting outside the target (this runs as root on trees other users may write to).
 	"""
 	if mount_points is None:
 		mount_points = {entry['mount_point'] for entry in _mountinfo_entries()}
@@ -10051,13 +10661,13 @@ def _remove_tree_around_mounts(path, mount_points=None, target_root=None):
 	name = os.path.basename(stripped)
 	if name in ('', os.curdir, os.pardir):
 		return [], ['.: refusing to remove . or .. or a filesystem root']
-	root_real = os.path.realpath(target_root or os.sep)
+	target_root = target_root or os.sep
 	parent_real = os.path.realpath(os.path.dirname(stripped))
 	top = os.path.join(parent_real, name)
-	if parent_real != root_real and not parent_real.startswith(root_real.rstrip(os.sep) + os.sep):
-		return [], [f'..: resolves outside {root_real}; not removed']
+	if not _lies_in(target_root, parent_real):
+		return [], [f'..: resolves outside {target_root}; not removed']
 	try:
-		parent_fd = _open_below(root_real, os.path.relpath(parent_real, root_real), _BELOW_FLAGS)
+		parent_fd = _open_below(os.sep, os.path.relpath(parent_real, os.sep), _PARENT_FLAGS | _O_NOFOLLOW)
 	except FileNotFoundError:
 		return [], []
 	except OSError as e:
@@ -10170,8 +10780,22 @@ def _apply_rows(rows, volume_roots, target_root, max_workers=1, verbose=False, f
 		if row.path != './' and (not is_real_dir(source) or not _inside_root(volume_roots[0], source)):
 			eprint(f'Patch format error: directory metadata source for {row.path} is not a real directory in volume 1; skipped')
 			return
+		# The directory is held: its parent's real path is taken once, and it is opened from / through no link, its own name
+		# included; its owner, mode, xattrs and times go through that descriptor (this runs as root on trees other users may
+		# write to).
+		real = os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
+		if not _lies_in(target_root, real):
+			eprint(f'Patch format error: {row.path} resolves outside {target_root}; metadata skipped')
+			return
 		try:
-			sync_directory_metadata(source, [path])
+			held = _open_below(os.sep, os.path.relpath(real, os.sep), (_HOLD_PATH_FLAGS if _PATH_FDS else _HOLD_READ_FLAGS) | _O_NOFOLLOW)
+			try:
+				mode, atime_ns, mtime_ns = _start_directory(source, path, os.stat(source), held)[2:5]
+				directory = _held_directory(held, path)
+				os.chmod(directory, mode)  # the exact one: _start_directory leaves a non-root owner rwx
+				os.utime(directory, ns=(atime_ns, mtime_ns))
+			finally:
+				os.close(held)
 		except OSError as e:
 			eprint(f'Copy failed: {row.path}: {e}')
 
@@ -10233,16 +10857,22 @@ def _verify_rows(rows, target_root, compare_hash=True, full_hash=False, max_work
 	"""Re-read every applied path and compare with its final expected state (content only with
 	metadata False); returns the failure count.
 
+	A D row below a directory that is gone passes (_rows_below_what_is_gone).
 	A D row whose path still exists passes when an A / M row's name differs from it only by case
 	(_fold_name) and both paths are one entry (same st_dev / st_ino): a case-only rename on a
 	case-insensitive target, whether or not hpcp recognised the filesystem as one. written_rows: more
-	A / M rows that count for this, not verified themselves. passed: a list that receives the rows that pass.
+	rows that count for these two, not verified themselves. passed: a list that receives the rows that pass.
 	Marked rows are read hashed in full with compare_hash (see check_patch_target); tz_tolerant: a FAT section.
 	"""
 	final = {}
 	for row in sort_change_rows(rows):
 		# D sorts before A, so for a D + A pair on one name the A row decides the final state.
 		final[row.path.rstrip('/')] = row
+	for row in _rows_below_what_is_gone(list(rows) + list(written_rows), target_root):
+		if final.get(row.path.rstrip('/')) == row:
+			del final[row.path.rstrip('/')]
+			if passed is not None:
+				passed.append(row)
 	paths = {name: _key_path(target_root, row.path) for name, row in final.items()}
 	marked = {paths[name] for name, row in final.items() if _full_marked(row.old) or _full_marked(row.new)} if compare_hash else set()
 	states = _states_for_paths(set(paths.values()), full_hash=full_hash, read_xattrs=metadata, max_workers=max_workers, marked=marked)
@@ -10538,6 +11168,7 @@ def apply_patch_tree(volume_roots, target_root, force=False, max_workers=1, verb
 	A direct automount (autofs) the patch writes into is triggered before the scopes are planned (see _trigger_automounts); one that cannot be mounted, and an indirect map, are refused before anything changes.
 	"""
 	meta, rows, volume_roots = load_patch_volumes(volume_roots, volume_names)
+	target_root = os.path.realpath(target_root)  # once: what every look and every write below is about (_inside_root)
 	if store_note and meta.get('layout') == 'store':
 		example = rows[0].path if rows else ''
 		print(f"Note: this patch uses image-store layout; paths such as {example!r} are resolved under {target_root}")
@@ -10583,11 +11214,12 @@ def apply_patch_tree(volume_roots, target_root, force=False, max_workers=1, verb
 			'fix the cause and re-run')
 	return summary
 
-def _probe_fs_type(device):
-	"""Filesystem type of device from `blkid -p` ('' when unknown). A failed probe leaves nothing in ERRORS."""
+def _probe_fs_type(device, *limits):
+	"""Filesystem type of device from `blkid -p` ('' when unknown). A failed probe leaves nothing in ERRORS. limits: options of
+	blkid's ('-u', 'filesystem': only what holds files, not swap, LVM, RAID or LUKS)."""
 	error_count = len(ERRORS)
 	try:
-		output = run_command_in_multicmd_with_path_check(['blkid', '-p', '-s', 'TYPE', '-o', 'value', device], quiet=True, extra_env=_C_LOCALE)
+		output = run_command_in_multicmd_with_path_check(['blkid', '-p', *limits, '-s', 'TYPE', '-o', 'value', device], quiet=True, extra_env=_C_LOCALE)
 	except Exception:
 		output = []
 	finally:
@@ -10624,19 +11256,17 @@ def _dd_source_mount_command(device, mount_point, entries=None):
 
 def _mount_single_fs_image(image, read_only, mount_points, loop_devices):
 	"""Attach image, mount its largest partition (or the whole partitionless image), return the mount point + os.sep."""
-	image = os.path.abspath(os.path.expanduser(image))
-	if not os.path.isfile(image):
-		raise RuntimeError(f'Diff image error: image {image} does not exist')
+	if not os.path.exists(image):
+		raise RuntimeError(f'Diff image error: image {os.path.abspath(image)} does not exist{_expand_hint(image)}')
+	image = os.path.abspath(image)
 	if os.geteuid() != 0:
 		print(f"Warning: mounting {image} usually needs root privileges", file=sys.stderr)
-	loop_device = create_loop_device(image, read_only=read_only)
-	loop_devices.append(loop_device)
+	loop_device = _attach_disk(image, read_only, loop_devices)
 	partitions = get_partitions(loop_device)
 	if len(partitions) > 1:
 		print(f"Warning: {image} has {len(partitions)} partitions; using the largest one. Use -dd for whole-disk images.", file=sys.stderr)
 	target = get_largest_partition(loop_device) if partitions else loop_device
-	mount_point = tempfile.mkdtemp()
-	mount_points.append(mount_point)
+	mount_point = _mount_directory(mount_points)
 	if read_only:
 		# lsblk reads udev's cache, which a fresh loop device may not have yet; blkid -p reads the device.
 		options = _ro_mount_options(target)
@@ -10644,7 +11274,7 @@ def _mount_single_fs_image(image, read_only, mount_points, loop_devices):
 	else:
 		command = _rw_mount_command(target, mount_point)
 	run_command_in_multicmd_with_path_check(command, strict=False)
-	if not os.path.ismount(mount_point):
+	if not _is_mount_point(mount_point):
 		raise RuntimeError(f'Diff image error: cannot mount {target} from {image}')
 	return mount_point + os.sep
 
@@ -10698,24 +11328,25 @@ def process_get_diff_image(src_paths, src_image, dest_paths, dest_image, output,
 	Returns the patch path, or None when the trees do not differ (no image is created).
 	"""
 	if src_image:
-		images = expand_paths(src_image)
+		images = _path_words(src_image)
 		if len(images) != 1:
 			raise RuntimeError(f'Invalid arguments: -diff needs exactly one -si image, got {images}')
 		_refuse_root_exclude(exclude)
 		new_root = _mount_single_fs_image(images[0], True, mount_points, loop_devices)
 		new_name, new_is_dir = os.path.basename(images[0]), False
 	else:
-		paths = expand_paths(src_paths)
+		paths = _path_words(src_paths)
 		if len(paths) != 1 or not os.path.isdir(paths[0]):
 			raise RuntimeError(f'Invalid arguments: -diff needs exactly one existing source directory, got {src_paths}')
 		new_root = os.path.abspath(paths[0])
+		exclude = _by_every_name(exclude, [new_root])
 		_refuse_root_exclude(exclude, new_root)
 		new_name, new_is_dir = os.path.basename(os.path.normpath(new_root)) or 'root', True
 	if dest_image:
 		base_root = _mount_single_fs_image(dest_image, True, mount_points, loop_devices)
 		base_name, base_is_image = os.path.basename(dest_image), True
 	else:
-		bases = expand_paths(dest_paths or [])
+		bases = _path_words(dest_paths)
 		if len(bases) != 1 or not os.path.isdir(bases[0]):
 			raise RuntimeError(f'Invalid arguments: -diff needs exactly one existing base directory (-d), got {dest_paths}')
 		base_root = os.path.abspath(bases[0])
@@ -10725,9 +11356,9 @@ def process_get_diff_image(src_paths, src_image, dest_paths, dest_image, output,
 	base_listed = os.path.join(base_root, os.path.relpath(os.path.abspath(new_root), os.sep)) if layout == 'store' else base_root
 	# This run's mount points, and its inputs inside a directory being compared (the -si / -di image files, the base
 	# and new directories), stay out of both listings: `-diff / -di /root/golden-v1.img` must not ship the image.
-	internal = _inside_excludes(mount_points, (new_root, base_listed))
+	internal = _inside_excludes(_mount_directories(mount_points), (new_root, base_listed))
 	directories = [root for root, is_dir in ((new_root, new_is_dir), (base_root, not base_is_image)) if is_dir]
-	images_in = [os.path.expanduser(path) for path in (images[0] if src_image else None, dest_image) if path]
+	images_in = [path for path in (images[0] if src_image else None, dest_image) if path]
 	internal |= _inside_excludes(images_in + directories, directories)
 	if src_image:
 		# A mounted source: patterns are matched against '/' + the path inside each filesystem.
@@ -10748,7 +11379,7 @@ def process_get_diff_image(src_paths, src_image, dest_paths, dest_image, output,
 		raise RuntimeError(f'Diff image error: {new_root} contains {DIFF_DIR_NAME}, which hpcp reserves for patch metadata')
 	if not output or output == 'auto':
 		output = f'DIFF_{new_name}_TO_{base_name}_{int(time.time())}.img'
-	output = os.path.abspath(os.path.expanduser(output))
+	output = os.path.abspath(output)
 	if os.path.lexists(output):
 		raise RuntimeError(f'Diff image error: output {output} already exists')
 	# Modes and owners on FAT, exFAT and NTFS come from mount options: compare content only when either side is one.
@@ -10768,8 +11399,7 @@ def process_get_diff_image(src_paths, src_image, dest_paths, dest_image, output,
 	init_size = _payload_allocation(rows)
 	if os.geteuid() != 0:
 		print("Warning: creating a patch image usually needs root privileges (loop devices, mkfs, mount)", file=sys.stderr)
-	target_mount_point = tempfile.mkdtemp()
-	mount_points.append(target_mount_point)
+	target_mount_point = _mount_directory(mount_points)
 	count, _ = _plan_dest_images(init_size, dest_image_size)
 	_claim_volume_names(output, count)
 	volume_roots = create_image(output, target_mount_point, loop_devices, [], mount_points, max_workers=max_workers,
@@ -10783,7 +11413,7 @@ def _patch_layout(volume_roots):
 	"""layout of the first readable manifest among the volumes ('root' when none can be read)."""
 	for volume_root in volume_roots:
 		try:
-			return read_manifest(os.path.join(volume_root, DIFF_DIR_NAME, 'manifest')).get('layout', 'root')
+			return read_manifest(_patch_file(volume_root, 'manifest')).get('layout', 'root')
 		except (OSError, RuntimeError):
 			continue
 	return 'root'
@@ -10792,7 +11422,7 @@ def process_load_diff_image(load_diff_image, src_paths, dest_paths, dest_image, 
 		force=False, max_workers=multiprocessing.cpu_count(), verbose=False, dd=False):
 	"""Mount every -siff volume and apply the patch: a disk patch to -d DISK (or one path), a
 	single-filesystem patch to -di IMG, -d DIR, or a single positional path."""
-	images = expand_paths(load_diff_image)
+	images = _path_words(load_diff_image)
 	if not images:
 		raise RuntimeError(f'Incomplete patch: no patch image found for {load_diff_image}')
 	volume_roots = [_mount_single_fs_image(image, True, mount_points, loop_devices) for image in images]
@@ -10800,7 +11430,7 @@ def process_load_diff_image(load_diff_image, src_paths, dest_paths, dest_image, 
 	if _patch_layout(volume_roots) == 'disk':
 		if dest_image:
 			raise RuntimeError('Invalid arguments: disk patches take the target disk with -d (or a single path), not -di')
-		targets = expand_paths(dest_paths) if dest_paths else expand_paths(src_paths or [])
+		targets = _path_words(dest_paths or src_paths)
 		if len(targets) != 1 or os.path.isdir(targets[0]):
 			raise RuntimeError(f'Invalid arguments: a disk patch needs exactly one target disk (block device or disk image file), got {dest_paths or src_paths}')
 		return apply_disk_patch(volume_roots, targets[0], mount_points, loop_devices, force=force, max_workers=max_workers,
@@ -10811,7 +11441,7 @@ def process_load_diff_image(load_diff_image, src_paths, dest_paths, dest_image, 
 		target_root = _mount_single_fs_image(dest_image, False, mount_points, loop_devices)
 		store_note = False
 	else:
-		targets = expand_paths(dest_paths) if dest_paths else expand_paths(src_paths or [])
+		targets = _path_words(dest_paths or src_paths)
 		if len(targets) != 1 or not os.path.isdir(targets[0]):
 			raise RuntimeError(f'Invalid arguments: -siff needs exactly one existing target directory, got {dest_paths or src_paths}')
 		target_root = os.path.abspath(targets[0])
@@ -10856,7 +11486,7 @@ def _validate_diff_args(get_diff_image, load_diff_image, force_apply, src_path, 
 	if dd:
 		if src_image or dest_image:
 			raise RuntimeError('Invalid arguments: -dd -diff takes the new disk as a path and the old disk with -d (no -si / -di)')
-		if get_diff_image not in (None, 'auto') and os.path.lexists(os.path.expanduser(get_diff_image)):
+		if get_diff_image not in (None, 'auto') and os.path.lexists(get_diff_image):
 			# The output must not exist, so an existing path is the new disk argparse took as the patch name.
 			print(f"Note: -diff value {get_diff_image} exists; using it as the new disk and generating the patch name")
 			src_path = [get_diff_image] + src_path
@@ -10866,7 +11496,7 @@ def _validate_diff_args(get_diff_image, load_diff_image, force_apply, src_path, 
 		if len(dest_paths) != 1:
 			raise RuntimeError(f'Invalid arguments: -dd -diff needs exactly one old disk (-d), got {len(dest_paths)}')
 		return get_diff_image, src_path
-	if get_diff_image not in (None, 'auto') and os.path.isdir(os.path.expanduser(get_diff_image)):
+	if get_diff_image not in (None, 'auto') and os.path.isdir(get_diff_image):
 		print(f"Note: -diff value {get_diff_image} is an existing directory; using it as the source and generating the patch name")
 		src_path = [get_diff_image] + src_path
 		get_diff_image = 'auto'
@@ -11338,15 +11968,17 @@ def _unescape_mount(text):
 	return re.sub(r'\\([0-7]{3})', lambda match: chr(int(match.group(1), 8)), text)
 
 def _mountinfo_entries(mountinfo_path='/proc/self/mountinfo'):
-	"""Parsed mountinfo lines (an empty list when the file cannot be read)."""
+	"""Parsed mountinfo lines (an empty list when the file cannot be read), split as the kernel writes them: a line ends at a
+	newline alone, a field at one space. Those two (a tab and a backslash too) are escaped in a mount's source and mount point;
+	any other blank there is part of the name."""
 	entries = []
 	try:
-		f = open(mountinfo_path, encoding='utf-8', errors='surrogateescape')
+		f = open(mountinfo_path, encoding='utf-8', errors='surrogateescape', newline='\n')
 	except OSError:
 		return entries
 	with f:
 		for line in f:
-			fields = line.split()
+			fields = line.rstrip('\n').split(' ')
 			if '-' not in fields or len(fields) < 7:
 				continue
 			try:
@@ -11371,15 +12003,19 @@ def _device_number(device):
 
 def _entry_matches(entry, devnum, device):
 	"""A mountinfo entry belongs to device: same device number, or (btrfs and other filesystems with
-	anonymous device numbers) the same source device path."""
+	anonymous device numbers) the same source device path. A FUSE mount by its number alone (fuseblk has its device's): its
+	source is a name that whoever mounted it chose."""
 	if entry['devnum'] == devnum:
 		return True
-	return bool(device) and entry['source'].startswith('/') and os.path.realpath(entry['source']) == os.path.realpath(device)
+	return (bool(device) and entry['source'].startswith('/') and not entry.get('fstype', '').startswith('fuse')
+		and os.path.realpath(entry['source']) == os.path.realpath(device))
 
 def _live_mount(devnum, entries, device=''):
-	"""(mount point, read_only) of the mount that shows device's whole filesystem (root '/'), or (None, False)."""
-	for entry in entries:
-		if entry['root'] == '/' and _entry_matches(entry, devnum, device):
+	"""(mount point, read_only) of the visible mount (_hidden_mounts) that shows device's whole filesystem (root '/'), or
+	(None, False)."""
+	hidden = _hidden_mounts(entries)
+	for index, entry in enumerate(entries):
+		if index not in hidden and entry['root'] == '/' and _entry_matches(entry, devnum, device):
 			return entry['mount_point'], 'ro' in entry['options']
 	return None, False
 
@@ -11394,6 +12030,28 @@ def _is_mount_point(path):
 		return True
 	real = os.path.realpath(path)
 	return any(entry['mount_point'] == real for entry in _mountinfo_entries())
+
+def _mount_directory(mount_points):
+	"""A new directory to mount an image or a partition on, added to mount_points. It lies in a directory of its own that only
+	the runner can enter (mkdtemp's, 0700), which no mount covers: whatever the mounted filesystem holds, and whatever mode
+	its root has, nobody but the runner and root reaches it while the run lasts. It has that directory's name: an exclude
+	pattern is matched against the whole path of a file in a mounted source, so no word of hpcp's own may stand in it."""
+	above = os.path.realpath(tempfile.mkdtemp())
+	mount_point = os.path.join(above, os.path.basename(above))
+	os.mkdir(mount_point)
+	mount_points.append(mount_point)
+	return mount_point
+
+def _mount_directories(mount_points):
+	"""mount_points, and the directory each lies in (_mount_directory: it has the same name): what this run leaves in a tree it
+	lists."""
+	points = [point.rstrip(os.sep) for point in mount_points]
+	return points + [above for above, name in map(os.path.split, points) if os.path.basename(above) == name]
+
+def _remove_mount_directory(mount_point):
+	"""Remove a mount point of _mount_directory that nothing is mounted on, with the directory it lies in."""
+	for directory in _mount_directories([mount_point]):
+		os.rmdir(directory)
 
 def _hidden_mounts(entries):
 	"""Indexes (into entries) of the mounts path lookup does not reach, so the files at their mount point are not theirs.
@@ -11627,10 +12285,13 @@ def _fs_identity_commands(fs_type, device, uuid=None, label=None):
 	"""argv lists that set a filesystem's UUID and / or label on an unmounted device.
 
 	uuid / label None leave the value alone; label '' clears it. Returns None when fs_type
-	cannot have a requested value set without recreating it. dd mode's delayed UUID
+	cannot have a requested value set without recreating it, or its tool cannot be given it. dd mode's delayed UUID
 	commands (write_partition_info) come from this table too; a FAT volume ID is never one of them
 	(mkfs.vfat -i sets it there), and only _run_identity_commands knows _FAT_SERIAL_WRITER.
 	"""
+	if fs_type == 'xfs' and "'" in (uuid or '') + (label or ''):
+		# xfs_admin takes no apostrophe in a value; the other tools do.
+		return None
 	commands = []
 	if uuid:
 		if fs_type in ('ext2', 'ext3', 'ext4'):
@@ -11756,7 +12417,7 @@ def _identity_command_list(changes, layout, disk_device):
 
 def _attach_disk(path, read_only, loop_devices):
 	"""Block device for path: itself when it is one, else a loop device over the disk-image file."""
-	path = os.path.abspath(os.path.expanduser(path))
+	path = os.path.abspath(path)
 	if pathlib.Path(path).resolve().is_block_device():
 		return os.path.realpath(path)
 	if not os.path.isfile(path):
@@ -11772,23 +12433,23 @@ def _release_mount(mount_point, mount_points):
 		run_command_in_multicmd_with_path_check(['umount', path], strict=False)
 	if not _is_mount_point(path):
 		try:
-			os.rmdir(path)
+			_remove_mount_directory(path)
 		except OSError:
 			pass
 		if path in mount_points:
 			mount_points.remove(path)
 
-def _mount_partition(device, read_only, mount_points, entries):
+def _mount_partition(device, read_only, mount_points):
 	"""Mount point (with a trailing separator) showing exactly device's filesystem, or None.
 
 	A partition that is already mounted is bind-mounted (non-recursively) from its live mount,
 	so filesystems mounted below it stay out of view; otherwise it is mounted directly
-	(read-only with _ro_mount_options). Nothing is recorded in ERRORS: a partition the kernel
-	cannot mount is an expected answer, and the caller decides what it means.
+	(read-only with _ro_mount_options). The mounts are read here, not when the run began: hashing raw areas can
+	take hours, and a partition unmounted meanwhile is mounted directly. Nothing is recorded in ERRORS: a partition
+	the kernel cannot mount is an expected answer, and the caller decides what it means.
 	"""
-	live, _ = _live_mount(_device_number(device), entries, device)
-	mount_point = tempfile.mkdtemp()
-	mount_points.append(mount_point)
+	live, _ = _live_mount(_device_number(device), _mountinfo_entries(), device)
+	mount_point = _mount_directory(mount_points)
 	error_count = len(ERRORS)
 	if live:
 		run_command_in_multicmd_with_path_check(['mount', '--bind', live, mount_point], quiet=True)
@@ -11854,13 +12515,13 @@ def _partition_changes(new_root, old_root, mount_points, devices, exclude, full_
 	devices: (new device, old device) of the partition, whose live mounts may show this run's paths (see _live_excludes); () when there are none.
 	scan: compute_changes' scan dict (see _rows_to_recheck).
 	Names are compared by exact case in every section: a case-only rename is a delete plus an add."""
-	internal = _inside_excludes(mount_points, (new_root, old_root))
+	internal = _inside_excludes(_mount_directories(mount_points), (new_root, old_root))
 	# A live mount of the partition (the whole filesystem, a btrfs subvolume or a bound directory) holds the (empty)
 	# directories of this run's other temp mount points, and may hold the disk images this run compares (the old
 	# golden image on the new golden). mountinfo is read now: hpcp's own mounts of both sides exist.
 	entries = _mountinfo_entries() if devices else []
 	for root, device in zip((new_root, old_root), devices):
-		internal |= _live_excludes(root, device, list(mount_points) + list(input_files), entries)
+		internal |= _live_excludes(root, device, _mount_directories(mount_points) + list(input_files), entries)
 	new_map, base_map = build_rooted_maps(new_root, old_root, frozenset(exclude or ()) | internal, max_workers, parallel_file_listing)
 	new_map, base_map = _drop_lost_found(new_map), _drop_lost_found(base_map)
 	if any(_is_reserved_key(key) for key in new_map):
@@ -11949,13 +12610,13 @@ def process_get_disk_diff_image(src_paths, dest_paths, output, mount_points, loo
 	patch path, or None when the disks do not differ (no image is created).
 	"""
 	_refuse_root_exclude(exclude)
-	sources, bases = expand_paths(src_paths or []), expand_paths(dest_paths or [])
+	sources, bases = _path_words(src_paths), _path_words(dest_paths)
 	if len(sources) != 1 or len(bases) != 1:
 		raise RuntimeError(f'Invalid arguments: -dd -diff needs exactly one new disk and one old disk (-d), got {src_paths} and {dest_paths}')
 	new_name, base_name = os.path.basename(sources[0]), os.path.basename(bases[0])
 	if not output or output == 'auto':
 		output = f'DIFF_{new_name}_TO_{base_name}_{int(time.time())}.img'
-	output = os.path.abspath(os.path.expanduser(output))
+	output = os.path.abspath(output)
 	if os.path.lexists(output):
 		raise RuntimeError(f'Diff image error: output {output} already exists')
 	new_disk = _attach_disk(sources[0], True, loop_devices)
@@ -11998,8 +12659,8 @@ def process_get_disk_diff_image(src_paths, dest_paths, output, mount_points, loo
 		new_part, old_part = new_layout['parts'][number], old_layout['parts'][number]
 		kind = _default_kind(new_part)
 		if kind == 'fs':
-			new_root = _mount_partition(new_part['device'], True, mount_points, entries)
-			old_root = _mount_partition(old_part['device'], True, mount_points, entries)
+			new_root = _mount_partition(new_part['device'], True, mount_points)
+			old_root = _mount_partition(old_part['device'], True, mount_points)
 			if new_root and old_root:
 				scan = {}
 				rows = _partition_changes(new_root, old_root, mount_points, (new_part['device'], old_part['device']), exclude, full_hash, max_workers, parallel_file_listing,
@@ -12017,7 +12678,7 @@ def process_get_disk_diff_image(src_paths, dest_paths, output, mount_points, loo
 						_release_mount(root, mount_points)
 				failed = ' and '.join(side for side, root in (('new', new_root), ('old', old_root)) if not root)
 				print(f"Warning: partition {number} ({new_part['fs_type']}) could not be mounted on the {failed} side; comparing it as a raw area", file=sys.stderr)
-				_refuse_raw_in_use(number, disks, entries, swaps)
+				_refuse_raw_in_use(number, disks, _mountinfo_entries(), _swap_devices())
 				kind = 'raw'
 				add_raw(number)
 		kinds[number] = kind
@@ -12048,8 +12709,7 @@ def process_get_disk_diff_image(src_paths, dest_paths, output, mount_points, loo
 	_check_raw_fits_a_volume([raw[2] for raw in raws], init_size, dest_image_size)
 	if os.geteuid() != 0:
 		print("Warning: creating a patch image usually needs root privileges (loop devices, mkfs, mount)", file=sys.stderr)
-	target_mount_point = tempfile.mkdtemp()
-	mount_points.append(target_mount_point)
+	target_mount_point = _mount_directory(mount_points)
 	_claim_volume_names(output, count)
 	volume_roots = create_image(output, target_mount_point, loop_devices, [], mount_points, max_workers=max_workers,
 		dest_image_size=dest_image_size, init_size=init_size)
@@ -12106,22 +12766,66 @@ def _check_disk_entries(meta, disk_rows):
 		if str(size) != recorded or 'size' in fields and fields['size'].new != recorded:
 			raise RuntimeError(f'Patch format error: raw area {name} is {size} bytes; the disk table records {recorded} for partition {number}')
 
-def _refuse_if_image_in_use(image):
-	"""Refuse an image-file target that is already attached to any loop device.
-
-	A second read-write loop over the same file would leave the first one's page cache stale, and
-	swap or a dm/LVM/md holder on the first one would not be seen as in use.
-	"""
+def _loops_of(image):
+	"""The loop devices image (a file) is attached to."""
 	error_count = len(ERRORS)
 	try:
-		output = run_command_in_multicmd_with_path_check(['losetup', '-j', image], quiet=True, extra_env=_C_LOCALE)
+		output = run_command_in_multicmd_with_path_check(['losetup', '-j', os.path.join(os.curdir, image)], quiet=True, extra_env=_C_LOCALE)
 	finally:
 		del ERRORS[error_count:]
-	for line in output:
-		loop = line.partition(':')[0].strip()
-		if not loop:
-			continue
-		raise RuntimeError(f'Disk in use: {image} is attached as {loop}; detach it (losetup -d {loop}) or apply the patch to {loop}')
+	return [loop for loop in (line.partition(':')[0].strip() for line in output) if loop]
+
+def _refuse_if_image_in_use(image, timeout=5):
+	"""Refuse an image file this run would write that is attached to a loop device already (a mount of it, a run still going or
+	killed, this run's own source).
+
+	A second read-write loop over the same file would leave the first one's page cache stale, a filesystem mounted through
+	both is lost, and swap or a dm/LVM/md holder on the first one would not be seen as in use. Neither the kernel nor losetup
+	refuses it. One detached just now stays attached for as long as udev still reads it, so it is asked again for up to
+	timeout seconds (on an idle VM half of them were still there at the first look, for 0.03 s at most; 5 s is for a host
+	under load).
+	"""
+	deadline = time.time() + timeout
+	while True:
+		loops = _loops_of(image)
+		if not loops:
+			return
+		if time.time() >= deadline:
+			raise RuntimeError(f'Disk in use: {image} is attached as {loops[0]}; nothing written: detach it once nothing uses it '
+				f'(losetup -d {loops[0]}), or name {loops[0]} in its place')
+		_udev_settle()
+		time.sleep(0.1)
+
+def _refuse_dd_destination(source, dest_path):
+	"""Refuse a -dd destination this run could only destroy, before anything of it is written: the source itself (under any
+	name, a loop device it is attached to, or one of the two a partition of the other), and a disk or an image in use. The
+	kernel answers for a disk's partitions, as it does for mkfs, which comes only after the partition table is gone
+	(_exclusive_open)."""
+	if not os.path.exists(dest_path):
+		return
+	def is_disk(path):
+		return pathlib.Path(path).resolve().is_block_device()
+	def nodes(path):
+		"""The nodes of a disk and of its partitions, or of those an image file is attached to. (A file has none of its own: sysfs
+		would be asked by its base name, and the image of a disk may bear that disk's.)"""
+		return {node for disk in ([path] if is_disk(path) else _loops_of(path)) for node in (os.path.realpath(disk), *_partition_devices(disk).values())}
+	if not is_disk(dest_path):
+		if os.path.samefile(source, dest_path):
+			raise RuntimeError(f'Invalid arguments: the destination {dest_path} is the source; nothing written')
+		_refuse_if_image_in_use(dest_path)
+		return
+	if nodes(source) & nodes(dest_path):
+		raise RuntimeError(f'Invalid arguments: the destination {dest_path} and the source {source} are one disk; nothing written')
+	held = []
+	for device in get_partitions(dest_path) or [dest_path]:
+		try:
+			os.close(_exclusive_open(device))
+		except OSError as e:
+			if e.errno == errno.EBUSY:  # any other error is sgdisk's or mkfs's to say
+				held.append(device)
+	if held:
+		raise RuntimeError(f"Disk in use: {', '.join(held)} {'is' if len(held) == 1 else 'are'} mounted, active swap or held (LVM, md, dm), "
+			'in this or another mount namespace; nothing written')
 
 _BLKRRPART = 0x125f
 # Identity tools that fail while hpcp holds their partition O_EXCL (found by
@@ -12280,13 +12984,11 @@ def apply_disk_patch(volume_roots, target, mount_points, loop_devices, force=Fal
 	meta, sections, volume_roots = _load_patch(volume_roots, volume_names)
 	if meta.get('layout') != 'disk':
 		raise RuntimeError('Invalid arguments: this is a single-filesystem patch; apply it to a directory or a filesystem image')
-	disk_rows = read_disk_tsv(os.path.join(volume_roots[0], DIFF_DIR_NAME, meta['disk']))
+	disk_rows = read_disk_tsv(_patch_file(volume_roots[0], meta['disk']))
 	_check_disk_entries(meta, disk_rows)
 	fs_types = {row.number: row.old for row in disk_rows if row.kind == 'part' and row.field == 'fs_type'}
-	target = os.path.abspath(os.path.expanduser(target))
+	target = os.path.abspath(target)
 	entries = _mountinfo_entries()
-	if not pathlib.Path(target).resolve().is_block_device():
-		_refuse_if_image_in_use(target)
 	disk = _attach_disk(target, False, loop_devices)
 	pttype = _partition_table_type(disk)
 	if not pttype:
@@ -12340,7 +13042,7 @@ def apply_disk_patch(volume_roots, target, mount_points, loop_devices, force=Fal
 		roots = {}
 		for name, _, _ in sections:
 			part = layout['parts'][int(name[len('part'):])]
-			root = _mount_partition(part['device'], False, mount_points, entries)
+			root = _mount_partition(part['device'], False, mount_points)
 			if root is None:
 				raise RuntimeError(f"Disk layout mismatch: partition {name[len('part'):]} ({part['fs_type']}) cannot be mounted read-write; nothing applied")
 			roots[name] = root
@@ -12513,6 +13215,18 @@ def _covered_directories(src_paths, dests, dest_image=False, exclude=None, max_w
 			covered.update(_landings(os.path.abspath(folder), by_source))
 	return covered
 
+def _without_excluded_destinations(dests, exclude):
+	"""The destinations that -rme cleans: dests without those that exclude itself fits, as it is written (/backup/ or /back* for
+	-d /backup/): all that is there stays, and a note says so. /backup, which only keeps the copy out of itself, or a folder that a
+	destination lies in, leaves it to be cleaned: who mirrors into it wants the extras gone."""
+	cleaned = []
+	for dest in dests:
+		if is_excluded(dest, exclude):
+			_line(f'Destination path excluded: {dest} is excluded: -rme removes nothing there\n', sys.stdout, note=True)
+		else:
+			cleaned.append(dest)
+	return cleaned
+
 def remove_extra_dirs(src_paths, dests,exclude=None,dest_image=False,keep=(),dest_roots=None,named=None,covered=None):
 	"""
 	Removes extra directories in destination that are not present in the source paths.
@@ -12534,9 +13248,6 @@ def remove_extra_dirs(src_paths, dests,exclude=None,dest_image=False,keep=(),des
 	for d in dests:
 		if len(d) > 4096:
 			eprint(f'Destination path length error: {d} is too long')
-		elif exclude and is_excluded(d,exclude):
-			# A note: an excluded destination is left alone, as asked.
-			print(f'Destination path excluded: {d} is excluded', file=sys.stderr)
 		else:
 			newDests.append(d)
 	too_long = any(len(d) > 4096 for d in dests)
@@ -12568,6 +13279,7 @@ def remove_extra_dirs(src_paths, dests,exclude=None,dest_image=False,keep=(),des
 		boundary = _filesystem_boundary(dest, dest_roots[os.path.abspath(dest)][0], visible_mounts)
 		dest_root = os.path.abspath(dest)
 		dest_prefix = dest_root.rstrip(os.sep) + os.sep
+		words = _in_words_of(dest, exclude)
 		def keep_holding(path):
 			# Another filesystem is in it: it, and the directories holding it, are not extra (up to the destination,
 			# '/' too: dirname('/') is '/').
@@ -12585,7 +13297,8 @@ def remove_extra_dirs(src_paths, dests,exclude=None,dest_image=False,keep=(),des
 				# No trailing separator: excludes match a directory as the listing does ('*/cache').
 				dest_dir_path = os.path.join(dirpath, dirname)
 				# The walk already pruned excluded parents: only the directory's own source path is left to check.
-				if exclude and (is_excluded(dest_dir_path,exclude) or _excluded_at_source(os.path.abspath(dest_dir_path), mapping, exclude, parents_checked=True, excluded_roots=excluded_roots)):
+				if exclude and (is_excluded(dest_dir_path, words, True)
+						or _excluded_at_source(os.path.abspath(dest_dir_path), mapping, exclude, parents_checked=True, excluded_roots=excluded_roots)):
 					print(f"Skipping excluded directory: {dest_dir_path}")
 					continue
 				# A mount point first, by name (an lstat of it would reach the mounted filesystem: a dead NFS server hangs).
@@ -12631,7 +13344,7 @@ def remove_extra_dirs(src_paths, dests,exclude=None,dest_image=False,keep=(),des
 			del extraDirs[path]
 	# Once the walks have entered them all (one on another device then is no longer here).
 	for _, name in extraDirs.values():
-		print(f"Deleting extra directory: {name}")
+		print(f"Deleting extra directory: {_printable_path(name)}")
 	# Deepest first, by descriptors from each pinned destination root without following symlinks (_remove_listed_files), with
 	# the removal's line.
 	ordered = sorted(extraDirs, key=lambda path: (-len(pathlib.Path(path).parts), path))
@@ -12720,6 +13433,11 @@ def _directory_sources(mapping):
 	"""The directory sources of _src_to_dest_map's mapping: what -rme cleans below when a source came from a list."""
 	return [(src_abs, actual_dests) for src_abs, actual_dests in mapping if os.path.isdir(src_abs) and not os.path.islink(src_abs)]
 
+class _TakesContents(str):
+	"""A destination that takes what the run's one directory source holds, though neither was given a slash (hpcp src -d out): each -d
+	of several says so for itself (get_dest_from_path), and _source_dest reads it."""
+	__slots__ = ()
+
 def _source_dest(src, dest, dest_image=False):
 	"""Where source src lands for destination dest, as an absolute path: the one rule the copy and -rme share.
 	See _src_to_dest_map for the layouts; a source from a list lands at dest/<its landing> (_ListedSource)."""
@@ -12730,7 +13448,7 @@ def _source_dest(src, dest, dest_image=False):
 	# basename respects trailing separators: 'src/' -> '', 'src' -> 'src'. '.' and '..' give no name to land under either:
 	# their contents land in the destination, and a landing never leaves it.
 	sourceFolderName = os.path.basename(src)
-	if os.path.basename(dest) == '' and sourceFolderName not in ('', os.curdir, os.pardir):
+	if os.path.basename(dest) == '' and not isinstance(dest, _TakesContents) and sourceFolderName not in ('', os.curdir, os.pardir):
 		return os.path.abspath(os.path.join(dest, sourceFolderName))
 	return os.path.abspath(dest)
 
@@ -12769,8 +13487,8 @@ def _excluded_roots(mapping, exclude):
 def _excluded_at_source(dest_path, mapping, exclude, parents_checked=False, excluded_roots=None):
 	"""True when dest_path is the copy of a source path that exclude leaves out: that path, or a directory above it
 	below its source root (parents_checked: the caller already pruned those), or the source root itself as the copy
-	names it (_listed_root: '*/cache/' matches a directory root, '*/cache' does not). -e names source paths: an
-	absolute pattern never matches the destination side itself. mapping: _src_to_dest_map's result; excluded_roots:
+	names it (_listed_root: '*/cache/' matches a directory root, '*/cache' does not). -e names source paths here: a pattern that
+	names one of the destination is its caller's. mapping: _src_to_dest_map's result; excluded_roots:
 	_excluded_roots' result, when the caller has it. When several sources share a destination and one is excluded,
 	any path there may be its copy, and is kept."""
 	if not exclude:
@@ -12785,7 +13503,7 @@ def _excluded_at_source(dest_path, mapping, exclude, parents_checked=False, excl
 				return True
 			source = os.path.normpath(os.path.join(src_abs, os.path.relpath(dest_path, actual_dest)))
 			parts = (source,) if parents_checked else _path_and_parents(source, stop=src_abs)
-			if source != src_abs and any(is_excluded(part, exclude) for part in parts):
+			if source != src_abs and any(is_excluded(part, exclude, parents_checked or part != source) for part in parts):
 				return True
 	return False
 
@@ -12907,7 +13625,7 @@ def remove_extra_files(total_file_list, dests,max_workers,verbose,files_per_job,
 			for dest in dests:
 				dest_abs_root = os.path.abspath(dest)
 				# A filesystem mounted below the destination is left alone, as rsync -x: not even listed.
-				dest_file_list, links, _, _ = get_file_list(dest, max_workers=max_workers, exclude=exclude, parallel_file_listing=parallel_file_listing,
+				dest_file_list, links, _, _ = get_file_list(dest, max_workers=max_workers, exclude=_in_words_of(dest, exclude), parallel_file_listing=parallel_file_listing,
 					boundary=_filesystem_boundary(dest, dest_roots[dest_abs_root][0], visible_mounts))
 				actual = {os.path.abspath(p) for p in dest_file_list}
 				link_paths = {os.path.abspath(p) for p in links}
@@ -12936,7 +13654,7 @@ def remove_extra_files(total_file_list, dests,max_workers,verbose,files_per_job,
 		else:
 			for dest in dests:
 				listed_root = os.path.abspath(dest)
-				dest_file_list,links,_ ,_ = get_file_list(dest, max_workers=max_workers,exclude=exclude,parallel_file_listing=parallel_file_listing,
+				dest_file_list,links,_ ,_ = get_file_list(dest, max_workers=max_workers,exclude=_in_words_of(dest, exclude),parallel_file_listing=parallel_file_listing,
 					boundary=_filesystem_boundary(dest, dest_roots[listed_root][0], visible_mounts))
 				dest_trimmed = trim_paths(dest_file_list,dest)
 				dest_trimmed.update(trim_paths(links,dest))
@@ -12964,7 +13682,7 @@ def remove_extra_files(total_file_list, dests,max_workers,verbose,files_per_job,
 		print('-'*80)
 		print("Files in dest but not in src:")
 		for file in inDestNotInSrc:
-			print(file)
+			print(_printable_path(file))
 		print('-'*80)
 		if len(inDestNotInSrc) == 0:
 			if not unknown_lists:
@@ -12986,11 +13704,20 @@ def remove_extra_files(total_file_list, dests,max_workers,verbose,files_per_job,
 			print(f"Time taken to remove extra files: {endTime-start_time:0.4f} seconds")
 
 #%% ---- Main Helper Functions ----
-def mount_src_image(src_images: list,src_paths: list,mount_points: list,loop_devices: list):
+def mount_src_image(src_images: list,src_paths: list,mount_points: list,loop_devices: list,left_out: list = None):
+	"""Mount every partition of src_images read-only, its mount point added to src_paths; returns the images' names, joined.
+	left_out (a list) is given each image that is not there and each filesystem that cannot be mounted: a source the copy does
+	without, as one that is not there (hpcp())."""
+	left_out = [] if left_out is None else left_out
+	def skip(partition, when=''):
+		print(f"Partition {partition} cannot be mounted{when}, skipping")
+		if _probe_fs_type(partition, '-u', 'filesystem'):
+			left_out.append(partition)
 	src_str = ''
 	for src in src_images:
 		if not os.path.exists(src):
-			eprint(f"Source image not found: {src} does not exist")
+			eprint(f"Source image not found: {src} does not exist{_expand_hint(src)}")
+			left_out.append(src)
 			continue
 		src_str += f"{os.path.basename(src)}-"
 		# we will mount the all image all partitions to seperate temorary folders and add them to src_paths
@@ -13002,10 +13729,10 @@ def mount_src_image(src_images: list,src_paths: list,mount_points: list,loop_dev
 			partitions = [loop_device_dest]
 		for partition in partitions:
 			try:
-				target_mount_point = tempfile.mkdtemp()
-				mount_points.append(target_mount_point)
+				target_mount_point = _mount_directory(mount_points)
 				print(f"Mounting {partition} at {target_mount_point}")
-				run_command_in_multicmd_with_path_check(["mount","-o","ro",partition,target_mount_point],strict=False)
+				# read-only, an xfs with nouuid: an image of a filesystem that is mounted here has its UUID
+				run_command_in_multicmd_with_path_check(_dd_source_mount_command(partition, target_mount_point),strict=False)
 				# verify mount 
 				if os.path.ismount(target_mount_point):
 					src_paths.append(target_mount_point + os.path.sep)
@@ -13019,28 +13746,31 @@ def mount_src_image(src_images: list,src_paths: list,mount_points: list,loop_dev
 						# Wait for user input with a 5 second timeout
 						inStr = multiCMD.input_with_timeout_and_countdown(5)
 					if (not inStr) or inStr.lower().startswith('s'):
-						print(f"Partition {partition} cannot be mounted, skipping")
+						skip(partition)
 						continue
 					elif inStr.lower().startswith('f'):
 						fix_fs(partition)
-						run_command_in_multicmd_with_path_check(["mount","-o","ro",partition,target_mount_point],strict=False)
+						run_command_in_multicmd_with_path_check(_dd_source_mount_command(partition, target_mount_point),strict=False)
 						if os.path.ismount(target_mount_point):
 							src_paths.append(target_mount_point + os.path.sep)
 						else:
-							print(f"Partition {partition} cannot be mounted after fixing, skipping")
+							skip(partition, ' after fixing')
 							continue
 					else:
 						print("Exiting")
 						raise RuntimeError("User requested stop: Exiting due to mount error")
+			except RuntimeError:
+				raise  # the operator's n
 			except Exception as e:
 				eprint(f"Source image mount error: Error mounting partition {partition}, skipping")
 				print(e)
+				left_out.append(partition)
 				continue
 	return src_str.strip('-')
 
-def _present_sources(src_paths, exclude=None):
+def _present_sources(src_paths, exclude=None, absent=None):
 	"""(the sources that are there, the ones that are not, each reported). An excluded name that is not there is left out, as
-	it would be if it were."""
+	it would be if it were: absent (a list) is given it."""
 	# lstat: a dangling symlink is a source like any other, copied as a link (find lists them).
 	found, missing = [], []
 	for src in src_paths:
@@ -13049,18 +13779,20 @@ def _present_sources(src_paths, exclude=None):
 			found.append(src)
 		except OSError as e:
 			if exclude and is_excluded(os.path.abspath(src), exclude):
+				if absent is not None:
+					absent.append(src)
 				continue
 			missing.append(src)
 			if isinstance(e, (FileNotFoundError, NotADirectoryError)):
-				eprint(f"Source path not found: {src} does not exist")
+				eprint(f"Source path not found: {src} does not exist{_expand_hint(src)}")
 			else:
 				# Nobody could look: it may well be there.
 				eprint(f"Source path not found: {src} cannot be reached ({e.strerror})")
 	return found, missing
 
-def verify_src_path(src_paths: list, exclude=None):
-	"""Keep the sources that are there; returns those that are not."""
-	src_paths[:], missing = _present_sources(src_paths, exclude)
+def verify_src_path(src_paths: list, exclude=None, absent=None):
+	"""Keep the sources that are there; returns those that are not (absent: _present_sources)."""
+	src_paths[:], missing = _present_sources(src_paths, exclude, absent)
 	if len(src_paths) == 0:
 		raise RuntimeError("No source paths: No source paths specified, exiting")
 	return missing
@@ -13068,8 +13800,11 @@ def verify_src_path(src_paths: list, exclude=None):
 # True once this run read stdin as a list: stdin can then neither answer a prompt nor say whether a person is there.
 _STDIN_HELD_LIST = False
 
+class _Declined(RuntimeError):
+	"""A removal's question that got no yes (_confirm)."""
+
 def _confirm(question, stop):
-	"""Ask question (y/n); anything but yes raises a 'User requested stop' with stop as its text. From stdin at a
+	"""Ask question (y/n); anything but yes raises a 'User requested stop' (_Declined) with stop as its text. From stdin at a
 	terminal; when stdin held the list (find ... | hpcp -rme), from /dev/tty. With neither, the same stop, saying why. A stop
 	not acted on yet is, first: no question is asked of a run that was stopped."""
 	_check_stop()
@@ -13080,21 +13815,24 @@ def _confirm(question, stop):
 				tty.write((question + '\n').encode())
 				answer = tty.readline().decode(errors='replace')
 		except OSError as e:
-			raise RuntimeError(f"User requested stop: {stop} as stdin held the source list and no terminal can be opened to ask ({e.strerror}); "
+			raise _Declined(f"User requested stop: {stop} as stdin held the source list and no terminal can be opened to ask ({e.strerror}); "
 				"run it at a terminal, or give the list with -sfl FILE")
 	else:
 		if not sys.stdin.isatty():
-			raise RuntimeError(f"User requested stop: {stop} as stdin is not a tty")
+			raise _Declined(f"User requested stop: {stop} as stdin is not a tty")
 		print(question)
-		answer = input()
+		try:
+			answer = input()
+		except EOFError:  # (Ctrl-D)
+			answer = ''
 	if not answer.lower().startswith('y'):
-		raise RuntimeError(f"User requested stop: {stop}")
+		raise _Declined(f"User requested stop: {stop}")
 
 def _read_list_entries(file_list, stored=False):
 	"""A list's non-empty entries as (names in order, exact). Bytes through os.fsdecode, so any file name works under any
 	locale. Data holding a NUL byte is NUL-separated (find -print0, fd -0: a path cannot hold one) and exact; otherwise
-	lines split on \\n alone, without a trailing \\r. A missing list file is reported and gives no entries. stored: a list
-	hpcp wrote (-fl): always lines, and a \\r stays (a name may end in one; the callers strip)."""
+	lines split on \\n alone, a trailing \\r kept (a name may end in one). A missing list file is reported and gives no entries.
+	stored: a list hpcp wrote (-fl): always lines."""
 	file_list_value = '' if file_list is None else str(file_list)
 	if file_list_value in ('-', '/dev/stdin'):
 		global _STDIN_HELD_LIST
@@ -13109,7 +13847,7 @@ def _read_list_entries(file_list, stored=False):
 		with open(file_list_value, 'rb') as f:
 			data = f.read()
 	exact = b'\0' in data and not stored
-	names = data.split(b'\0') if exact else [line[:-1] if line.endswith(b'\r') and not stored else line for line in data.split(b'\n')]
+	names = data.split(b'\0' if exact else b'\n')
 	def decode(name):
 		try:
 			return os.fsdecode(name)
@@ -13149,21 +13887,60 @@ def _sources_text(src_paths):
 def _has_listed(src_paths):
 	return any(isinstance(src, _ListedSource) for src in src_paths)
 
-def load_source_list(file_list):
+def load_source_list(file_list, as_named=False):
 	"""A list of sources as _ListedSources, in list order. Hand-written lines stay forgiving: a line with surrounding
-	whitespace is the exact name when that exists, else the stripped one (a NUL-separated list is exact). Entries are
-	not expanded."""
+	whitespace (a CRLF list's \\r too) is the exact name when that exists, else the name without its \\r, else the stripped one (a
+	NUL-separated list is exact). as_named (a run that removes): each line is the name it holds, whether that is there or not: the
+	stripped one can be another's. Entries are not expanded."""
 	names, exact = _read_list_entries(file_list)
 	sources = []
 	for name in names:
-		if not exact and name != name.strip() and not os.path.lexists(name):
-			name = name.strip()
+		if not (exact or as_named) and name != name.strip() and not os.path.lexists(name):
+			line = name[:-1] if name.endswith('\r') else name
+			name = line if os.path.lexists(line) else name.strip()
 			if not name:
 				continue
-		source = _ListedSource(name)
+		source = _ListedSource(_one_root(name))
 		source.landing = _list_landing(name)
 		sources.append(source)
 	return sources
+
+def _without_dot_names(src_paths, move=False):
+	"""The sources of a removal without those whose last name is '.' or '..', each reported: rm refuses both, and a shell's .* gives
+	them (bash before 5.2: EL7 to EL9), as find gives its '.'. Before _without_covered_sources, where '.' stands for all below it.
+	move: the sources of a move, without those whose last name is '..' alone, as mv refuses them; '.' is what a directory holds."""
+	refused, takes = ((os.pardir,), "a move takes no '..', as mv") if move else ((os.curdir, os.pardir), "a removal takes no '.' or '..', as rm")
+	kept = []
+	for src in src_paths:
+		if os.path.basename(src.rstrip(os.sep)) in refused:
+			eprint(f"Remove skipped: not {'moving' if move else 'removing'} {src}: {takes}; name the directory itself")
+		else:
+			kept.append(src)
+	if not kept:
+		raise RuntimeError(f"No source paths: nothing is {'moved' if move else 'removed'}")
+	return kept
+
+def _as_the_kernel_reads(src):
+	"""Source src in the one spelling that a destination (get_dest_from_path) and an exclude (format_exclude) have too, where it begins
+	with '/': '/data//out' and '/data/bin/../out' are /data/out. Where a '..' in it comes after a link, the path that the kernel finds
+	there (as cp and rm do), which is not what the text says. (_in_words_of spells the excludes as any other is written.)"""
+	named = src.rstrip(os.sep) or os.sep
+	head, name = os.path.split(named)
+	if os.pardir in src and os.pardir in named.split(os.sep) and _path_identity(os.path.abspath(named)) != _path_identity(named):
+		path = os.path.abspath(os.path.join(os.path.realpath(head), name))
+	elif os.name == 'posix' and src.startswith('/'):
+		path = os.path.normpath(src)
+	else:
+		return src
+	# (With a slash where the source gives no name to land under: '..', or one written with it.)
+	if (src != named or name in (os.curdir, os.pardir)) and not path.endswith(os.sep):
+		path += os.sep
+	if path == src:
+		return src
+	if isinstance(src, _ListedSource):
+		path = _ListedSource(path)
+		path.landing = src.landing
+	return path
 
 def _without_covered_sources(src_paths):
 	"""src_paths without a list's repeats and the entries a directory listed above them already covers (plain find lists
@@ -13533,6 +14310,27 @@ def _exclude_roots(exclude, roots):
 	"""exclude, and the paths roots (see _inside_destinations) as patterns: a listing leaves them, and all below, out."""
 	return frozenset(exclude or ()) | {glob.escape(root) for root in roots}
 
+def _without_own_image(src_paths, own, exclude):
+	"""(src_paths without a source that is one of own, exclude with the rest of own left out of each source that holds it, whether a
+	source was or held one of its files): own is this run's -di image, its files and what it is mounted on, which its own copy
+	never holds. A pattern spells a path as the walk of the source that holds it does, a source reached through a link included
+	(a list's entries by their own spelling)."""
+	spellings = {spelled(path) for path in own for spelled in (os.path.abspath, os.path.realpath)}
+	holders = {}
+	for path in spellings:
+		for parent in _path_and_parents(os.path.dirname(path)):
+			holders.setdefault(parent, []).append(path)
+	kept, left_out = [], set()
+	for src in src_paths:
+		top = os.path.abspath(src)
+		if top in spellings:
+			left_out.add(top)
+			continue
+		kept.append(src)
+		for root in {top} if isinstance(src, _ListedSource) else {top, os.path.realpath(top)}:
+			left_out.update(os.path.join(top, os.path.relpath(path, root)) for path in holders.get(root, ()))
+	return kept, _exclude_roots(exclude, left_out) if left_out else exclude, any(map(os.path.isfile, left_out))
+
 def _trim_source_paths(paths, src):
 	"""trim_paths for one source of a stored list (-fl): entries are named where the copy lands them, so a source from a
 	list keeps its tree. Paths may carry a ':<digest>' tail, so relative to the directory above src."""
@@ -13561,9 +14359,46 @@ def _stored_names(lines):
 				colon = text.find(':', colon + 1)
 	return frozenset(names)
 
+def _write_list(file_list, data):
+	"""data into file_list, whole or not at all: into a new file beside it, renamed over it (over what a link leads to), with the old
+	file's owner, group and mode. Written as it is, in place: what is no regular file, or is a stream of this process by its name
+	(/dev/stdout, a script's own log), a file this run may not write (which says so) or whose owner, group or mode it cannot give,
+	and one that lies where no file can be made or renamed."""
+	target = os.path.realpath(file_list)
+	beside = os.path.join(os.path.dirname(target), _TEMP_PREFIX + uuid.uuid4().hex)
+	old = fd = None
+	with contextlib.suppress(OSError):
+		old = os.stat(target)
+	if ((old is None or stat.S_ISREG(old.st_mode) and os.access(target, os.W_OK))
+			and not os.path.abspath(file_list).startswith(('/dev/std', '/dev/fd/', '/proc/'))):
+		try:
+			fd = os.open(beside, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_BINARY', 0), 0o666)
+		except OSError as e:
+			if old is not None and e.errno in (errno.ENOSPC, errno.EDQUOT):
+				raise  # in place, it would cost the old list and have no room for the new one
+	if fd is not None:
+		try:
+			with os.fdopen(fd, 'wb') as f:
+				f.write(data)
+				alike = old is None or os.name != 'posix'
+				if not alike:
+					with contextlib.suppress(OSError):
+						os.fchown(f.fileno(), old.st_uid, old.st_gid)
+						os.fchmod(f.fileno(), stat.S_IMODE(old.st_mode))
+						alike = True
+			if alike:
+				with contextlib.suppress(OSError):
+					os.replace(beside, target)
+					return
+		finally:
+			with contextlib.suppress(OSError):
+				os.unlink(beside)
+	with open(file_list, 'wb') as f:
+		f.write(data)
+
 def store_file_list(file_list, src_paths: list, single_thread=False, max_workers=multiprocessing.cpu_count(), verbose=False,
 					files_per_job=1, compare_file_list=False, remove_extra=False, parallel_file_listing=False, exclude=None,
-					diff_file_list=None,tar_diff_file_list = False, src_str=None,append_hash=True,full_hash=False,remove_force=False):
+					diff_file_list=None,tar_diff_file_list = False, src_str=None,append_hash=True,full_hash=False,remove_force=False,unread=0):
 	"""
 	Process a file list by performing various operations such as removing extra files, getting file lists from source paths,
 	comparing file lists, and writing the final file list to a file.
@@ -13580,6 +14415,8 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 		remove_force (bool, optional): -rf: remove the extra files without asking. Defaults to False.
 		parallel_file_listing (bool, optional): Whether to use parallel file listing. Defaults to False.
 		exclude (str, optional): A pattern to exclude files from the file list. Defaults to None.
+		unread (int, optional): How many of the run's sources (or lists of them) are missing or could not be read, each already an
+			error: a list is not written without them. Defaults to 0.
 
 	Returns:
 		None
@@ -13592,7 +14429,7 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 		if file_list not in ('-', '/dev/stdin') and not os.path.exists(file_list):
 			# Nothing is known of what belongs: every file would be extra.
 			eprint(f"File list not found: {file_list} does not exist, not removing extra files")
-			raise RuntimeError("Not removing extra files, exiting")
+			raise _Finished("Not removing extra files, exiting")
 		file_list_file = _stored_names(_read_list_entries(file_list, stored=True)[0])
 		# Not with a source from a list: the stored names keep the list's tree, and this comparison would take them all for
 		# extra.
@@ -13604,14 +14441,14 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 			print('-' * 80)
 		else:
 			print("Currently only supports removing extra files for a single src_path, given as an argument, when using file_list")
-		raise RuntimeError("Completed removing extra files, exiting")
+		raise _Finished("Completed removing extra files, exiting")
 	if compare_file_list or diff_file_list:
 		# This means we have a file_list and a src_path so we compare them
 		print(f"Comparing file list from {_sources_text(src_paths)} with {file_list}")
 		if diff_file_list == 'auto':
 			if not src_str:
 				src_str = '-'.join([os.path.basename(os.path.realpath(src)) for src in src_paths])
-			diff_file_list = f'DIFF_{src_str}_TO_{os.path.basename(os.path.realpath(file_list))}_{int(time.time())}_{"tar_" if tar_diff_file_list else ""}file_list.txt'
+			diff_file_list = _own_list_name(src_str, os.path.basename(os.path.realpath(file_list)), tar_diff_file_list)
 		workers = 1 if single_thread else max_workers
 		new_map = {}
 		for src in src_paths:
@@ -13625,21 +14462,25 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 		report_changes(_rows_from_list_entries(new_entries, base_entries, new_states), diff_file_list, tar_diff_file_list)
 	else:
 		fileList = set()
+		error_start = len(ERRORS)
 		for src in src_paths:
-			files, links, _,folders  = get_file_list(src, max_workers=max_workers, exclude=exclude,append_hash=append_hash,full_hash=full_hash,parallel_file_listing=parallel_file_listing)
+			files, links, _,folders  = get_file_list(src, max_workers=max_workers, exclude=_in_words_of(src, exclude),append_hash=append_hash,full_hash=full_hash,parallel_file_listing=parallel_file_listing)
 			fileList.update(_trim_source_paths(files, src))
 			fileList.update(_trim_source_paths(links, src))
 			fileList.update([folder_path + os.path.sep for folder_path in _trim_source_paths(folders, src)])
 			if isinstance(src, _ListedSource):
 				fileList.update(landing + os.path.sep for _, landing in _implied_parents(src))
 		print(f"Number of files: {len(fileList)}")
+		hidden = unread + sum(_is_failure(error) and not isinstance(error, _NameKept) for error in ERRORS[error_start:])
+		if hidden:
+			eprint(f'Listing error: {file_list} is not written: the {hidden} error(s) above hide a part of the tree, and a list without '
+				'it would pass for the whole (-rme); fix them, or leave those paths out (a directory by its name with -e, a source off the command line)')
+			return
 		print(f"Writing file list to {file_list}")
 		# sort the file list
 		fileList = natural_sort(fileList)
 		# Bytes, as _read_list_entries reads them: a name that is not UTF-8 goes back as it came.
-		with open(file_list, 'wb') as f:
-			for file in fileList:
-				f.write(os.fsencode(file + '\n'))
+		_write_list(file_list, b''.join(os.fsencode(file + '\n') for file in fileList))
 
 def _is_filesystem_root(path):
 	"""True when path is / itself, by device and inode (a bind mount of / too), as rm's --preserve-root checks; a
@@ -13678,6 +14519,18 @@ def process_remove(src_paths: list,single_thread = False, max_workers = multipro
 	that failed); a pool job that crashed leaves the count short, and ERRORS names it; a stop raises, with no figure, and
 	so can a killed worker (its pool breaks, and the next job handed to it raises BrokenProcessPool). Without count_bytes
 	nothing more is read than before."""
+	below = {}  # {(a directory, whether a list gave the source in it, whether from '/'): whether an exclude keeps what is in it}
+	def kept(src, path):
+		"""Whether an exclude keeps source src (path, absolute): by its own name, or by a directory it lies in: one that an absolute
+		pattern names, and for an entry of a list one that any pattern names on the way the list spells (find run -type f | hpcp
+		-rf -e keep). Not for a source the operator typed: hpcp -rf /srv/tmp/proj -e tmp is about a tmp in proj."""
+		listed = isinstance(src, _ListedSource)
+		directory = os.path.dirname(path)
+		key = directory, listed, os.path.isabs(src)
+		if key not in below:
+			below[key] = (_in_excluded_place(directory, exclude) or
+				listed and _excluded_or_below(directory, exclude, None if os.path.isabs(src) else os.getcwd(), directory=True))
+		return below[key] or is_excluded(path, exclude, os.path.isdir(path) and not os.path.islink(path))
 	# [bytes, the tally of files with other names whose names pool jobs unlinked (_tally_shared)]
 	freed = [0, {}] if count_bytes else None
 	processedPaths = []
@@ -13685,10 +14538,10 @@ def process_remove(src_paths: list,single_thread = False, max_workers = multipro
 		if not os.path.lexists(src):
 			continue
 		# 'src/' is src itself ('ln/' the link ln, as the copy names it).
-		path = os.path.abspath(src)
+		path = os.path.abspath(_as_the_kernel_reads(src))
 		if _is_filesystem_root(path):
 			raise RuntimeError(f'Invalid arguments: -rm will not remove the filesystem root ({src}), as rm --preserve-root')
-		if exclude and is_excluded(path,exclude):
+		if exclude and kept(src, path):
 			print(f'Skipping excluded path: {path}')
 		else:
 			processedPaths.append(path)
@@ -14391,8 +15244,12 @@ def _remove_tree_fd(root, root_id, exclude=None, remove_files=False, rate_limite
 	root_id (a stat_result), and removed relative to it. mounts: (mount points, device): an entry that is a mount point
 	(of any type) or a directory on another device is left in place, in left, with the directories above it. Each entry
 	is then stat'ed, each directory checked against that stat once opened, and a directory whose listing fails is still
-	tried with rmdir."""
+	tried with rmdir.
+
+	A root of a plain -rm that still holds something, with nothing excluded in it and no error said, is an error itself, as rm's
+	(files written meanwhile; what NFS keeps of an open file)."""
 	removed, left, errors = 0, [], []
+	kept = False
 	folders = 0
 	clock = time.monotonic
 	if not _DIR_FD_WALK:
@@ -14418,7 +15275,7 @@ def _remove_tree_fd(root, root_id, exclude=None, remove_files=False, rate_limite
 						removed += 1
 					if progress is not None and clock() >= progress.due:
 						progress.show(dirpath, removed, folders)
-			dirnames[:] = [name for name in dirnames if name not in links and not (exclude and is_excluded(os.path.join(dirpath, name), exclude))]
+			dirnames[:] = [name for name in dirnames if name not in links and not (exclude and is_excluded(os.path.join(dirpath, name), exclude, True))]
 		for directory in sorted(directories, key=lambda path: path.count(os.sep), reverse=True):
 			e = _rmdir_below(root, root_id, os.path.relpath(directory, base))
 			if e is None:
@@ -14445,7 +15302,7 @@ def _remove_tree_fd(root, root_id, exclude=None, remove_files=False, rate_limite
 	frames = []
 	def enter(fd, path, name):
 		"""Handle the entries of directory fd (just opened, or the root's), then hold it (frames, held)."""
-		nonlocal removed
+		nonlocal removed, kept
 		try:
 			entries = _dir_entries(fd, progress, path, removed, folders) if mounts is None else [(entry, None) for entry in os.listdir(fd)]
 		except OSError as e:
@@ -14458,7 +15315,8 @@ def _remove_tree_fd(root, root_id, exclude=None, remove_files=False, rate_limite
 		subdirectories = []
 		for entry, is_dir in entries:
 			child = os.path.join(path, entry)
-			if exclude and is_excluded(child, exclude):
+			if exclude and is_excluded(child, exclude, is_dir is not False):
+				kept = True
 				continue
 			if mounts is not None:
 				try:
@@ -14566,7 +15424,7 @@ def _remove_tree_fd(root, root_id, exclude=None, remove_files=False, rate_limite
 						e = rmdir_error
 				if e is None:
 					folders += 1
-				elif e.errno not in busy:
+				elif e.errno not in busy or remove_files and parent_fd is None and not (kept or errors):
 					errors.append((root, e))
 				break
 			held.pop()
@@ -14648,7 +15506,7 @@ def _remove_directory_entries(path, expected_id, exclude=None, count_bytes=False
 			return nothing
 		for name, is_dir in _dir_entries(fd):
 			child = os.path.join(path, name)
-			if exclude and is_excluded(child, exclude):
+			if exclude and is_excluded(child, exclude, is_dir is not False):
 				continue
 			if is_dir or is_dir is None:
 				try:
@@ -14773,10 +15631,11 @@ def _rmdir_below(root, root_id, rel):
 			os.close(fd)
 	return None
 
-def _same_contents(first, second, second_open=None):
-	"""True when two regular files hold the same bytes, read to the end; an OSError is the caller's. second_open: a callable
-	that opens the second (is_file_identical's dest_open)."""
-	with open(first, 'rb') as one, (open(second, 'rb') if second_open is None else second_open()) as other:
+def _same_contents(first, second, second_open=None, first_open=None):
+	"""True when two regular files hold the same bytes, read to the end; an OSError is the caller's. first_open, second_open:
+	callables that open them unbuffered (is_file_identical's src_open, dest_open)."""
+	with (open(first, 'rb') if first_open is None else io.BufferedReader(first_open())) as one, (
+			open(second, 'rb') if second_open is None else io.BufferedReader(second_open())) as other:
 		while True:
 			chunk = one.read(1 << 20)
 			if chunk != other.read(1 << 20):
@@ -14856,7 +15715,7 @@ def _not_held(entries, src_paths, dests, dest_image=False, max_workers=1, move=T
 	A landing (each source above an entry gives one in each destination, as -rme's expected paths) holds its source when
 	it is there and of its kind (a file's landing that is a symlink the operator named with -d is what it leads to: the copy
 	wrote through it; one below a destination is no landing of a file, as the copy replaces it); a
-	regular file's of its size and, unless -co, of its modification time (_mtimes_agree, as the skip check) or else of its
+	regular file's of its size and, unless -co, of its modification time (_one_time, as the skip check) or else of its
 	contents; not the source itself (one inode, unless the source has other names that keep it, and never through a
 	symlink); and, where the two share a directory as spelled and only their numbers differ (exFAT through FUSE gives each
 	spelling a number of its own), the directory is asked by making both names (_ask_names). A landing that is one file
@@ -14891,10 +15750,11 @@ def _not_held(entries, src_paths, dests, dest_image=False, max_workers=1, move=T
 			return None
 		if lt.st_size != st.st_size:
 			return f'{landing} holds other content ({lt.st_size} bytes, not {st.st_size})'
-		if CONTENT_ONLY or _mtimes_agree(st.st_mtime_ns, lt.st_mtime_ns):
+		if CONTENT_ONLY or _one_time(st.st_mtime_ns, lt.st_mtime_ns, landing, lt.st_dev):
 			return None
 		# A time the landing could not keep is no proof of other content: vfat keeps none before 1980 (it sets
-		# 315532800), so such a file's landing is read against it; a read only where the time disagrees.
+		# 315532800), so such a file's landing is read against it; a read only where the time disagrees. (One a second or two off can
+		# be a source's that was written anew since its copy.)
 		try:
 			if _same_contents(path, landing):
 				return None
@@ -15126,7 +15986,7 @@ def remove_moved_sources(src_paths, file_list, sym_links, single_thread=False, m
 		path = os.path.abspath(src)
 		if not os.path.lexists(path):
 			continue
-		if exclude and is_excluded(path, exclude):
+		if exclude and is_excluded(path, exclude, os.path.isdir(path) and not os.path.islink(path)):
 			print(f'Skipping excluded path: {path}')
 			continue
 		roots.append(path)
@@ -15199,23 +16059,29 @@ def remove_moved_sources(src_paths, file_list, sym_links, single_thread=False, m
 	# The copy's listings (cached) still show the removed sources.
 	_get_file_list_cache.clear()
 
-def get_dest_from_image(dest_image,mount_points: list,loop_devices: list):
+def get_dest_from_image(dest_image,mount_points: list,loop_devices: list,read_only=False):
+	"""(where the -di image is mounted, None when it is not there yet; its mount point). read_only (a comparison): it is attached
+	and mounted read-only, and neither repaired nor asked about."""
+	if read_only and os.path.exists(dest_image):
+		target_partition = get_largest_partition(_attach_disk(dest_image, True, loop_devices))
+		dest = _mount_partition(target_partition, True, mount_points)
+		if not dest:
+			raise RuntimeError(f"Destination image broken: {target_partition} of {dest_image} cannot be mounted read-only; nothing compared")
+		return dest, dest
 	dest = ''
-	target_mount_point = tempfile.mkdtemp()
-	mount_points.append(target_mount_point)
+	target_mount_point = _mount_directory(mount_points)
 	# see if dest_image file exist.
 	# if it does, then we will setup a loop device and attempt to mount it.
 	if os.path.exists(dest_image):
 		print(f"Destination image {dest_image} exists, attempting to mount it.")
-		# setup a loop device
-		target_loop_device_dest = create_loop_device(dest_image)
-		loop_devices.append(target_loop_device_dest)
+		# setup a loop device; a block device is mounted itself, as where it is mounted already: the two share one filesystem then
+		target_loop_device_dest = _attach_disk(dest_image, False, loop_devices)
 		target_partition = get_largest_partition(target_loop_device_dest)
 		# mount the loop device to a temporary folder
 		print(f"Mounting {target_partition} at {target_mount_point}")
 		run_command_in_multicmd_with_path_check(_rw_mount_command(target_partition, target_mount_point),strict=False)
 		# verify mount 
-		if os.path.ismount(target_mount_point):
+		if _is_mount_point(target_mount_point):  # (a device whose filesystem holds the mount point too is one as well)
 			dest = target_mount_point + os.path.sep
 		else:
 			inStr = ''
@@ -15233,14 +16099,16 @@ def get_dest_from_image(dest_image,mount_points: list,loop_devices: list):
 					# mount it again
 					run_command_in_multicmd_with_path_check(_rw_mount_command(target_partition, target_mount_point),strict=False)
 					# verify mount
-					if os.path.ismount(target_mount_point):
+					if _is_mount_point(target_mount_point):
 						dest = target_mount_point + os.path.sep
 					else:
 						raise RuntimeError("Destination image broken: Destination image cannot be mounted after fixing, exiting")
 				except Exception as e:
 					raise RuntimeError(f"Cannot fix destination image: Error fixing {target_partition}: {e}, exiting")
-			elif inStr.lower().startswith('d'):
-				run_command_in_multicmd_with_path_check(['losetup','-d',target_loop_device_dest])
+			elif inStr.lower().startswith('d') and target_loop_device_dest in loop_devices:  # an image file, never a device's node
+				# Detached here, and not again by the cleanup: its number may be another program's by then.
+				loop_devices.remove(target_loop_device_dest)
+				detach_loop_device(target_loop_device_dest)
 				delete_file_bulk([dest_image])
 				dest = None
 			else:
@@ -15252,6 +16120,8 @@ def get_dest_from_image(dest_image,mount_points: list,loop_devices: list):
 def get_dest_from_path(dest_path,src_paths: list,src_path,can_be_none = False):
 	dest = ''
 	src_path = list(src_path)
+	# How many sources were given, those that are not there too: where one lands does not hang on another's being there.
+	given = len(src_path)
 	if not dest_path:
 		if can_be_none:
 			return None
@@ -15271,6 +16141,7 @@ def get_dest_from_path(dest_path,src_paths: list,src_path,can_be_none = False):
 				inStr = multiCMD.input_with_timeout_and_countdown(60)
 			if (not inStr) or inStr.lower() == 'l':
 				dest = str(src_path[-1])
+				given -= 1
 				src_paths.remove(dest) if dest in src_paths else None
 				if not src_paths:
 					raise RuntimeError(f"No source paths: only the destination {dest} is left, exiting")
@@ -15311,52 +16182,74 @@ def get_dest_from_path(dest_path,src_paths: list,src_path,can_be_none = False):
 	except Exception:
 		eprint(f"Dest path DataType error: Error converting dest_path {dest} to string, ignoring it")
 		return None
+	# Folded once, lexically, whichever word gave it, as the copy itself takes it (abspath) and as an exclude is (format_exclude):
+	# l/../out is out, whatever l leads to, so no directory is made where a link before '..' leads. A trailing separator (copy into) is kept.
+	trailing = dest.endswith(os.sep) or bool(os.altsep) and dest.endswith(os.altsep)
+	dest = _one_root(os.path.normpath(dest))
+	if trailing and not dest.endswith(os.sep):
+		dest += os.sep
 	# A list always means the destination is a directory, even with one entry.
 	if _has_listed(src_paths):
 		return dest if dest.endswith(os.path.sep) else dest + os.path.sep
-	if len(src_paths) == 1 and os.path.isdir(src_paths[0]) and not src_paths[0].endswith(os.path.sep) and not dest.endswith(os.path.sep):
-		src_paths[0] += os.path.sep
-		dest += os.path.sep
+	several = given > 1 or len(src_paths) > 1
+	if not several and os.path.isdir(src_paths[0]) and not src_paths[0].endswith(os.path.sep) and not dest.endswith(os.path.sep):
+		return _TakesContents(dest + os.path.sep)
 	# A file named alone goes into a directory that exists (cp's rule), so the destination is that directory.
-	if (len(src_paths) > 1 or src_paths[0].endswith(os.path.sep) or os.path.isdir(dest)) and not dest.endswith(os.path.sep):
+	if (several or src_paths[0].endswith(os.path.sep) or os.path.isdir(dest)) and not dest.endswith(os.path.sep):
 		dest += os.path.sep
 	return dest
 
-def get_dests(dest_paths,dest_image,mount_points: list,loop_devices: list,src_paths: list,src_path,can_be_none = False):
+def _where_open(dest):
+	"""dest, a destination as it was named; where it leads to a descriptor of this process (/dev/stdout, /dev/fd/7, /proc/self/fd/7
+	or a link to one: Linux), the path of what is open there: a pool's worker has descriptors of its own (forkserver, 3.14's
+	default), and the number would lead it elsewhere. What has no path is named by this process's own entry, and is refused
+	(_judge_landing); 0 to 2 are the workers' too, and stay as they were named."""
+	path, own = os.path.abspath(dest), os.path.realpath('/proc/self/fd')
+	try:
+		for _ in range(40):  # (the links the kernel follows on one path)
+			if not os.path.islink(path):
+				break
+			if os.path.realpath(os.path.dirname(path)) == own:
+				number = os.path.basename(path)
+				with contextlib.suppress(OSError):
+					found = os.readlink(path)
+					if os.path.samestat(os.stat(found), os.stat(path)):
+						return found + dest[len(dest.rstrip(os.sep)):]
+				return dest if number in ('0', '1', '2') else os.path.join(own, number)
+			path = os.path.join(os.path.dirname(path), os.readlink(path))
+	except OSError:
+		pass
+	return dest
+
+def get_dests(dest_paths,dest_image,mount_points: list,loop_devices: list,src_paths: list,src_path,can_be_none = False,read_only = False):
 	dests = []
 	target_mount_point = ''
 	if dest_image:
 		if os.geteuid() != 0:
 			eprint("Permission warning, mounting dest image likely requires root privileges, please expect errors if continuing. continuing in 5 seconds...")
 			time.sleep(5)
-		imgDest , target_mount_point = get_dest_from_image(dest_image,mount_points,loop_devices)
+		imgDest , target_mount_point = get_dest_from_image(dest_image,mount_points,loop_devices,read_only)
 		if imgDest:
 			dests.append(imgDest)
 		elif dest_paths:
 			print(f"Destination image {dest_image} does not exist, using dest_paths {dest_paths}")
 	if dest_paths:
-		for dest in dest_paths:
-			if '*' in dest or '?' in dest or '[' in dest:
-				# One pattern: expand_paths takes a list (a bare str would be globbed per character, '/' included).
-				expanded_dests = expand_paths([dest])
-			else:
-				expanded_dests = [os.path.expanduser(dest)]
-			for path in expanded_dests:
-				# Folded once, lexically, as the copy itself takes it (abspath): l/../out is out, whatever l leads to, so no
-				# directory is made where a link before '..' leads. A trailing separator (copy into) is kept. An empty one stays
-				# empty: no destination given (normpath would make it '.').
-				if path:
-					trailing = path.endswith(os.sep) or bool(os.altsep) and path.endswith(os.altsep)
-					path = os.path.normpath(path)
-					if trailing and not path.endswith(os.sep):
-						path += os.sep
-				pathDest = get_dest_from_path(path,src_paths,src_path,can_be_none=can_be_none)
-				if pathDest:
-					dests.append(pathDest)
+		for path in _path_words(dest_paths):
+			pathDest = get_dest_from_path(path,src_paths,src_path,can_be_none=can_be_none)
+			if pathDest:
+				dests.append(pathDest)
 	elif not target_mount_point:
 		pathDest = get_dest_from_path(None,src_paths,src_path,can_be_none=can_be_none)
 		if pathDest:
 			dests.append(pathDest)
+	# A directory named twice, by a link to it too, is one destination, by its first word (-d a -d a/): the door holds one way into it for
+	# each file, and by two names -rme takes what lies there by the one for extra to the other.
+	given_once = {}
+	for dest in dests:
+		given_once.setdefault(os.path.realpath(dest), dest)
+	dests = list(given_once.values())
+	if dests and all(isinstance(dest, _TakesContents) for dest in dests):
+		src_paths[0] += os.path.sep  # nothing lands under its name: the run is that of 'src/'
 	# get the str representation of the dests
 	dest_str = '_'.join([os.path.basename(os.path.realpath(dest)) for dest in dests])
 	if not dest_str:
@@ -15389,7 +16282,9 @@ def process_compare_file_list(src_paths: list, dests, max_workers = multiprocess
 			new_map.update(_source_entry_map(src, exclude=src_exclude, max_workers=max_workers, parallel_file_listing=parallel_file_listing))
 		for dest in dests:
 			dest_exclude = _rooted_excludes(exclude or (), dest) if rooted else exclude
-			base_map.update(build_entry_map(dest, _trim_prefix(dest), exclude=dest_exclude, max_workers=max_workers, parallel_file_listing=parallel_file_listing))
+			# (Where the contents alone land, they are compared under the source's name, as where the source lands.)
+			prefix = _trim_prefix(src_paths[0] if isinstance(dest, _TakesContents) else dest)
+			base_map.update(build_entry_map(dest, prefix, exclude=dest_exclude, max_workers=max_workers, parallel_file_listing=parallel_file_listing))
 	print('-'*80)
 	rows = compute_changes(new_map, base_map, full_hash=full_hash, max_workers=max_workers)
 	report_changes(rows, diff_file_list, tar_diff_file_list)
@@ -15400,7 +16295,10 @@ def create_image(dest_image,target_mount_point,loop_devices: list,src_paths: lis
 		# This means we were supplied a dest_image that does not exist, we need to create it and initialize it
 		returnMountPoints = []
 		currentMountPoint = target_mount_point + os.path.sep
-		if init_size is None:
+		copying = init_size is None  # -di; a patch has claimed the name of every volume (_claim_volume_names)
+		if copying:
+			# (Asked before the sources are sized.)
+			first = 1 if os.path.islink(dest_image) else 0
 			init_size = 0
 			for src in src_paths:
 				src = os.path.abspath(src + os.path.sep)
@@ -15414,17 +16312,17 @@ def create_image(dest_image,target_mount_point,loop_devices: list,src_paths: lis
 			print(f"Destination image size {format_bytes(image_file_size)}B is larger than estimated content size {format_bytes(needed)}B, using {format_bytes(image_file_size)}B")
 		else:
 			print(f"Destination image size {format_bytes(image_file_size)}B is smaller than estimated content size {format_bytes(needed)}B, creating {number_of_images} images of size {format_bytes(image_file_size)}B")
-		for i in range(number_of_images):
-			if i > 0:
-				imageName = _split_dest_image_name(dest_image, i)
-				currentMountPoint = tempfile.mkdtemp() + os.path.sep
-				mount_points.append(currentMountPoint)
-			else:
-				imageName = dest_image
+		if copying:
+			_claim_volume_names(dest_image, number_of_images, first)
+		# Every volume is attached before the first is formatted, which can take a while: no name is looked up after that.
+		images, attached = [_split_dest_image_name(dest_image, i) for i in range(number_of_images)], []
+		for imageName in images:
 			resize_image(imageName, image_file_size)
-			# setup a loop device
-			target_loop_device_dest = create_loop_device(imageName)
-			loop_devices.append(target_loop_device_dest)
+			attached.append(create_loop_device(imageName))
+			loop_devices.append(attached[-1])
+		for i, (imageName, target_loop_device_dest) in enumerate(zip(images, attached)):
+			if i > 0:
+				currentMountPoint = _mount_directory(mount_points) + os.path.sep
 			# zero the superblocks
 			print(f"Clearing {target_loop_device_dest} and create GPT partition table")
 			run_command_in_multicmd_with_path_check(['dd','if=/dev/zero','of='+target_loop_device_dest,'bs=1M','count=16'])
@@ -16188,6 +17086,7 @@ def create_dd_dest_part_table(dd_src,dd_resize = [],src_path = None, dest_path =
 	if not dest_path:
 		print("Destination path not specified.")
 		return None, [], None
+	new = not (os.path.exists(dest_path) or os.path.islink(dest_path))  # (asked before the source is read)
 	partition_infos = get_partition_infos(dd_src)
 	disk_name = dd_src
 	if len(partition_infos) == 1:
@@ -16222,8 +17121,10 @@ def create_dd_dest_part_table(dd_src,dd_resize = [],src_path = None, dest_path =
 	partition_infos[disk_name] = disk_info
 	sorted_partitions.append(disk_name)
 
+	if new:
+		_claim_volume_names(dest_path, 1, 0)
 	# if dest_path exists, print a confirmation message
-	if os.path.exists(dest_path):
+	elif os.path.exists(dest_path):
 		inStr = ''
 		if sys.stdin.isatty():
 			print(f"Warning: Destination path {dest_path} exists.")
@@ -16475,7 +17376,7 @@ def _clean_up(mount_points, loop_devices, delayed_commands):
 				run_command_in_multicmd_with_path_check(["umount",mount_point],strict=False,quiet=True,show_errors=True)
 		with _cleanup_step(f"remove {mount_point}", f"Removing mount point {mount_point}"):
 			try:
-				os.rmdir(mount_point)
+				_remove_mount_directory(mount_point)
 			except OSError as e:
 				eprint(f"Failed to remove mount point {mount_point}: {e}")
 	mount_points.clear()
@@ -16504,6 +17405,7 @@ HASH_SIZE = 1<<24
 def get_args(args = None):
 	parser = argparse.ArgumentParser(description='Copy files from source to destination',
 								  epilog=f'Found bins: {list(_binPaths.values())}\n Missing bins: {_binCalled - set(_binPaths.keys())}')
+	parser.color = False  # Python 3.14's own colours would be shown as text: _Stdout escapes what a name could put on a terminal
 	parser.add_argument('-s', '--single_thread', action='store_true', help='Use serial processing')
 	parser.add_argument('-j','-m','-t','--max_workers', type=int, default=None, help='Max workers for parallel processing. Default is 1 * CPU count, and at least 16 for -rm and -rf (a move, or a removal without -d), whose workers wait on their fsyncs. Use negative numbers to indicate {n} * CPU count, 0 means 1/2 CPU count.')
 	batch_group = parser.add_mutually_exclusive_group()
@@ -16515,23 +17417,23 @@ def get_args(args = None):
 	parser.add_argument('-fh', '--full_hash', action='store_true', help='Checks the full hash of files')
 	parser.add_argument('-hs', '--hash_size', type=int, default=1<<16, help='Hash size in bytes, default is 65536. This means hpcp will only check the last 64 KiB (about 1 page in a SSD) of the file.')
 	parser.add_argument('-fpj', '--files_per_job', type=int, default=1, help='Base number of files per job, will be adjusted dynamically. Default is 1')
-	parser.add_argument('-sfl','-lfl', '--source_file_list', type=str, help='Load source paths from a file, or use "-" to read them from stdin (read by default when no source is given and stdin is not a terminal: find src -type f | hpcp -d out). Each path lands in the destination as given, minus a leading / and any .. (cd src && find . | hpcp -d ../out to leave src out); a listed folder copies recursively. Paths are not expanded and are separated by newlines, or by NUL bytes when the data holds one (find -print0, fd -0). If --compare_file_list is specified, it will be used as source for compare')
-	parser.add_argument('-fl','-tfl', '--target_file_list', type=str,help='Specify the file_list file to store list of files in src_path to. If --compare_file_list is specified, it will be used as targets for compare')
-	parser.add_argument('-cfl', '--compare_file_list',action='store_true', help='Only compare file list. Use --file_list to specify a existing file list or specify the dest_path to compare src_path with. When not using with file_list, will compare hash.')
+	parser.add_argument('-sfl','-lfl', '--source_file_list', type=str, help='Load source paths from a file, or use "-" to read them from stdin (read by default when no source is given and stdin is not a terminal: find src -type f | hpcp -d out). Each path lands in the destination as given, minus a leading / and any .. (cd src && find . | hpcp -d ../out to leave src out); a listed folder copies recursively. Paths are not expanded and are separated by newlines, or by NUL bytes when the data holds one (find -print0, fd -0); a run that removes (-rm, -rf, -rme) takes each line to the letter, blanks and a carriage return at its end included. If --compare_file_list is specified, it will be used as source for compare')
+	parser.add_argument('-fl','-tfl', '--target_file_list', type=str,help='Specify the file_list file to store list of files in src_path to; nothing is copied. If --compare_file_list is specified, it will be used as targets for compare')
+	parser.add_argument('-cfl', '--compare_file_list',action='store_true', help='Only compare file list. Use --target_file_list to specify an existing file list or specify the dest_path to compare src_path with. When not using with file_list, will compare hash.')
 	parser.add_argument('-dfl', '--diff_file_list', type=str, nargs='?', const="auto",default=None, help="Implies --compare_file_list, specify a file name to store the diff file list to or omit the value to auto-determine.")
-	parser.add_argument('-tdfl', '--tar_diff_file_list', action='store_true', help='Generate a tar compatible diff file list. ( update / new files only )')
+	parser.add_argument('-tdfl', '--tar_diff_file_list', action='store_true', help='Generate a tar compatible diff file list. ( update / new files only ) Implies --diff_file_list.')
 	parser.add_argument('-nhfl', '--no_hash_file_list', action='store_true', help='Do not append hash to file list')
-	parser.add_argument('-rm', '--remove', action='store_true', help='Remove all files and folders specified in src_path')
-	parser.add_argument('-rf', '--remove_force', action='store_true', help='Remove all files without prompt')
-	parser.add_argument('-rme', '--remove_extra', action='store_true', help='Remove the files and folders the sources do not copy, below where each directory source lands (all of out/ for src/, out/b for b); never a source, or what lies in or holds one')
+	parser.add_argument('-rm', '--remove', action='store_true', help='Remove all files and folders specified in src_path (after the copy, with a destination, where .. is refused, as by mv; without one, . and .. are refused, as by rm)')
+	parser.add_argument('-rf', '--remove_force', action='store_true', help='Remove without asking: as -rm, without its question. With -rme only its question is skipped and the sources stay; add -rm to remove them too')
+	parser.add_argument('-rme', '--remove_extra', action='store_true', help='Remove the files and folders the sources do not copy, below where each directory source lands (all of out/ for src/, out/b for b with -d out/; one directory b with -d out, no slash, is copied as b/ into out/, so all of out); never a source, or what lies in or holds one')
 	parser.add_argument('-rwloff','--do_not_remove_files_while_listing', action='store_true', help='With -rm and no destination: list the trees first, then remove the listed files in parallel jobs (default: remove while walking the trees).')
-	parser.add_argument('-e', '--exclude', action='append', default=[], help='Exclude source files matching the pattern')
-	parser.add_argument('-x', '--exclude_file', type=str, help='Exclude source files matching the pattern in the file')
+	parser.add_argument('-e', '--exclude', action='append', default=[], help='Leave out of the copy, and keep in a removal, what matches the pattern: a name anywhere in the tree (cache, "*.tmp"), directories only with a slash at its end (cache/), a path from / or, with a . or .. in it (./run/cache), from the working directory; one with no *, ? or [...] by any name that links give it')
+	parser.add_argument('-x', '--exclude_file', type=str, help='A file with one pattern for -e on each line. A run that removes does not start without it')
 	parser.add_argument('-lt', '--link_tracking', action='store_true', help='Also copy the target of a relative symlink when the destination does not have it, to the same place relative to the link (this can be outside the destination). Default: off, symlinks are copied as they are.')
 	parser.add_argument('-nlt', '--no_link_tracking', action='store_true', help='Do not copy the files that symlinks point to (the default). Overrides -lt.')
 	parser.add_argument('-V', '--version', action='version', version=f"%(prog)s {version} @ {COMMIT_DATE} with {('XXHash' if xxhash_available else 'Blake2b')}, multiCMD V{multiCMD.version}, and [ {', '.join(_binPaths.keys())} ]; High Performance CoPy (HPC coPy) by pan@zopyr.us")
 	parser.add_argument('-pfl', '--parallel_file_listing', action='store_true', help='Use parallel processing for file listing')
-	parser.add_argument('src_path', nargs='*', type=str, help='Source Path')
+	parser.add_argument('src_path', nargs='*', type=str, help='Source Path, taken as it is written: the shell expands patterns and ~, hpcp expands nothing. What follows -- is a path, whatever it begins with')
 	parser.add_argument('-si','--src_image',action='append', type=str, help='Source Image, mount the image and copy the files from it.')
 	parser.add_argument('-siff','--load_diff_image',action='append', type=str, help='Apply a patch image made by -diff to the target (-d / -di or a single path). Repeat for each -dis volume. Every path the patch touches is checked first; conflicts prompt before being overridden. A disk patch (made with -dd -diff) takes the target disk with -d.')
 	parser.add_argument('-d','-C','--dest_path',action='append', type=str, help='Destination Path. Repeat it to spill over: each file goes to one destination, the first with room, not to all of them.')
@@ -16549,19 +17451,26 @@ def get_args(args = None):
 	parser.add_argument('-tfs','--target_file_system', type=str, default=None, help='Specify the target file system type, as df -T names it (macOS: as statfs does, such as apfs or msdos). A destination of another type, or whose type cannot be read, is left out (exit 227), and the run stops when none is left. Example: ext4, xfs, f2fs, vfat, exfat. Default is None: do not check target file system type.')
 	parser.add_argument('-ncd','--no_create_dir', action='store_true', help='Ignore any destination folder that does not already exist. ( Will still copy if dest is a file )')
 	parser.add_argument('-co','--content_only', action='store_true', help='Content-only copy: do not sync mode, owner, or timestamps on files or directories. A destination file with other hard links is replaced, not written through. A FIFO, socket or device node is made as cp -a makes it, never read. Still create missing destination directories using filesystem-default permissions (so parent ACL/setgid/setuid inherit).')
-	parser.add_argument('-wb', '--write_beside', '--write-beside', action='store_true', help='Write every rewrite to a new file beside the old one, write it to disk and rename it over the old one once whole: a source that fails, a full disk or a stop leave the old copy as it was. The file gets a new inode (a per-file Lustre or GPFS layout, chattr flags and a project id are not kept; NFS readers holding it open may get ESTALE). Needs a new name in the file\'s directory and room for a second copy: without either the old copy stays (exit 190). By default a rewrite is written in place, and only a file with other names, one that cannot be opened for writing, or a FIFO, device or link goes beside.')
+	parser.add_argument('-wb', '--write_beside', '--write-beside', action='store_true', help='Write every rewrite to a new file beside the old one, write it to disk and rename it over the old one once whole: a source that fails, a full disk or a stop leave the old copy as it was. The file gets a new inode (a per-file Lustre or GPFS layout, chattr flags and a project id are not kept; NFS readers holding it open may get ESTALE). Needs a new name in the file\'s directory and room for a second copy: without either the old copy stays (exit 190). By default a rewrite is written in place, and only a file with other names, one that cannot be opened for writing, a FIFO, device or link, and in a root run the copy of a source with a set-ID bit or a file capability, goes beside.')
 	parser.add_argument('-rbw', '--read_before_write', '--read-before-write', action='store_true', help='Before a file at the destination is written in place, read its source to the end: a source that fails on read leaves the old copy as it is (exit 190). Costs a second read of each rewritten file. Does nothing with -wb, which writes nothing in place.')
 	parser.add_argument('-ctl','--command_timeout_limit', type=int, default=0, help='Set the command timeout limit in seconds for external commands ( ex. cp / dd ). Default is 0: no timeout.')
 	parser.add_argument('-enes','--exit_not_enough_space', action='store_true', help='Skip a source whose copy does not fit the destinations\' free space, counting only what the copy will write (files already there and the same are not counted, a rewrite only what it adds); the run exits 228. Without it, a copy that may not fit is tried, with a warning on ext2/3/4, XFS and tmpfs (a compressing filesystem can fit more than its free space).')
+	# What follows '--' is a source path, whatever it begins with. Taken off here: parse_intermixed_args reads those words as options
+	# after all in Python 3.7 to 3.11, and in the first releases of 3.12 and 3.13.
+	args = list(sys.argv[1:] if args is None else args)
+	end = args.index('--') if '--' in args else len(args)
+	args, paths = args[:end], args[end + 1:]
 	try:
 		args = parser.parse_intermixed_args(args)
 	except Exception:
-		# try to parse the arguments using parse_known_args
+		# Python 3.6 has no parse_intermixed_args: parse_known_args leaves over the sources that follow an option, and an option
+		# it does not know, which is an error as it is with the others.
 		args, unknown = parser.parse_known_args(args)
-		# if there are unknown arguments, we will try to parse them again using parse_args
-		if unknown:
-			print(f"Warning: Unknown arguments, treating all as Source Path: {unknown!r}")
-			args.src_path = args.src_path + unknown
+		options = [word for word in unknown if word.startswith('-') and word != '-']
+		if options:
+			parser.error(f"unrecognized arguments: {' '.join(options)}")
+		args.src_path = args.src_path + unknown
+	args.src_path = args.src_path + paths
 	#print(f'Arguments: {vars(args)}')
 	defualt_args_dict = vars(parser.parse_args([]))
 	# format a long format argument of what the user supplied and echo it back
@@ -16595,9 +17504,28 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 	# First of all, before any state or destination is touched: the sizes are read once (_read_size), and one that cannot be
 	# read ends the run as a usage error (241). From here on each is a whole number, or None when unset.
 	(bytes_rate_limit, files_rate_limit, dest_image_size, dd_resize), notes, bad = _read_sizes(bytes_rate_limit, files_rate_limit, dest_image_size, dd_resize)
+	src_path, dest_paths = _path_words(src_path), _path_words(dest_paths)
+	# An empty word (a script's unset variable) names no destination, and what the run did without one is not what was meant; nor is
+	# what a removal takes where its list, or its -x file, is empty. An empty -e is no exclude, as in 10.05.
+	named = [('-d', dest_paths), ('-di', [dest_image]), ('-diff', [get_diff_image])]
+	if remove or remove_force or remove_extra:
+		named += [('-sfl', [source_file_list]), ('-x', [exclude_file])]
+	bad += [f'{option} is empty (an unset variable?)' for option, words in named if '' in words]
+	if remove_extra and target_file_list:
+		if dest_paths or dest_image:
+			bad.append('-fl with -rme copies nothing and removes from the source what the stored list does not name, so it takes no '
+				'destination (to mirror, leave -fl out)')
+	elif remove_extra and (remove or remove_force) and not (dest_paths or dest_image or dd):
+		# With -rm every word is a source, the last one too; with -rf nothing asks before a last word, or the working directory where
+		# there is one source, is cleaned.
+		bad.append('-rme with -rf or -rm takes its destination with -d ("hpcp src/ -d out/ -rme -rf" mirrors src/ without asking; '
+			'"hpcp src/ -d out/ -rm -rme -rf" also removes src/)')
 	if bad:
-		eprint(f"Invalid arguments: {'; '.join(bad)}")
+		eprint(f"Invalid arguments: {'; '.join(bad)}; nothing is copied or removed")
 		return get_rc_from_error()
+	as_written = ("Note: the destination {} is taken as it is written, and nothing has that name yet (hpcp expands no '~' or "
+		'pattern in it; a shell does, in an unquoted word of its own)')
+	notes += [as_written.format(path) for path in dest_paths + _path_words(dest_image) if _expandable(path) and not os.path.lexists(path)]
 	for note in notes:
 		# not eprint: a note is no error
 		print(note, file=sys.stderr)
@@ -16619,7 +17547,8 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 	WRITE_BESIDE = write_beside
 	READ_FIRST = read_before_write
 	MIRROR_FS_PARAMS = not no_fs_param_mirror
-	remove = remove or remove_force
+	# -rf answers the questions. By itself it removes the sources too, as -rm; with -rme, whose question it answers, -rm says so.
+	remove = remove or remove_force and not remove_extra
 	if max_workers is None:
 		# A move's worker waits on each file's fsync before its next copy: at least 16 workers keep the disk busy (the 9.85
 		# review's -j 16 on 2- and 4-vCPU VMs: 2,000 files of 4 KiB in about half the time of -j 2 or 4). The fsyncs in flight are
@@ -16657,9 +17586,12 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 	delayed_commands = []
 	src_str = ''
 	programStartTime = time.monotonic()
+	exclude_errors = len(ERRORS)
 	exclude = format_exclude(exclude,exclude_file)
-	if dest_image:
-		dest_image = os.path.expanduser(dest_image)
+	if len(ERRORS) > exclude_errors and (remove or remove_extra):
+		# What the file was to keep is not known.
+		eprint(f'Remove skipped: nothing is copied or removed without the exclude file {exclude_file}')
+		return get_rc_from_error()
 	if max_workers == 0:
 		max_workers = round(0.5 * multiprocessing.cpu_count())
 	elif max_workers < 0:
@@ -16687,16 +17619,16 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 			if load_diff_image:
 				process_load_diff_image(load_diff_image, src_path, dest_paths, dest_image, mount_points, loop_devices,
 					force=force_apply, max_workers=workers, verbose=verbose, dd=dd)
-				raise RuntimeError("Exiting after applying patch image.")
+				raise _Finished("Exiting after applying patch image.")
 			if dd:
 				process_get_disk_diff_image(src_path, dest_paths, get_diff_image, mount_points, loop_devices,
 					exclude=exclude, full_hash=full_hash, dest_image_size=dest_image_size, max_workers=workers,
 					parallel_file_listing=parallel_file_listing, verbose=verbose)
-				raise RuntimeError("Exiting after generating disk patch image.")
+				raise _Finished("Exiting after generating disk patch image.")
 			process_get_diff_image(src_path, src_image, dest_paths, dest_image, get_diff_image, mount_points, loop_devices,
 				exclude=exclude, full_hash=full_hash, dest_image_size=dest_image_size, max_workers=workers,
 				parallel_file_listing=parallel_file_listing, verbose=verbose)
-			raise RuntimeError("Exiting after generating patch image.")
+			raise _Finished("Exiting after generating patch image.")
 		if dd:
 			if os.name == 'nt':
 				raise RuntimeError("Platform error: dd mode is not supported on Windows, exiting")
@@ -16725,10 +17657,10 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 				del src_path[-1]
 
 			# check write permission on dest_path
-			dest_path = os.path.expanduser(dest_path)
 			if not os.access(os.path.dirname(os.path.abspath(dest_path)), os.W_OK):
 				print(f"Destination path {dest_path} is not writable, continuing with high probability of failure.")
 			dd_src = validate_dd_source_path(src_path,loop_devices = loop_devices)
+			_refuse_dd_destination(src_path[0], dest_path)
 			partition_infos, delayed_commands, dest_loop = create_dd_dest_part_table(dd_src,dd_resize=dd_resize,src_path=src_path, dest_path=dest_path, dest_image_size=dest_image_size)
 			if not partition_infos:
 				raise RuntimeError("Copy partition info error: Failed to create destination partition table, exiting.")
@@ -16756,20 +17688,18 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 			for partition in partition_infos:
 				print(f"Copying partition {partition} from {dd_src} to {dd_dest}")
 				# mount both the src and dest to a temporary folder
-				src_mount_point = tempfile.mkdtemp()
-				mount_points.append(src_mount_point)
-				dest_mount_point = tempfile.mkdtemp()
-				mount_points.append(dest_mount_point)
-				src_partition_path = [path for path in src_partition_paths if path.endswith(partition)][0]
-				dest_partition_path = [path for path in dest_partition_paths if path.endswith(partition)][0]
+				src_mount_point = _mount_directory(mount_points)
+				dest_mount_point = _mount_directory(mount_points)
+				src_partition_path, dest_partition_path = _partition_node(src_partition_paths, partition), _partition_node(dest_partition_paths, partition)
+				if not (src_partition_path and dest_partition_path):
+					raise RuntimeError(f"Partition not found error: no device for partition {partition} of {dd_dest if src_partition_path else dd_src}")
 				print(f"Mounting {src_partition_path} at {src_mount_point}")
 				run_command_in_multicmd_with_path_check(_dd_source_mount_command(src_partition_path, src_mount_point))
 				# check if the mount is successful
 				if not any(os.scandir(src_mount_point)) and not os.path.ismount(src_mount_point) and is_device(src_partition_path):
 					# if the source is a device and currently mounted, try to find the current mount point, then try to bind mount it
-					mtab = get_mount_table()
-					if src_partition_path in mtab:
-						src_partition_mount_path = mtab[src_partition_path][0]
+					src_partition_mount_path, _ = _live_mount(_device_number(src_partition_path), _mountinfo_entries(), src_partition_path)
+					if src_partition_mount_path:
 						eprint(f"Error mounting {src_partition_path}, trying to use bind mount {src_partition_mount_path}")
 						# try to bind mount
 						run_command_in_multicmd_with_path_check(['mount','--bind',src_partition_mount_path,src_mount_point],strict=False)
@@ -16781,9 +17711,8 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 				run_command_in_multicmd_with_path_check(_rw_mount_command(dest_partition_path, dest_mount_point),strict=False)
 				# check if the mount is successful
 				if not any(os.scandir(dest_mount_point)) and not os.path.ismount(dest_mount_point) and is_device(dest_partition_path):
-					mtab = get_mount_table()
-					if dest_partition_path in mtab:
-						dest_partition_mount_path = mtab[dest_partition_path][0]
+					dest_partition_mount_path, _ = _live_mount(_device_number(dest_partition_path), _mountinfo_entries(), dest_partition_path)
+					if dest_partition_mount_path:
 						eprint(f"Error mounting {dest_partition_path}, trying to use bind mount {dest_partition_mount_path}")
 						# try to bind mount
 						run_command_in_multicmd_with_path_check(['mount','--bind',dest_partition_mount_path,dest_mount_point],strict=False)
@@ -16820,7 +17749,7 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 			# sort the output partitions
 			#run_command_in_multicmd_with_path_check(f"sgdisk --sort {dest_path}")
 			print(f"Done disk dumping {src_path} to {dest_path}.")
-			raise RuntimeError("Exiting after dd mode.")
+			raise _Finished("Exiting after dd mode.")
 			
 		# set max_workers to 61 on windows
 		if os.name == 'nt':
@@ -16834,34 +17763,50 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 
 		# if not dest_path:
 		#     dest_path = src_path.pop()
+		unmounted = []
 		if src_image:
 			if os.geteuid() != 0:
 				eprint("Warning: Source image mount may require root privileges, please expect errors. continuing in 5 seconds...")
 				time.sleep(5)
-			src_images = expand_paths(src_image)
-			src_str = mount_src_image(src_images,src_paths,mount_points,loop_devices)
+			src_str = mount_src_image(_path_words(src_image),src_paths,mount_points,loop_devices,unmounted)
 			src_image_roots = list(src_paths)
+		source_errors = len(ERRORS)
 
+		if tar_diff_file_list and not diff_file_list:
+			diff_file_list = 'auto'  # (a list for tar is one of the differences: -tdfl says so by itself)
+		as_named = remove or remove_extra
 		if source_file_list:
-			src_paths.extend(load_source_list(source_file_list))
+			src_paths.extend(load_source_list(source_file_list, as_named))
 		elif not src_path and not sys.stdin.isatty():
 			print("Reading source file list from stdin...")
-			src_paths.extend(load_source_list('-'))
+			src_paths.extend(load_source_list('-', as_named))
+		# A list that could not be read: what it names nobody can tell from an extra at the destination (-rme). An image: unmounted, above.
+		unread_sources = sum(map(_is_failure, ERRORS[source_errors:]))
 		named, held_back = _named_sources(src_path, not target_file_list)
 		src_paths.extend(named)
 		# A source that is not there stops -rme, and a move as a file that failed to copy does: see copy_failures.
-		missing_sources = verify_src_path(src_paths, exclude)
+		absent = []  # those that an exclude names, too: -rme keeps their copies, as the copy of an excluded source that is there
+		missing_sources = verify_src_path(src_paths, exclude, absent) + unmounted
+		if remove and not (target_file_list or compare_file_list or diff_file_list):
+			move, given = bool(dest_paths or dest_image), len(src_paths)
+			src_paths[:] = _without_dot_names(src_paths, move)
+			if move:
+				# What a source that is left out holds would look extra to -rme, as what an unread list names.
+				unread_sources += given - len(src_paths)
 		src_paths[:] = _without_covered_sources(src_paths)
 		# Names the -dfl file, so only then (a list would make a name of every entry).
 		if not src_str and diff_file_list == 'auto':
 			src_str = 'source_list' if _has_listed(src_paths) else "-".join([os.path.basename(src) for src in src_paths])
 
 		if target_file_list:
+			src_paths[:] = [_as_the_kernel_reads(src) for src in src_paths]
+			exclude = _by_every_name(exclude, src_paths)
 			store_file_list(target_file_list,src_paths,single_thread=single_thread, max_workers=max_workers,verbose=verbose, 
 							files_per_job=files_per_job,compare_file_list=compare_file_list, remove_extra=remove_extra,
 							parallel_file_listing=parallel_file_listing,exclude=exclude,diff_file_list=diff_file_list,tar_diff_file_list=tar_diff_file_list,src_str = src_str,
-							append_hash=append_hash_to_file_list,full_hash=full_hash,remove_force=remove_force)
-			raise RuntimeError("Exiting after storing file list.")
+							append_hash=append_hash_to_file_list,full_hash=full_hash,remove_force=remove_force,
+							unread=unread_sources + sum(not isinstance(src, _ListedSource) for src in missing_sources))
+			raise _Finished("Exiting after the -fl run.")
 		
 		# if dest_image:
 		# 	dest , target_mount_point = get_dest_from_image(dest_image,mount_points,loop_devices)
@@ -16870,21 +17815,33 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 		# 	dest = get_dest_from_path(dest_path,src_paths,src_path,can_be_none=remove)
 		# 	dest_str = dest
 
-		dests, dest_folder_name, target_mount_point = get_dests(dest_paths,dest_image,mount_points,loop_devices,src_paths,src_path,can_be_none = remove)
+		dests, dest_folder_name, target_mount_point = get_dests(dest_paths,dest_image,mount_points,loop_devices,src_paths,src_path,can_be_none = remove,
+			read_only = bool(compare_file_list or diff_file_list))
+		if (held_back is not None and not dest_paths and _expandable(held_back)
+				and any(os.path.abspath(dest) == os.path.abspath(held_back) for dest in dests)):
+			print(as_written.format(held_back), file=sys.stderr)
 		if held_back is not None and all(os.path.abspath(dest) != os.path.abspath(held_back) for dest in dests):
 			# At the prompt the operator gave another destination: the last word was a source all along.
-			found, missing = _present_sources([os.path.expanduser(held_back)], exclude)
+			found, missing = _present_sources([held_back], exclude, absent)
 			src_paths.extend(found)
 			missing_sources.extend(missing)
+		src_paths[:] = [_as_the_kernel_reads(src) for src in src_paths]
+		if not (src_image_roots and (compare_file_list or diff_file_list)):
+			# (An image's files are compared by their paths in it, to which this host's links say nothing: _rooted_excludes.)
+			exclude = _by_every_name(exclude, src_paths + dests)
+		# A -di image, and what it is mounted on where that lies in a source, is no part of what its run reads.
+		own_image = [dest_image] + _mount_directories([target_mount_point]) if dest_image else []
 
 		if compare_file_list or diff_file_list:
+			if own_image:
+				src_paths[:], exclude, _ = _without_own_image(src_paths, own_image, exclude)
 			if diff_file_list == 'auto':
 				if not src_str:
 					src_str = '-'.join([os.path.basename(os.path.realpath(src)) for src in src_paths])
-				diff_file_list = f'DIFF_{src_str}_TO_{dest_folder_name}_{int(time.time())}_{"tar_" if tar_diff_file_list else ""}file_list.txt'
+				diff_file_list = _own_list_name(src_str, dest_folder_name, tar_diff_file_list)
 			process_compare_file_list(src_paths, dests, max_workers=max_workers,parallel_file_listing=parallel_file_listing,
 							exclude=exclude,dest_image=dest_image,diff_file_list=diff_file_list,tar_diff_file_list=tar_diff_file_list,append_hash=append_hash_to_file_list,full_hash=full_hash,src_image_roots=src_image_roots)
-			raise RuntimeError("Exiting after comparing file list.")
+			raise _Finished("Exiting after comparing file list.")
 
 		# Nothing below names a path through the working directory: sources and destinations are resolved, and one that needed
 		# it has already failed. Python 3.14 starts its workers through os.getcwd(), so a removed one would stop the first pool.
@@ -16892,6 +17849,7 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 			os.getcwd()
 		except FileNotFoundError:
 			os.chdir(os.sep)
+		dests = [_where_open(dest) for dest in dests]
 		# A move: the top directory of each -d path the run will make (the loop below makes one ending in a separator; the copy
 		# makes the rest), looked for before anything is made. Its parent holds the new name, which only that parent's fsync
 		# commits on vfat: _sync_moved_directories fsyncs it and every directory from the top down to the destination.
@@ -16940,8 +17898,9 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 			if dest_image and target_mount_point:
 				# A -di image that does not exist yet: create it, with -rm too (a move into a new image).
 				dests = create_image(dest_image,target_mount_point,loop_devices,src_paths,mount_points,max_workers=max_workers,parallel_file_listing=parallel_file_listing,exclude=exclude,dest_image_size = dest_image_size)
+				own_image = [_split_dest_image_name(dest_image, index) for index in range(len(dests))] + _mount_directories(dests)
 			elif dest_paths:
-				# Destinations were asked for and none is usable (a -d glob that matches nothing): with -rm, going on
+				# Destinations were asked for and none is usable: with -rm, going on
 				# would delete the sources without copying them.
 				raise RuntimeError(f"No valid destination: none of {dest_paths} gives a destination; nothing copied"
 					f"{', sources not removed' if remove else ''}")
@@ -16950,9 +17909,9 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 			else:
 				dests = create_image(dest_image,target_mount_point,loop_devices,src_paths,mount_points,max_workers=max_workers,parallel_file_listing=parallel_file_listing,exclude=exclude,dest_image_size = dest_image_size)
 
-		copy_failures = []
+		copy_failures, declined = [], None
 		if dests != ...:
-			copy_exclude = exclude
+			copy_exclude = own_exclude = exclude
 			places = _RealPlaces()
 			# Decided before the entries inside a destination go: what is left of the sources is still a list's.
 			listed = _has_listed(src_paths)
@@ -16965,6 +17924,14 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 				if not src_paths:
 					print('Nothing to copy: every source is a socket')
 					return get_rc_from_error()
+			if own_image:
+				src_paths[:], own_exclude, held = _without_own_image(src_paths, own_image, exclude)
+				copy_exclude = own_exclude
+				if not src_paths:
+					print(f'Nothing to copy: the only source is the image {dest_image} itself')
+					return get_rc_from_error()
+				if held:
+					print(f'Left out {dest_image}: an image is not copied into itself')
 			if listed or not dest_image:
 				src_paths[:], skipped, holding, left_out = _inside_destinations(src_paths, dests, places)
 				if skipped:
@@ -16972,7 +17939,7 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 				if left_out:
 					print(f"Left out {', '.join(left_out)}: a source that is the destination, or a link to it, is not copied or moved")
 				if holding:
-					copy_exclude = _exclude_roots(exclude, holding)
+					copy_exclude = _exclude_roots(copy_exclude, holding)
 					print(f"A source holds the destination ({', '.join(sorted(holding))}): the destination is left out of its copy")
 				if not src_paths:
 					print('Nothing to copy: every source lies inside the destination')
@@ -17000,6 +17967,9 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 			_check_stop()
 			if replaced:
 				print(f"Merged directories: {replaced} file(s) replaced by a later source")
+			if link_tracking and not no_link_tracking and os.name == 'posix' and os.geteuid() == 0:
+				print("Note: -lt as root copies the targets of other users' links too, to wherever those links say, outside of the destination as well",
+					file=sys.stderr)
 			total_file_list, total_sym_links, dir_records = process_copy(src_paths, dests, single_thread=single_thread, max_workers=max_workers,
 																			verbose=verbose, directory_only=directory_only,no_directory_sync=no_directory_sync,
 																			full_hash=full_hash, files_per_job=files_per_job, parallel_file_listing=parallel_file_listing,
@@ -17013,7 +17983,8 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 					print(f"Link: {link} -> {total_sym_links[link]}")
 			# A move's link directories: a link has no data to fsync, and is made after every file, so no file's fsync commits it.
 			link_dirs = set() if SYNC_COPIES else None
-			link_targets = create_sym_links(total_sym_links,exclude=exclude,link_tracking=link_tracking and not no_link_tracking,link_dirs=link_dirs)
+			link_targets = create_sym_links(total_sym_links,exclude=own_exclude,link_tracking=link_tracking and not no_link_tracking,link_dirs=link_dirs,
+				dir_records=None if no_directory_sync or NO_CREATE_DIR else dir_records)
 			_check_stop()
 			if not remove:
 				# The move's backstop, at the end of a copy: two sources that landed in one file, where the destination took their
@@ -17035,7 +18006,7 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 			copy_failures = [error for error in ERRORS[copy_error_start:] if _is_failure(error)]
 			# A list entry that is gone has nothing to lose, and a list can be older than the tree: the rest of a move goes on.
 			copy_failures += [src for src in missing_sources if not isinstance(src, _ListedSource)]
-			extra_failures = len(copy_failures) + sum(isinstance(src, _ListedSource) for src in missing_sources)
+			extra_failures = len(copy_failures) + sum(isinstance(src, _ListedSource) for src in missing_sources) + unread_sources
 			if remove_extra and extra_failures:
 				eprint(f'Remove skipped: not removing extra files from {dests}: the copy reported {extra_failures} error(s); '
 					'fix them (or exclude those paths with -e) and re-run')
@@ -17053,14 +18024,21 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 						'To mirror a directory, name it: hpcp src/ -d out -rme')
 			elif remove_extra:
 				print('-'*80)
-				dest_roots = _checked_destination_roots(dests, pinned_dest_roots)
+				dest_roots = _checked_destination_roots(_without_excluded_destinations(dests, exclude), pinned_dest_roots)
 				# The directories the copy covers, from its listings, before remove_extra_files clears them.
 				covered = _covered_directories(src_paths, dests, bool(dest_image), exclude, max_workers, parallel_file_listing)
-				remove_extra_files(total_file_list, dests,max_workers,verbose,files_per_job,single_thread,exclude=exclude,parallel_file_listing=parallel_file_listing,src_paths=src_paths,sym_links=total_sym_links,
-					dest_image=bool(dest_image),keep=link_targets,dest_roots=dest_roots,listed=listed,named=named_sources,remove_force=remove_force)
-				print('-'*80)
-				print("Removing extra directories...")
-				remove_extra_dirs(src_paths, dests,exclude=exclude,dest_image=bool(dest_image),keep=link_targets,dest_roots=dest_roots,named=named_sources,covered=covered)
+				try:
+					if directory_only:
+						# No file was copied: which of the destination's is extra, this run cannot say.
+						print('-rme with -do removes extra directories only')
+					else:
+						remove_extra_files(total_file_list, dests,max_workers,verbose,files_per_job,single_thread,exclude=exclude,parallel_file_listing=parallel_file_listing,src_paths=src_paths + absent,sym_links=total_sym_links,
+							dest_image=bool(dest_image),keep=link_targets,dest_roots=dest_roots,listed=listed,named=named_sources,remove_force=remove_force)
+					print('-'*80)
+					print("Removing extra directories...")
+					remove_extra_dirs(src_paths + absent, dests,exclude=exclude,dest_image=bool(dest_image),keep=link_targets,dest_roots=dest_roots,named=named_sources,covered=covered)
+				except _Declined as e:
+					declined = e  # the copy is made all the same, and its directories are finished below before the run ends by it
 			# Each synced directory's times, exact mode and flags, once what goes in it is in: its files, its links and -rme's
 			# removals (ran or skipped); in a move, each fsynced through the same descriptor, and then every other directory the
 			# move wrote into. Before a move's removal, which a directory either could not set or write to disk stops, as a
@@ -17084,6 +18062,8 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 				print(f"Number of links: {len(total_sym_links)}")
 				print(f"Total time taken: {time.monotonic()-programStartTime:0.4f} seconds")
 		try:
+			if declined:
+				raise declined
 			if remove and copy_failures:
 				eprint(f'Remove skipped: not removing {_sources_text(src_paths)}: the copy reported {len(copy_failures)} error(s); '
 					'fix them (or exclude those paths with -e) and re-run')
@@ -17117,15 +18097,15 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 		_STOP_ACTED = True
 		eprint("Keyboard Interrupt: Signal received, cleaning up and exiting.")
 	except BrokenProcessPool as e:
-		# A pool worker died (the kernel's out-of-memory kill) with no job left to fail, and the next submit met the broken pool.
-		# It is a RuntimeError, but Python's message (and _submit_36's) has no ':', which below is hpcp's own clean exit (see
-		# eprint: no error recorded): the run ended 'Done.' with exit 0 and the rest of its files uncopied or unremoved.
+		# A pool worker died (the kernel's out-of-memory kill) with no job left to fail, and the next submit met the broken pool: a
+		# RuntimeError of Python's own.
 		eprint(f'Copy process crashed: {e}')
+	except _Finished as e:
+		eprint(e)
 	except RuntimeError as e:
-		if str(e):
-			eprint(e)
-		else:
-			eprint("Runtime Error: Exception raised during processing, exiting.")
+		# hpcp's own name what failed before a ':', and eprint records those only. Python's (a RecursionError, "can't start new
+		# thread") have none.
+		eprint(e if ':' in str(e) else f"Runtime Error: {str(e) or 'Exception raised during processing, exiting.'}")
 	except Exception as e:
 		# also print the traceback line number
 		import traceback
@@ -17263,8 +18243,13 @@ def hpcp_gui():
 _STRICT_STDOUT = None
 _STRICT_STDERR = None
 
+# What _Stdout leaves of _CONTROLS: the backspaces and carriage returns of the tools hpcp shows and of its own frames, and multiCMD's
+# clear-to-the-end-of-the-line.
+_STREAM_CONTROLS = re.compile('(?!\x1b\\[K)[\x00-\x07\x0b\x0c\x0e-\x1f\x7f-\x9f]')
+
 class _Stdout(io.TextIOWrapper):
-	"""hpcp's stdout (_escape_unencodable_stdout): what the encoding cannot show is escaped, and a stdout that cannot be written
+	"""hpcp's stdout (_escape_unencodable_stdout): what the encoding cannot show is escaped, and so are the control characters of a
+	name (_controls_shown, _STREAM_CONTROLS). A stdout that cannot be written
 	ends nothing: the first write or flush that fails (a reader that left, hpcp ... | head -1; a full disk under > log) points
 	stdout's descriptor (and stderr's, where it is the same file) at os.devnull (the descriptor the process keeps, _devnull: 10.00
 	opened one there, and a process at its descriptor limit could not, so the write raised), and the run goes on to its end and
@@ -17280,6 +18265,9 @@ class _Stdout(io.TextIOWrapper):
 		self._flush = flush
 
 	def write(self, text):
+		# (_line_start's clears a frame's line.)
+		start = '\033[2K\r' if text.startswith('\033[2K\r') else ''
+		text = start + _controls_shown(text[len(start):], _STREAM_CONTROLS)
 		try:
 			count = super().write(text)
 		except BlockingIOError as e:
@@ -17451,6 +18439,10 @@ def main():
 	try:
 		# First, before anything opens a file. A stop landing in it raises Python's own KeyboardInterrupt, caught below.
 		_hold_standard_descriptors()
+		if hasattr(signal, 'SIGCHLD'):
+			# A parent that ignores it hands that on, and the kernel then drops the exit status of every command: a cp that failed counted as
+			# one that copied, so a copy onto a full disk left cut files and ended 0.
+			signal.signal(signal.SIGCHLD, signal.SIG_DFL)
 		# In the try: a stop landing while the later stops go in raises from the first one's handler (_stop), inside
 		# signal.signal, and ends the run quietly as any stop before hpcp() does.
 		_install_stops()
@@ -17464,6 +18456,7 @@ def main():
 			return
 		_register_worker_start()
 		_fork_without_tempdir()
+		_helpers_leave_cwd_out()
 		rtnCode = hpcp(args.src_path, dest_paths = args.dest_path, single_thread = args.single_thread, max_workers = args.max_workers, verbose = args.verbose,
 			 directory_only =  args.directory_only, no_directory_sync = args.no_directory_sync,full_hash = args.full_hash, files_per_job = args.files_per_job,
 			 target_file_list = args.target_file_list, compare_file_list = args.compare_file_list , diff_file_list = args.diff_file_list, tar_diff_file_list = args.tar_diff_file_list,remove = args.remove, remove_force =args.remove_force,

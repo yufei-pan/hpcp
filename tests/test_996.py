@@ -766,14 +766,14 @@ def test_996_a_forked_worker_starts_with_no_line_open(monkeypatch, reset_hpcp_gl
 @pytest.mark.parametrize('how', ['arguments', 'stored-list'])
 def test_996_rme_with_rf_removes_the_extras_without_asking(tmp_path, how):
 	'''-rf is "Remove all files without prompt" (its help): 9.95 asked all the same before -rme removed its extra files, and with no
-	terminal to ask (stdin at EOF) stopped with exit 147, nothing removed. (-rf with a destination is a move: the sources go too.)'''
+	terminal to ask (stdin at EOF) stopped with exit 147, nothing removed. (From 10.06 the sources stay: -rm moves them.)'''
 	(tmp_path / 'src' / 'd').mkdir(parents=True)
 	(tmp_path / 'src' / 'd' / 'f').write_text('x')
 	if how == 'arguments':
 		(tmp_path / 'out' / 'src').mkdir(parents=True)
 		(tmp_path / 'out' / 'src' / 'extra').write_text('x')
 		rc, output = _run(['src', '-d', 'out/', '-rme', '-rf'], tmp_path)
-		assert rc == 0 and sorted(os.listdir(str(tmp_path / 'out' / 'src'))) == ['d'] and not (tmp_path / 'src').exists(), output
+		assert rc == 0 and sorted(os.listdir(str(tmp_path / 'out' / 'src'))) == ['d'] and (tmp_path / 'src' / 'd' / 'f').exists(), output
 	else:
 		assert _run(['src', '-fl', 'list.tsv'], tmp_path)[0] == 0
 		(tmp_path / 'src' / 'extra').write_text('x')

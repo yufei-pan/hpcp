@@ -1965,7 +1965,7 @@ def test_mount_single_fs_image_probes_type_with_blkid(tmp_path, hpcp_mod, reset_
 		assert hpcp_mod.ERRORS == []
 	finally:
 		for mount_point in mount_points:
-			os.rmdir(mount_point)
+			hpcp_mod._remove_mount_directory(mount_point)
 
 
 @requires_root_and_image_tools
@@ -4311,6 +4311,33 @@ def test_directory_source_refuses_an_exclude_matching_its_root(trees, hpcp_mod, 
 	with pytest.raises(RuntimeError, match=r'^Invalid arguments: exclude pattern .* matches the root of '):
 		hpcp_mod.process_get_diff_image([str(new)], None, [str(base)], None, str(tmp_path / 'p.img'), [], [],
 			exclude=frozenset([str(new)]), max_workers=1)
+
+
+@pytest.mark.parametrize('pattern, held', [('now/', True), ('../new/now/', True), ('now/f', False)])
+def test_a_patch_holds_what_a_copy_would_take(trees, hpcp_mod, tmp_path, monkeypatch, pattern, held):
+	"""A path to a link is the link, with a slash at its end too: what it leads to is in the patch, as in a copy; a path through the link
+	names what is there."""
+	for tree in trees:
+		_write(tree / 'v3' / 'f', tree.name)
+		os.symlink('v3', str(tree / 'now'))
+	new, base = trees
+	_write(new / 'added', 'a')
+	rows = _rows_before_mkfs(hpcp_mod, monkeypatch, [str(new)], None, [str(base)], None, str(tmp_path / 'p.img'), [], [],
+		exclude=hpcp_mod.format_exclude(['%s/%s' % (new, pattern)]), max_workers=1)
+	assert _ops(rows) == ({('A', 'added'), ('M', 'v3/f')} if held else {('A', 'added')})
+
+
+@pytest.mark.parametrize('pattern', ['/*', '*', '/*/', '/new/*'])
+def test_a_patch_of_a_tree_that_a_link_leads_to_is_made_beside_a_general_list(hpcp_mod, tmp_path, monkeypatch, pattern):
+	"""(10.05 too.) /data leads to /mnt: '/mnt/*' among the excludes is held against names as they are written, and /data/new is none of them."""
+	new, base = tmp_path / 'mnt' / 'new', tmp_path / 'base'
+	_write(new / 'added', 'a')
+	_write(new / 'sub' / 'x', 'x')
+	_write(base / 'gone', 'g')
+	os.symlink('mnt', str(tmp_path / 'data'))
+	rows = _rows_before_mkfs(hpcp_mod, monkeypatch, [str(tmp_path / 'data' / 'new')], None, [str(base)], None, str(tmp_path / 'p.img'), [], [],
+		exclude=hpcp_mod.format_exclude([str(tmp_path / 'mnt') + pattern]), max_workers=1)
+	assert _ops(rows) >= {('A', 'added'), ('A', 'sub/x'), ('D', 'gone')}
 
 
 def test_refuse_root_exclude_helper(hpcp_mod):

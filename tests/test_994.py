@@ -500,7 +500,6 @@ def test_994_a_first_stop_during_the_cleanup_lets_it_finish(tmp_path, name):
 
 _DD_NESTED_CLEANUP_STOPPED = '''
 import os, signal, sys, tempfile
-from types import SimpleNamespace
 sys.path.insert(0, %(root)r)
 import hpcp
 for name in ('SIGINT', 'SIGTERM', 'SIGHUP'):
@@ -538,7 +537,7 @@ hpcp.create_dd_dest_part_table = lambda *a, **k: ({'/dev/fake-source': {}, '1': 
 hpcp.get_partitions = lambda device: [device + '1', device + '2']
 hpcp.is_device = lambda path: False  # the fake partitions: a mount that failed goes to dd_partition, not to a stat of them
 hpcp.os.geteuid = lambda: 0
-hpcp.tempfile = SimpleNamespace(mkdtemp=mount_dir)
+hpcp._mount_directory = lambda mounts: mounts.append(mount_dir()) or mounts[-1]
 hpcp.os.path.ismount = lambda path: path in roots[:2]
 hpcp.run_command_in_multicmd_with_path_check = run
 setattr(hpcp, name, clean_with_a_stop)

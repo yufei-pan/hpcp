@@ -1,6 +1,5 @@
 """Exercise recursive DD error handling without attaching real block devices."""
 import os
-from types import SimpleNamespace
 
 import pytest
 
@@ -36,7 +35,7 @@ def test_dd_propagates_partition_copy_status(
 	))
 	monkeypatch.setattr(hpcp_mod, 'get_partitions', lambda device: [device + '1', device + '2'])
 	monkeypatch.setattr(hpcp_mod.os, 'geteuid', lambda: 0)
-	monkeypatch.setattr(hpcp_mod, 'tempfile', SimpleNamespace(mkdtemp=mount_dir))
+	monkeypatch.setattr(hpcp_mod, '_mount_directory', lambda mounts: mounts.append(mount_dir()) or mounts[-1])
 	monkeypatch.setattr(hpcp_mod.os.path, 'ismount', lambda path: any(str(p) == str(path).rstrip(os.sep) for p in roots))
 	monkeypatch.setattr(hpcp_mod, 'run_command_in_multicmd_with_path_check', run)
 	monkeypatch.setattr(hpcp_mod, 'clean_up', lambda mounts, *a: cleaned.append(list(mounts)))
@@ -86,7 +85,7 @@ def test_dd_partition_copy_status_ignores_errors_recorded_before_it(
 	monkeypatch.setattr(hpcp_mod, 'create_dd_dest_part_table', part_table)
 	monkeypatch.setattr(hpcp_mod, 'get_partitions', lambda device: [device + '1', device + '2'])
 	monkeypatch.setattr(hpcp_mod.os, 'geteuid', lambda: 0)
-	monkeypatch.setattr(hpcp_mod, 'tempfile', SimpleNamespace(mkdtemp=mount_dir))
+	monkeypatch.setattr(hpcp_mod, '_mount_directory', lambda mounts: mounts.append(mount_dir()) or mounts[-1])
 	monkeypatch.setattr(hpcp_mod.os.path, 'ismount', lambda path: any(str(p) == str(path).rstrip(os.sep) for p in roots))
 	monkeypatch.setattr(hpcp_mod, 'run_command_in_multicmd_with_path_check', run)
 	monkeypatch.setattr(hpcp_mod, 'clean_up', lambda *a: None)
@@ -124,7 +123,7 @@ def test_dd_mounts_xfs_partitions_with_nouuid(tmp_path, hpcp_mod, reset_hpcp_glo
 	monkeypatch.setattr(hpcp_mod, 'get_partitions', lambda device: [device + '1'])
 	monkeypatch.setattr(hpcp_mod, '_probe_fs_type', lambda device: 'xfs')
 	monkeypatch.setattr(hpcp_mod.os, 'geteuid', lambda: 0)
-	monkeypatch.setattr(hpcp_mod, 'tempfile', SimpleNamespace(mkdtemp=mount_dir))
+	monkeypatch.setattr(hpcp_mod, '_mount_directory', lambda mounts: mounts.append(mount_dir()) or mounts[-1])
 	monkeypatch.setattr(hpcp_mod.os.path, 'ismount', lambda path: any(str(p) == str(path).rstrip(os.sep) for p in roots))
 	monkeypatch.setattr(hpcp_mod, 'run_command_in_multicmd_with_path_check', run)
 	monkeypatch.setattr(hpcp_mod, 'clean_up', lambda *a: None)

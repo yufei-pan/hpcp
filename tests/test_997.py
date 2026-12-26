@@ -600,7 +600,6 @@ def test_997_macos_a_local_destination_stays_by_path(tmp_path):
 
 _DD_COPY_STOPPED = '''
 import os, signal, sys
-from types import SimpleNamespace
 sys.path.insert(0, %(root)r)
 import hpcp
 for name in ('SIGINT', 'SIGTERM', 'SIGHUP'):
@@ -637,7 +636,7 @@ hpcp.create_dd_dest_part_table = lambda *a, **k: ({'/dev/fake-source': {}, '1': 
 hpcp.get_partitions = lambda device: [device + '1', device + '2']
 hpcp.is_device = lambda path: False
 hpcp.os.geteuid = lambda: 0
-hpcp.tempfile = SimpleNamespace(mkdtemp=mount_dir)
+hpcp._mount_directory = lambda mounts: mounts.append(mount_dir()) or mounts[-1]
 hpcp.os.path.ismount = lambda path: path in roots
 hpcp.run_command_in_multicmd_with_path_check = run
 hpcp.process_copy = copy_with_a_stop

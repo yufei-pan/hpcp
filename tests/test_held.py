@@ -78,12 +78,6 @@ def _named(target):
 	return os.path.join(held, name) if name else held
 
 
-def _made_by_cp(target, named, path):
-	'''cp's destination argument (target, leading to named while cp ran) names path for cp to make, not a file hpcp holds:
-	path itself, or (9.88, W1) its name below the directory the door holds, /proc/self/fd/D/NAME.'''
-	return named == path and (target == path or (target.startswith(_HELD_PREFIX) and '/' in target[len(_HELD_PREFIX):]))
-
-
 def _record_cp(monkeypatch, after=None):
 	'''Each cp the copy runs, as (its destination argument, what that leads to, pass_fds); after(command, named) runs once cp
 	has.'''
@@ -410,7 +404,9 @@ def _outcome(path):
 def test_a_first_copy_ends_as_cp_by_name_makes_it(tmp_path, fresh, monkeypatch, content_only, umask, acl):
 	# 9.86 gave a first copy's name to cp (-a, or -f under -co): the reference, run here with the held route off. 9.87
 	# makes the file (0600 for cp -a, which sets the source's mode through its descriptor; under -co the mode cp -f gives a
-	# file it makes) and cp writes it through the held descriptor: the same mode, owner, group and ACL in every cell.
+	# file it makes) and cp writes it through the held descriptor: the same mode, owner, group and ACL in every cell. But
+	# a plain copy into a directory with a default ACL has its source's permissions alone (10.06), which a recent cp by name (coreutils
+	# 9.7) adds the directory's entries to: the reference there is the source.
 	_held_or_skip()
 	monkeypatch.setattr(hpcp, 'CONTENT_ONLY', content_only)
 	sources = []
@@ -429,16 +425,18 @@ def test_a_first_copy_ends_as_cp_by_name_makes_it(tmp_path, fresh, monkeypatch, 
 	try:
 		for path in sources:
 			_copy_file(monkeypatch, path, tmp_path / 'held' / os.path.basename(path))
+		held_cps = list(seen)
 		monkeypatch.setattr(hpcp, '_held_route', lambda: None)
 		for path in sources:
 			_copy_file(monkeypatch, path, tmp_path / 'named' / os.path.basename(path))
 	finally:
 		os.umask(old)
-	if not (acl and not content_only and os.geteuid() == 0):
-		# (a root run's plain first copy of another user's file into a default-ACL directory is cp's by name, as in 9.86)
-		assert any(target.startswith(_HELD_PREFIX) for target, _, _ in seen), seen
-	cells = {os.path.basename(path): (_outcome(str(tmp_path / 'held' / os.path.basename(path))),
-		_outcome(str(tmp_path / 'named' / os.path.basename(path)))) for path in sources}
+	assert held_cps and all(target.startswith(_HELD_PREFIX) and '/' not in target[len(_HELD_PREFIX):] for target, _, _ in held_cps), held_cps
+	def reference(path):
+		if not (acl and not content_only):
+			return _outcome(str(tmp_path / 'named' / os.path.basename(path)))
+		return _outcome(path) if os.access(path, os.R_OK) else None  # (0000 is no copy but root's)
+	cells = {os.path.basename(path): (_outcome(str(tmp_path / 'held' / os.path.basename(path))), reference(path)) for path in sources}
 	assert all(held == named for held, named in cells.values()), {name: cell for name, cell in cells.items() if cell[0] != cell[1]}
 
 
@@ -447,7 +445,7 @@ def test_a_first_copy_ends_as_cp_by_name_makes_it(tmp_path, fresh, monkeypatch, 
 def test_a_root_first_copy_is_given_its_owner_only_once_written(tmp_path, fresh, monkeypatch):
 	# cp -a gives a file its owner once it has written it (9.86 by name): given first, XFS charges the data to the owner's
 	# quota while root writes it, and a user at the hard limit got Disk quota exceeded where 9.86 completed (shown on a real
-	# XFS with a 1 MiB limit). A file with a default ACL is still given its owner first (cp -a would narrow its entries).
+	# XFS with a 1 MiB limit).
 	_held_or_skip()
 	src = write(tmp_path / 'src/f', 'owned by someone else')
 	os.chown(src, 1234, 1234)
@@ -463,39 +461,12 @@ def test_a_root_first_copy_is_given_its_owner_only_once_written(tmp_path, fresh,
 
 @linux_only
 @root_only
-def test_a_root_first_copy_into_a_default_acl_directory_is_written_as_root_too(tmp_path, fresh, monkeypatch):
-	# There hpcp gave the new file its owner first (cp -a narrows the ACL of a file it did not make before it gives it another
-	# owner), so root's write was charged to that owner's quota, as review A's finding 4 showed without an ACL. cp makes the
-	# file by name there, as in 9.86 (since 9.88 its name below the directory the door holds): written as root, the owner given
-	# at the end, the directory's entries kept as cp keeps them.
-	_held_or_skip()
-	out = tmp_path / 'out'
-	out.mkdir()
-	if not _default_acl(str(out)):
-		pytest.skip('no POSIX ACLs here')
-	src = write(tmp_path / 'src/f', 'owned by someone else')
-	os.chown(src, 1234, 1234)
-	seen = []
-	real = hpcp.run_command_in_multicmd_with_path_check
-	def cp(command, *args, **kwargs):
-		seen.append((_made_by_cp(command[-1], _named(command[-1]), str(out / 'f')),
-			os.stat(command[-1]).st_uid if os.path.lexists(command[-1]) else None))
-		return real(command, *args, **kwargs)
-	monkeypatch.setattr(hpcp, 'run_command_in_multicmd_with_path_check', cp)
-	_copy_file(monkeypatch, src, out / 'f')
-	assert seen == [(True, None)] and os.stat(str(out / 'f')).st_uid == 1234, seen
-
-
-@linux_only
-@root_only
-@pytest.mark.parametrize('owner, group, by_name', [(0, 1234, True), (1234, 0, True), (1234, 1234, True), (0, 0, False)],
+@pytest.mark.parametrize('beside', [False, True], ids=['first-copy', 'beside'])
+@pytest.mark.parametrize('owner, group', [(0, 1234), (1234, 0), (1234, 1234), (0, 0)],
 	ids=['root-in-another-group', 'another-user-in-root-s-group', 'another-user-and-group', 'root-own'])
-def test_a_root_first_copy_of_another_group_s_file_into_a_default_acl_directory_is_written_as_root_too(
-		tmp_path, fresh, monkeypatch, owner, group, by_name):
-	# The group case of the test above: giving a root:G file its group first charges root's write to G's quota (XFS enforces a
-	# group's quota on a root write as an owner's), and on VM 901 a root:G file with G at its hard limit failed with Disk quota
-	# exceeded (exit 190) where 9.86 completed. cp makes the file by name unless it is root's own (root:root), which keeps
-	# the held route: nothing to give it, so nothing to charge differently.
+def test_a_root_copy_into_a_default_acl_directory_is_the_file_hpcp_holds(tmp_path, fresh, monkeypatch, owner, group, beside):
+	# Whoever the source belongs to, cp writes the file hpcp made and holds, as root (the data is not charged to the owner's or
+	# the group's quota), and it ends with its source's owner, group and mode, and none of the directory's ACL entries.
 	_held_or_skip()
 	out = tmp_path / 'out'
 	out.mkdir()
@@ -503,54 +474,44 @@ def test_a_root_first_copy_of_another_group_s_file_into_a_default_acl_directory_
 		pytest.skip('no POSIX ACLs here')
 	src = write(tmp_path / 'src/f', 'owned by someone else')
 	os.chown(src, owner, group)
+	os.chmod(src, 0o640)
+	if beside:
+		write(out / 'f', 'old')
+		monkeypatch.setattr(hpcp, 'WRITE_BESIDE', True)
 	seen = []
 	real = hpcp.run_command_in_multicmd_with_path_check
 	def cp(command, *args, **kwargs):
-		seen.append((command[-1], _made_by_cp(command[-1], _named(command[-1]), str(out / 'f'))))
+		st = os.stat(command[-1])
+		seen.append((command[-1], st.st_uid, st.st_gid))
 		return real(command, *args, **kwargs)
 	monkeypatch.setattr(hpcp, 'run_command_in_multicmd_with_path_check', cp)
 	_copy_file(monkeypatch, src, out / 'f')
-	made = os.stat(str(out / 'f'))
-	assert (made.st_uid, made.st_gid) == (owner, group), (made.st_uid, made.st_gid)
-	# by name: cp makes the landing; else cp writes the file hpcp holds (/proc/self/fd/N)
-	assert len(seen) == 1 and seen[0][1] == by_name and seen[0][0].startswith(_HELD_PREFIX), seen
+	assert _outcome(str(out / 'f')) == (oct(0o640), owner, group, None, 'owned by someone else') and not hpcp.ERRORS, hpcp.ERRORS
+	assert len(seen) == 1 and seen[0][0].startswith(_HELD_PREFIX) and '/' not in seen[0][0][len(_HELD_PREFIX):] and seen[0][1:] == (0, 0), seen
 
 
 @linux_only
-@root_only
-def test_a_stop_as_a_by_name_first_copy_s_made_file_is_closed_is_a_stop(tmp_path, fresh, monkeypatch):
-	# Where cp makes the file by name (a default-ACL directory, another user's file), hpcp drops the file it made and closes it.
-	# A stop whose handler raised as that close returned had the failure handler close it again: EBADF took the stop's place,
-	# a false Copy failed, and the worker went on to its task's end (4 % of stops landing in _cp_made, 3.6 and 3.14).
-	import signal
+@pytest.mark.parametrize('beside', [False, True], ids=['first-copy', 'beside'])
+def test_a_copy_into_a_default_acl_directory_whose_owner_cannot_be_given_is_the_file_hpcp_holds(tmp_path, fresh, monkeypatch, beside):
+	# A source whose owner or group the runner may not give (fchown refused here): the new file is still the one hpcp made
+	# and holds, and its permissions are its source's mode alone.
 	_held_or_skip()
 	out = tmp_path / 'out'
 	out.mkdir()
 	if not _default_acl(str(out)):
 		pytest.skip('no POSIX ACLs here')
-	src = write(tmp_path / 'src/f', 'another user\'s')
-	os.chown(src, 1234, 1234)
-	target = str(out / 'f')
-	_as_the_main_process(monkeypatch)
-	made = []
-	real_open, real_close = os.open, os.close
-	def opened(path, flags, *args, **kwargs):
-		fd = real_open(path, flags, *args, **kwargs)
-		if path == target:
-			made.append(fd)
-		return fd
-	def closed(fd):
-		real_close(fd)
-		if made and fd == made[0]:
-			del made[:]
-			hpcp._stop(signal.SIGINT, None)
-	monkeypatch.setattr(os, 'open', opened)
-	monkeypatch.setattr(os, 'close', closed)
-	with pytest.raises(KeyboardInterrupt):
-		hpcp._cp_made(['cp', '-af'], src, target, None, None)
-	monkeypatch.setattr(os, 'open', real_open)
-	monkeypatch.setattr(os, 'close', real_close)
-	assert not os.path.lexists(target)
+	src = write(tmp_path / 'src/f', 'shared')
+	os.chmod(src, 0o640)
+	if beside:
+		write(out / 'f', 'old')
+		monkeypatch.setattr(hpcp, 'WRITE_BESIDE', True)
+	def refused(*args):
+		raise PermissionError(errno.EPERM, os.strerror(errno.EPERM))
+	monkeypatch.setattr(os, 'fchown', refused)
+	seen = _record_cp(monkeypatch)
+	_copy_file(monkeypatch, src, out / 'f')
+	assert _outcome(str(out / 'f')) == _outcome(src) and not hpcp.ERRORS, (_outcome(str(out / 'f')), hpcp.ERRORS)
+	assert len(seen) == 1 and seen[0][0].startswith(_HELD_PREFIX) and '/' not in seen[0][0][len(_HELD_PREFIX):], seen
 
 
 @linux_only
@@ -969,7 +930,7 @@ def test_a_job_s_files_are_copied_in_path_order(tmp_path, reset_hpcp_globals, mo
 		write(tmp_path / 'src' / name, name)
 	src = str(tmp_path / 'src')
 	files = frozenset(os.path.join(src, name) for name in names)
-	assert [f for _, _, f in hpcp.get_copy_file_job_iter([(src, [str(tmp_path / 'out')], files)])] == sorted(files)
+	assert [job[2] for job in hpcp.get_copy_file_job_iter([(src, [str(tmp_path / 'out')], files)])] == sorted(files)
 	seen = []
 	monkeypatch.setattr(hpcp, 'copy_file', lambda src_path, dests, **kwargs: seen.append(src_path) or (0, 0, {}))
 	with contextlib.redirect_stdout(io.StringIO()):

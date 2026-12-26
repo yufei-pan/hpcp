@@ -175,8 +175,9 @@ def test_copy_file_reports_size_when_sparse_cp_fails(tmp_tree, hpcp_mod, reset_h
 	assert size == hpcp_mod.get_file_size(dst) > 0
 	assert any('--sparse=always' in c for c in calls)
 	# a first copy goes through the held landing (/proc/self/fd/N; macOS /dev/fd/N) where cp can write there, else by name
+	# (and on Linux, 10.06, its source as the descriptor hpcp holds it by)
 	held = '/dev/fd/%s' if sys.platform == 'darwin' else '/proc/self/fd/%s'
-	assert calls[-1][-2] == src and calls[-1][-1] in (dst, held % calls[-1][-1].rpartition('/')[2])
+	assert all(given in (path, held % given.rpartition('/')[2]) for given, path in zip(calls[-1][-2:], (src, dst))), calls[-1]
 	assert '--sparse=always' not in calls[-1]
 
 
@@ -411,7 +412,12 @@ def test_dir_sync_ignores_chown_permission_error_without_privileges(tmp_tree, hp
 	hpcp_mod.sync_directory_metadata(src, [str(tmp_tree.dst / 'd')])
 	assert (tmp_tree.dst / 'd').is_dir()
 	assert hpcp_mod.ERRORS == []
+	# root's failure is one, unless the filesystem keeps no such owner
 	monkeypatch.setattr(hpcp_mod.os, 'geteuid', lambda: 0)
+	monkeypatch.setattr(hpcp_mod, '_keeps_owner', lambda *args: False)
+	hpcp_mod.sync_directory_metadata(src, [str(tmp_tree.dst / 'd')])
+	assert hpcp_mod.ERRORS == []
+	monkeypatch.setattr(hpcp_mod, '_keeps_owner', lambda *args: True)
 	hpcp_mod.sync_directory_metadata(src, [str(tmp_tree.dst / 'd')])
 	assert [error.partition(':')[0] for error in hpcp_mod.ERRORS] == ['Directory sync error']
 
@@ -693,6 +699,7 @@ def test_symlinked_directory_note_prints_even_when_the_target_is_there(tmp_tree,
 def test_relative_directory_link_is_recreated_as_one_whatever_the_cwd(tmp_tree, hpcp_mod, reset_hpcp_globals, require_linux, monkeypatch):
 	"""Review of eaee294: target_is_directory tested a relative target against the CWD, not the link's directory
 	(on Windows a directory link then came out as a file link)."""
+	monkeypatch.setattr(hpcp_mod, '_LINKS_HAVE_KINDS', True)
 	tmp_tree.add_dir('dir')
 	link = tmp_tree.add_symlink('sub/l', '../dir')
 	calls = []

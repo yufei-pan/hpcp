@@ -176,6 +176,12 @@ def test_990_a_device_node_onto_a_named_link_says_it_cannot_make_the_node(tmp_pa
 	# left cp to fail on the copy beside ("the new copy beside it failed"); 9.87 said it could not make the node.
 	if not os.path.exists('/dev/null') or not stat.S_ISCHR(os.stat('/dev/null').st_mode):
 		pytest.skip('no /dev/null device here')
+	try:
+		os.mknod(str(tmp_path / 'probe'), 0o600 | stat.S_IFCHR, os.stat('/dev/null').st_rdev)
+	except OSError:
+		pass
+	else:
+		pytest.skip('a user can make device nodes here')
 	write(tmp_path / 'other' / 'real', 'keep')
 	os.makedirs(str(tmp_path / 'out'))
 	os.symlink('../other/real', str(tmp_path / 'out' / 'l'))

@@ -118,7 +118,9 @@ def test_the_replaced_link_note_s_command_writes_through_the_link(tmp_path, loca
 	os.makedirs(os.path.join(root, b'elsewhere'))
 	os.makedirs(os.path.join(root, b'out'))
 	os.symlink(b'../elsewhere', os.path.join(root, b'out', b'd'))
-	env = {'LC_ALL': locale, 'LANG': locale, 'PYTHONUTF8': '0', 'PYTHONCOERCECLOCALE': '0'}
+	env = {'LC_ALL': locale, 'LANG': locale}
+	if sys.platform != 'darwin' or sys.version_info >= (3, 11):  # a spawned worker of an older Python reads no PYTHON* variable (-I)
+		env.update(PYTHONUTF8='0', PYTHONCOERCECLOCALE='0')
 	task = subprocess.run([sys.executable, HPCP, os.fsdecode(src + b'/'), '-d', 'out/'], cwd=str(tmp_path), stdin=subprocess.DEVNULL,
 		stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=dict(os.environ, **env), timeout=120)
 	assert task.returncode == 0, task.stdout[-2000:]
@@ -531,15 +533,15 @@ def test_rme_lists_each_source_once(tmp_path):
 
 @posix_only
 @pytest.mark.parametrize('sources', [['a'], ['a', 'b']], ids=['one', 'two'])
-def test_an_empty_destination_is_no_destination(tmp_path, sources):
-	# 9.86: -d '' is no destination given ('Destination path not specified, using ...'); folded as a path it became '.', and
-	# a script's unset variable spilled the source into the working directory
+def test_an_empty_destination_is_refused(tmp_path, sources):
+	# 9.86: -d '' was no destination given; folded as a path it became '.', and a script's unset variable spilled the source into
+	# the working directory. 10.06: a wrong use, where the run took the working directory or the last source for it.
 	for name in sources:
 		(tmp_path / name).mkdir()
 		(tmp_path / name / ('f' + name)).write_text(name)
 	rc, output = run(sources + ['-d', ''], tmp_path)
-	assert 'Destination path not specified, using' in output, output[-2000:]
-	assert not (tmp_path / 'fa').exists()
+	assert rc == 241 and 'Invalid arguments: -d is empty' in output, output[-2000:]
+	assert sorted(os.listdir(str(tmp_path))) == sources and not (tmp_path / sources[-1] / 'a').exists()
 
 
 # ---- 9.88 N1: an identical FIFO or device node's owner and mode, set by name, never through a link put at it
@@ -576,3 +578,21 @@ def test_an_identical_node_s_owner_and_mode_are_set_without_following_a_link(tmp
 	assert follows['chown'] and not any(follows['chown']), calls
 	if os.chmod in os.supports_follow_symlinks:
 		assert follows['chmod'] and not any(follows['chmod']), calls
+
+
+# ---- 10.06: started by a program that ignores SIGCHLD
+
+@posix_only
+@pytest.mark.parametrize('flags', [[], ['-s'], ['-co']], ids=['pool', 'serial', 'content'])
+def test_a_failed_cp_is_a_failed_copy_where_the_parent_ignores_sigchld(tmp_path, exec_dir, flags):
+	# An ignored signal stays so through exec, and the kernel then drops the exit status of each child: 10.05 copied onto a full disk,
+	# left cut files and ended 0.
+	fake = exec_dir / 'fakecp'
+	fake.write_text('#!/bin/sh\nif [ "$1" = --version ]; then echo "cp (GNU coreutils) 9.1"; exit 0; fi\nexit 1\n')
+	fake.chmod(0o755)
+	(tmp_path / 'src').mkdir()
+	(tmp_path / 'src/f').write_text('content')
+	ignore = 'import os, signal, sys; signal.signal(signal.SIGCHLD, signal.SIG_IGN); os.execv(sys.argv[1], sys.argv[1:])'
+	task = subprocess.run([sys.executable, '-c', ignore, sys.executable, HPCP, 'src/', '-d', 'out/'] + flags, cwd=str(tmp_path), stdin=subprocess.DEVNULL,
+		stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=dict(os.environ, CP_PATH=str(fake)), timeout=120, start_new_session=True)
+	assert task.returncode == 190, task.stdout.decode(errors='replace')[-2000:]

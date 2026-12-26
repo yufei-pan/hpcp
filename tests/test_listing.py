@@ -125,7 +125,7 @@ def test_unreadable_directory_is_recorded_and_the_rest_listed(tmp_tree, hpcp_mod
 	assert [error.partition(':')[0] for error in hpcp_mod.ERRORS] == ['Listing error']
 
 
-def test_unreadable_file_hash_is_recorded_and_the_rest_listed(tmp_tree, hpcp_mod, reset_hpcp_globals, monkeypatch):
+def test_unreadable_file_hash_is_recorded_and_its_name_listed(tmp_tree, hpcp_mod, reset_hpcp_globals, monkeypatch):
 	tmp_tree.add_file('a.txt', 'A')
 	denied = tmp_tree.add_file('b.txt', 'B')
 	real = hpcp_mod.hash_file
@@ -135,7 +135,7 @@ def test_unreadable_file_hash_is_recorded_and_the_rest_listed(tmp_tree, hpcp_mod
 		return real(path, *args, **kwargs)
 	monkeypatch.setattr(hpcp_mod, 'hash_file', hash_file)
 	files, _, _, _ = hpcp_mod.get_file_list(str(tmp_tree.src), append_hash=True, parallel_file_listing=False, drop_cache=True)
-	assert [os.path.basename(entry.rpartition(':')[0]) for entry in files] == ['a.txt']
+	assert sorted(os.path.basename(entry.rpartition(':')[0]) for entry in files) == ['a.txt', 'b.txt'] and denied + ':' in files
 	assert [error.partition(':')[0] for error in hpcp_mod.ERRORS] == ['Listing error']
 
 

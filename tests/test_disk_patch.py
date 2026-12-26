@@ -356,6 +356,7 @@ def test_disk_apply_to_a_target_without_a_partition_table(tmp_path, hpcp_mod, re
 	"""No partition table at all is a wrong target (Invalid arguments); an MBR disk is a layout mismatch."""
 	meta = {'layout': 'disk', 'disk': 'disk.tsv', 'sections': [], 'raws': []}
 	monkeypatch.setattr(hpcp_mod, '_load_patch', lambda roots, names=None: (meta, [], list(roots)))
+	monkeypatch.setattr(hpcp_mod, '_patch_file', lambda volume_root, name: name)
 	monkeypatch.setattr(hpcp_mod, 'read_disk_tsv', lambda path: [])
 	monkeypatch.setattr(hpcp_mod, '_refuse_if_image_in_use', lambda image: None)
 	monkeypatch.setattr(hpcp_mod, '_attach_disk', lambda path, ro, loops: '/dev/fake')
@@ -1448,7 +1449,6 @@ def test_unmountable_filesystem_is_compared_as_raw_with_a_warning(tmp_path, hpcp
 	monkeypatch.setattr(hpcp_mod, '_mountinfo_entries', lambda: [])
 	monkeypatch.setattr(hpcp_mod, '_mount_partition', lambda *a: None)
 	monkeypatch.setattr(hpcp_mod, '_hash_area', lambda *a: 'h')
-	monkeypatch.setattr(hpcp_mod, 'expand_paths', lambda paths: list(paths))
 	monkeypatch.setattr(hpcp_mod, '_swap_devices', lambda: set())
 	monkeypatch.setattr(hpcp_mod, '_device_number', lambda device: (7, 0))
 	monkeypatch.setattr(hpcp_mod, '_partition_in_use', lambda device, devnum, entries, swaps: '')
@@ -1477,7 +1477,6 @@ def _fake_generation(hpcp_mod, monkeypatch, tmp_path, new_parts, old_parts, in_u
 	monkeypatch.setattr(hpcp_mod, '_device_number', lambda device: (7, 0))
 	monkeypatch.setattr(hpcp_mod, '_partition_in_use', lambda device, devnum, entries, swaps: (in_use or {}).get(device, ''))
 	monkeypatch.setattr(hpcp_mod, '_mount_partition', lambda *a: None)
-	monkeypatch.setattr(hpcp_mod, 'expand_paths', lambda paths: list(paths))
 	def must_not_build(*args, **kwargs):
 		raise AssertionError('a stubbed generation must not create a patch image')
 	monkeypatch.setattr(hpcp_mod, '_claim_volume_names', must_not_build)
@@ -1548,7 +1547,7 @@ def test_raw_areas_are_stored_before_section_payloads_largest_first(tmp_path, hp
 	new, old, _ = _fake_disk_paths(tmp_path)
 	_fake_generation(hpcp_mod, monkeypatch, tmp_path, parts('new'), parts('old'))
 	calls = []
-	monkeypatch.setattr(hpcp_mod, '_mount_partition', lambda device, read_only, mount_points, entries: str(tmp_path / device[5:]) + os.sep)
+	monkeypatch.setattr(hpcp_mod, '_mount_partition', lambda device, read_only, mount_points: str(tmp_path / device[5:]) + os.sep)
 	monkeypatch.setattr(hpcp_mod, '_release_mount', lambda mount_point, mount_points: None)
 	monkeypatch.setattr(hpcp_mod, '_live_mount', lambda *args: (None, False))
 	monkeypatch.setattr(hpcp_mod, '_partition_changes', lambda *args, **kwargs: _one_row(hpcp_mod))
@@ -1568,7 +1567,7 @@ def test_disk_generation_passes_each_sections_scan_to_its_payload(tmp_path, hpcp
 	"""Each section's compute_changes scan reaches that section's _build_payload (Spec Part 3 item 4)."""
 	parts = lambda side: {1: _part(fs_type='vfat', device=f'/dev/{side}1'), 3: _part(fs_type='ext4', device=f'/dev/{side}3')}
 	_fake_generation(hpcp_mod, monkeypatch, tmp_path, parts('new'), parts('old'))
-	monkeypatch.setattr(hpcp_mod, '_mount_partition', lambda device, read_only, mount_points, entries: str(tmp_path / device[5:]) + os.sep)
+	monkeypatch.setattr(hpcp_mod, '_mount_partition', lambda device, read_only, mount_points: str(tmp_path / device[5:]) + os.sep)
 	monkeypatch.setattr(hpcp_mod, '_release_mount', lambda mount_point, mount_points: None)
 	monkeypatch.setattr(hpcp_mod, '_live_mount', lambda *args: (None, False))
 	def changes(new_root, *args, scan=None, **kwargs):
@@ -1608,7 +1607,7 @@ def test_generation_classifies_sections_by_filesystem_type(tmp_path, hpcp_mod, r
 	parts = lambda side: {1: _part(fs_type=fs_type, device=f'/dev/{side}1')}
 	new, old, _ = _fake_disk_paths(tmp_path)
 	_fake_generation(hpcp_mod, monkeypatch, tmp_path, parts('new'), parts('old'))
-	monkeypatch.setattr(hpcp_mod, '_mount_partition', lambda device, read_only, mount_points, entries: str(tmp_path / device[5:]) + os.sep)
+	monkeypatch.setattr(hpcp_mod, '_mount_partition', lambda device, read_only, mount_points: str(tmp_path / device[5:]) + os.sep)
 	monkeypatch.setattr(hpcp_mod, '_release_mount', lambda mount_point, mount_points: None)
 	monkeypatch.setattr(hpcp_mod, '_live_mount', lambda *args: (None, False))
 	monkeypatch.setattr(hpcp_mod, '_claim_volume_names', lambda output, count: [output])
@@ -1791,7 +1790,7 @@ def test_disk_apply_plans_each_section_by_filesystem_class(tmp_path, hpcp_mod, r
 	monkeypatch.setattr(hpcp_mod, '_swap_devices', lambda: set())
 	monkeypatch.setattr(hpcp_mod, '_device_number', lambda device: (7, 0))
 	monkeypatch.setattr(hpcp_mod, '_partition_in_use', lambda device, devnum, entries, swaps: '')
-	monkeypatch.setattr(hpcp_mod, '_mount_partition', lambda device, read_only, mount_points, entries: str(target_root) + os.sep)
+	monkeypatch.setattr(hpcp_mod, '_mount_partition', lambda device, read_only, mount_points: str(target_root) + os.sep)
 	planned = []
 	class Planned(Exception):
 		pass
@@ -1833,7 +1832,7 @@ def _cross_section_disk_patch(hpcp_mod, tmp_path, monkeypatch, delete_in, payloa
 	monkeypatch.setattr(hpcp_mod, '_swap_devices', lambda: set())
 	monkeypatch.setattr(hpcp_mod, '_device_number', lambda device: (7, 0))
 	monkeypatch.setattr(hpcp_mod, '_partition_in_use', lambda device, devnum, entries, swaps: '')
-	monkeypatch.setattr(hpcp_mod, '_mount_partition', lambda device, read_only, mount_points, entries: roots[device])
+	monkeypatch.setattr(hpcp_mod, '_mount_partition', lambda device, read_only, mount_points: roots[device])
 	monkeypatch.setattr(hpcp_mod, '_settle_partitions', lambda disk, numbers, timeout=10: None)
 	return volume, root1
 
@@ -2350,10 +2349,10 @@ def test_read_write_mount_of_xfs_uses_nouuid(hpcp_mod, reset_hpcp_globals, monke
 	monkeypatch.setattr(hpcp_mod, 'run_command_in_multicmd_with_path_check', lambda argv, **kw: calls.append(list(argv)))
 	mount_points = []
 	try:
-		assert hpcp_mod._mount_partition('/dev/fake1', False, mount_points, []) is not None
+		assert hpcp_mod._mount_partition('/dev/fake1', False, mount_points) is not None
 	finally:
 		for path in mount_points:
-			os.rmdir(path)
+			hpcp_mod._remove_mount_directory(path)
 	assert calls[0][:3] == ['mount', '-o', 'nouuid'] and calls[0][3] == '/dev/fake1'
 
 
@@ -3628,7 +3627,7 @@ def _refusal_target(hpcp_mod, tmp_path, monkeypatch, sections=(), kinds=None, pa
 	hashed = []
 	monkeypatch.setattr(hpcp_mod, '_hash_area', lambda path, offset=0, length=None, direct=False: hashed.append(path) or _A)
 	mounted = []
-	monkeypatch.setattr(hpcp_mod, '_mount_partition', lambda device, read_only, mount_points, entries: mounted.append(device))
+	monkeypatch.setattr(hpcp_mod, '_mount_partition', lambda device, read_only, mount_points: mounted.append(device))
 	return volume, layout, hashed, mounted
 
 
@@ -3671,7 +3670,7 @@ def test_missing_raw_payload_is_refused_before_any_raw_hash(tmp_path, hpcp_mod, 
 def test_unmountable_section_is_refused_before_any_raw_hash(tmp_path, hpcp_mod, reset_hpcp_globals, monkeypatch):
 	volume, _, hashed, mounted = _refusal_target(hpcp_mod, tmp_path, monkeypatch, sections=[('part1', _one_row(hpcp_mod))])
 	monkeypatch.setattr(hpcp_mod, '_live_mount', lambda devnum, entries, device='': (None, False))
-	monkeypatch.setattr(hpcp_mod, '_mount_partition', lambda device, read_only, mount_points, entries: None)
+	monkeypatch.setattr(hpcp_mod, '_mount_partition', lambda device, read_only, mount_points: None)
 	with pytest.raises(RuntimeError, match='^' + re.escape('Disk layout mismatch: partition 1 (vfat) cannot be mounted read-write; nothing applied') + '$'):
 		hpcp_mod.apply_disk_patch([volume], str(tmp_path / 'node.img'), [], [])
 	assert hashed == []
@@ -3697,7 +3696,7 @@ def _generation_fakes(hpcp_mod, monkeypatch, tmp_path, new_raw_size=1 << 20, old
 	monkeypatch.setattr(hpcp_mod, '_mountinfo_entries', lambda: [])
 	monkeypatch.setattr(hpcp_mod, '_swap_devices', lambda: set())
 	monkeypatch.setattr(hpcp_mod, '_refuse_raw_in_use', lambda number, disks, entries, swaps: None)
-	monkeypatch.setattr(hpcp_mod, '_mount_partition', lambda device, read_only, mount_points, entries: str(tmp_path))
+	monkeypatch.setattr(hpcp_mod, '_mount_partition', lambda device, read_only, mount_points: str(tmp_path))
 	monkeypatch.setattr(hpcp_mod, '_release_mount', lambda root, mount_points: None)
 	monkeypatch.setattr(hpcp_mod, '_live_mount', lambda devnum, entries, device='': (None, False))
 	monkeypatch.setattr(hpcp_mod, '_device_number', lambda device: (7, 0))
@@ -3858,7 +3857,7 @@ def test_existing_dest_image_of_a_cloned_xfs_mounts_with_nouuid(tmp_path, hpcp_m
 		dest, mount_point = hpcp_mod.get_dest_from_image(str(image), mount_points, [])
 	finally:
 		for path in mount_points:
-			os.rmdir(path)
+			hpcp_mod._remove_mount_directory(path)
 	assert dest == mount_point + os.sep
 	mounts = [c for c in calls if c[0] == 'mount']
 	assert mounts and all(c[:3] == ['mount', '-o', 'nouuid'] for c in mounts)

@@ -630,7 +630,8 @@ def test_1001_hpcp_writes_nothing_to_descriptor_2_of_a_program_that_has_no_stder
 # wait ends by itself (10 s for the first stop, 30 s for go), so a stand-in the test did not get to finish does not stay.
 SLOW_CP = '''#!/bin/sh
 case "$*" in
-*/src/*)
+*hpcp-held-probe-*) exec cp "$@";;
+*/src/*|*/proc/self/fd/*)
 	trap 'touch %(root)s/trapped; n=0; while [ ! -e %(root)s/go ] && [ $n -lt 600 ]; do sleep 0.05; n=$((n+1)); done; exit 143' TERM INT
 	touch %(root)s/started
 	n=0

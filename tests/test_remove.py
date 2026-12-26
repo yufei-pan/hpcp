@@ -272,13 +272,13 @@ def test_remove_extra_into_a_dest_image_removes_only_the_extra(tmp_path, hpcp_mo
 		hpcp_mod.clean_up(mount_points, loop_devices)
 
 
-def test_move_to_a_destination_glob_that_matches_nothing_removes_nothing(tmp_tree, hpcp_mod, reset_hpcp_globals, require_linux):
-	"""Requested destinations that all fall away must stop the run, not turn -rm into a plain delete."""
+def test_move_to_a_destination_that_is_written_like_a_pattern_lands_there(tmp_tree, hpcp_mod, reset_hpcp_globals, require_linux):
+	"""A destination is the path it names; asked for, it never turns -rm into a plain delete."""
 	tmp_tree.add_file('a.txt', 'a')
 	rc = hpcp_mod.hpcp([str(tmp_tree.src) + os.sep], dest_paths=[str(tmp_tree.root / 'node*') + os.sep], remove_force=True,
 		single_thread=True, batch=True)
-	assert (tmp_tree.src / 'a.txt').read_text() == 'a'
-	assert rc == 202
+	assert (tmp_tree.root / 'node*' / 'a.txt').read_text() == 'a' and not (tmp_tree.src / 'a.txt').exists()
+	assert rc == 0
 
 
 @pytest.mark.skipif(os.name == 'nt' or os.geteuid() != 0 or any(__import__('shutil').which(tool) is None for tool in _IMAGE_TOOLS),
@@ -386,10 +386,9 @@ def test_move_with_a_dangling_link_whose_path_has_a_colon_goes_on(tmp_tree, hpcp
 
 
 def test_excluded_destination_is_a_note_not_an_error(tmp_tree, hpcp_mod, reset_hpcp_globals):
-	tmp_tree.add_dir('extra', under='dst')
-	hpcp_mod.remove_extra_dirs([str(tmp_tree.src) + os.sep], [str(tmp_tree.dst)], exclude=hpcp_mod.format_exclude(['dst']))
+	dest = str(tmp_tree.dst) + os.sep
+	assert hpcp_mod._without_excluded_destinations([dest], hpcp_mod.format_exclude([dest])) == []
 	assert hpcp_mod.ERRORS == []
-	assert (tmp_tree.dst / 'extra').is_dir()
 
 
 # ---- 9.73 third review: what -rme keeps ----
@@ -980,6 +979,18 @@ def test_a_landing_that_is_not_the_source_s_holds_nothing(tmp_path, hpcp_mod, re
 	if landing is not None:
 		_write(str(tmp_path / 'out/f'), landing, 1_600_000_100)
 	assert why in _not_held(hpcp_mod, tmp_path, ['a/f'])[str(tmp_path / 'a/f')]
+
+
+@pytest.mark.parametrize('apart, fat, holds', [(1, False, False), (2, False, False), (1, True, True), (0, False, True)])
+def test_a_landing_a_second_or_two_older_than_its_source_is_read(tmp_path, hpcp_mod, reset_hpcp_globals, monkeypatch, apart, fat, holds):
+	# A source that was written again, with the same size, after its copy was made: its new content is nowhere else. (On a FAT such a
+	# time can be the source's own.)
+	monkeypatch.setattr(hpcp_mod, '_keeps_even_seconds_only', lambda path, dev: fat)
+	_write(str(tmp_path / 'a/f'), 'data', 1_600_000_000 + apart)
+	_write(str(tmp_path / 'out/f'), 'dirt', 1_600_000_000)
+	assert (_not_held(hpcp_mod, tmp_path, ['a/f']) == {}) is holds
+	_write(str(tmp_path / 'out/f'), 'data', 1_600_000_000)
+	assert _not_held(hpcp_mod, tmp_path, ['a/f']) == {}
 
 
 def test_a_content_only_move_does_not_ask_for_the_time(tmp_path, hpcp_mod, reset_hpcp_globals, monkeypatch):

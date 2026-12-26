@@ -227,7 +227,7 @@ def test_what_is_shown_to_the_user_keeps_their_locale(monkeypatch):
 	# losetup --show prints a device path and is shown; e2fsck's, umount's and mount's output is shown, and read
 	# only for the exit status
 	calls = _record(monkeypatch)
-	_quietly(hpcp.create_loop_device, '/tmp/x.img')
+	_quietly(hpcp.create_loop_device, '/tmp/x.img', True)
 	hpcp.fix_fs('/dev/x', 'ext4')
 	_quietly(hpcp.clean_up, [], [])
 	hpcp.run_command_in_multicmd_with_path_check(['umount', '/mnt/hpcp-test'])

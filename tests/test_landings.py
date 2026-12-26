@@ -107,7 +107,7 @@ def _source_fails_on_read(hpcp_mod, monkeypatch):
 	"""-rbw's read of the source fails (EIO), as a bad sector does."""
 	read = []
 	def fails(path):
-		read.append(path)
+		read.append(os.path.realpath(path))  # (Linux: the /proc/self/fd entry of the source hpcp holds)
 		return OSError(errno.EIO, os.strerror(errno.EIO), path)
 	monkeypatch.setattr(hpcp_mod, '_read_through', fails)
 	return read
@@ -141,7 +141,18 @@ def test_a_source_that_fails_on_read_during_a_rewrite(tmp_path, hpcp_mod, reset_
 		assert temporaries(tmp_path / 'out') == [] and 'leaving ' in failed[0], failed
 	if mode == 'rbw':
 		# Read before cp ran, once per attempt: cp never ran, so nothing was truncated.
-		assert calls == [] and reads and set(reads) == {str(tmp_path / 'a/x')} and 'failed on read (Input/output error)' in failed[0]
+		assert calls == [] and reads and set(reads) == {os.path.realpath(str(tmp_path / 'a/x'))} and 'failed on read (Input/output error)' in failed[0]
+
+
+_FAILING_CP = '''#!/bin/sh
+# cp whose source fails on read (a bad sector) once it has opened and emptied what it copies onto. --version and the held-file
+# probe (cp of a temporary file named hpcp-held-probe-*) go straight to cp.
+case "$1 $2" in --version*|*/hpcp-held-probe-*) exec cp "$@";; esac
+for arg; do from=$to; to=$arg; done
+: > "$to"
+echo "cp: error reading '$from': Input/output error" >&2
+exit 1
+'''
 
 
 @posix_only
@@ -152,17 +163,25 @@ def test_a_source_that_fails_on_read_during_a_rewrite(tmp_path, hpcp_mod, reset_
 def test_a_source_that_fails_on_read_in_a_directory_that_takes_no_new_name(tmp_path, flags, mode):
 	# The review's A3: out 0555 with a writable out/mem. Default: cp truncated it and failed, and the directory keeps the
 	# name, so out/mem is left empty (9.84's loss, 190). -rbw reads first and keeps it; -wb cannot make a new name there and
-	# keeps it, saying that without -wb it would be written in place.
+	# keeps it, saying that without -wb it would be written in place. (By default cp is a stand-in: hpcp gives cp the file it
+	# holds, and no other process may open this one's memory.)
 	write(tmp_path / 'out/mem', 'the last good copy')
 	os.chmod(str(tmp_path / 'out/mem'), 0o666)
+	source, env = '/proc/self/mem', None
+	if not mode:
+		source = str(tmp_path / 'a/mem')
+		write(source, 'new')
+		(tmp_path / 'failcp').write_text(_FAILING_CP)
+		os.chmod(str(tmp_path / 'failcp'), 0o755)
+		env = {'CP_PATH': str(tmp_path / 'failcp')}
 	os.chmod(str(tmp_path / 'out'), 0o555)
 	try:
-		rc, output = run(['/proc/self/mem', '-d', 'out/'] + flags + mode, tmp_path)
+		rc, output = run([source, '-d', 'out/'] + flags + mode, tmp_path, env=env)
 	finally:
 		os.chmod(str(tmp_path / 'out'), 0o755)
 	assert rc == 190, output[-2000:]
 	if not mode:
-		assert read(tmp_path / 'out/mem') == '' and b'/proc/self/mem' in output, output[-2000:]
+		assert read(tmp_path / 'out/mem') == '' and ("cp: error reading '%s'" % source).encode() in output, output[-2000:]
 		return
 	assert read(tmp_path / 'out/mem') == 'the last good copy' and b'leaving ' in output, output[-2000:]
 	if mode == ['-rbw']:
@@ -281,15 +300,20 @@ def test_a_sticky_directory_keeps_9_84_s_outcome_for_another_user_s_file(tmp_pat
 	def as_nobody(flags):
 		return subprocess.run([os.path.realpath(sys.executable), HPCP, 'a/x', '-d', 'out/'] + flags, cwd=str(tmp_path), stdout=subprocess.PIPE,
 			stderr=subprocess.STDOUT, timeout=120, preexec_fn=lambda: (os.setgid(65534), os.setuid(65534)))
-	for flags in ([], ['-co']):
+	def put_old():
+		# (A new file each time: where fs.protected_regular is on, root may not open another user's in such a directory with O_CREAT.)
+		with contextlib.suppress(FileNotFoundError):
+			os.unlink(str(tmp_path / 'out/x'))
 		write(tmp_path / 'out/x', 'old')
 		os.chown(str(tmp_path / 'out/x'), 1000, 1000)
 		os.chmod(str(tmp_path / 'out/x'), 0o666)
+	for flags in ([], ['-co']):
+		put_old()
 		inode = os.stat(str(tmp_path / 'out/x')).st_ino
 		task = as_nobody(flags)
 		assert read(tmp_path / 'out/x') == 'a longer new content' and os.stat(str(tmp_path / 'out/x')).st_uid == 1000, task.stdout[-2000:]
 		assert os.stat(str(tmp_path / 'out/x')).st_ino == inode
-		write(tmp_path / 'out/x', 'old')
+		put_old()
 		task = as_nobody(flags + ['-wb'])
 		assert task.returncode == 190 and read(tmp_path / 'out/x') == 'old' and temporaries(tmp_path / 'out') == [], task.stdout[-2000:]
 
@@ -956,7 +980,8 @@ def test_a_rewrite_through_the_held_file_asks_for_the_source_s_label_only_on_a_p
 	monkeypatch.setattr(hpcp_mod, 'CONTENT_ONLY', content_only)
 	monkeypatch.setattr(hpcp_mod, 'NAMED_DESTS', frozenset([str(tmp_path / 'out')]))
 	asked = []
-	monkeypatch.setattr(hpcp_mod, '_label_like', lambda src, fd: asked.append((src, os.fstat(fd).st_ino)))
+	# (src: the descriptor hpcp holds the source by)
+	monkeypatch.setattr(hpcp_mod, '_label_like', lambda src, fd: asked.append((held_target(hpcp_mod._source_io(src)[0]), os.fstat(fd).st_ino)))
 	hpcp_mod.copy_file(str(tmp_path / 'a/x'), [str(tmp_path / 'out/x')])
 	assert not hpcp_mod.ERRORS and read(tmp_path / 'out/x') == 'new content' and os.stat(str(tmp_path / 'out/x')).st_ino == inode
 	assert asked == ([] if content_only else [(str(tmp_path / 'a/x'), inode)])
@@ -1274,10 +1299,16 @@ def _warnings(output, where):
 
 
 _LOGGING_CP = '''#!/bin/sh
-# cp that notes each copy it starts in $LOG (CP-STARTED and its arguments), then (after $PAUSE seconds, when set) runs the real cp. --version and the
-# held-file probe (cp of a temporary file named hpcp-held-probe-*) are not copies.
+# cp that notes each copy it starts in $LOG (CP-STARTED and its arguments, a descriptor of hpcp's by the file it leads to),
+# then (after $PAUSE seconds, when set) runs the real cp. --version and the held-file probe (cp of a temporary file named
+# hpcp-held-probe-*) are not copies.
 case "$1 $2" in --version*|*/hpcp-held-probe-*) exec cp "$@";; esac
-echo "CP-STARTED $*" >> "$LOG"
+note=CP-STARTED
+for arg; do
+	case "$arg" in /proc/self/fd/*) arg=$(readlink "$arg");; esac
+	note="$note $arg"
+done
+echo "$note" >> "$LOG"
 if [ -n "$PAUSE" ]; then sleep "$PAUSE"; fi
 exec cp "$@"
 '''

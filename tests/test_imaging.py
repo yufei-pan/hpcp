@@ -370,19 +370,15 @@ def test_dis_splits_overflow_across_images_without_empty_spares(tmp_path, hpcp_m
 
 
 def test_get_dest_from_image_missing_returns_none(tmp_path, hpcp_mod, reset_hpcp_globals, require_linux):
-	import shutil
 	mounts = []
 	loops = []
-	mp = None
 	try:
 		dest, mp = hpcp_mod.get_dest_from_image(str(tmp_path / 'no.img'), mounts, loops)
 		assert dest is None
 		assert mp
 	finally:
 		for p in mounts:
-			shutil.rmtree(p, ignore_errors=True)
-		if mp:
-			shutil.rmtree(mp, ignore_errors=True)
+			hpcp_mod._remove_mount_directory(p)
 
 
 def test_create_image_requires_dest_and_mount(hpcp_mod, reset_hpcp_globals):
@@ -404,7 +400,6 @@ def test_mount_src_image_skips_missing_file(hpcp_mod, reset_hpcp_globals, tmp_pa
 
 
 def test_mount_src_image_keeps_valid_image_after_missing_entries(hpcp_mod, reset_hpcp_globals, tmp_path, monkeypatch):
-	from types import SimpleNamespace
 	valid = tmp_path / 'valid.img'
 	valid.write_bytes(b'placeholder')
 	mount = tmp_path / 'mount'
@@ -417,7 +412,7 @@ def test_mount_src_image_keeps_valid_image_after_missing_entries(hpcp_mod, reset
 		return '/dev/fake-loop'
 	monkeypatch.setattr(hpcp_mod, 'create_loop_device', attach)
 	monkeypatch.setattr(hpcp_mod, 'get_partitions', lambda device: [])
-	monkeypatch.setattr(hpcp_mod, 'tempfile', SimpleNamespace(mkdtemp=lambda: str(mount)))
+	monkeypatch.setattr(hpcp_mod, '_mount_directory', lambda mounts: mounts.append(str(mount)) or str(mount))
 	monkeypatch.setattr(hpcp_mod, 'run_command_in_multicmd_with_path_check', lambda *a, **k: [])
 	monkeypatch.setattr(hpcp_mod.os.path, 'ismount', lambda path: path == str(mount))
 	assert hpcp_mod.mount_src_image(images, src_paths, mounts, loops) == 'valid.img'

@@ -1902,7 +1902,7 @@ def test_safe_remove_skipped_says_every_source_stays(tmp_path):
 
 def test_rme_before_a_skipped_removal_leaves_the_source_inside_the_destination(tmp_path):
 	# -rme runs first: out/sub/x is a source, the only copy of what b/x replaced at out/x. 9.83 took it for extra.
-	rc, output = _rme_in_a_terminal(tmp_path, _a_merge_out_of_the_destination(tmp_path))
+	rc, output = _rme_in_a_terminal(tmp_path, _a_merge_out_of_the_destination(tmp_path) + ['-rm'])
 	assert rc == 212 and b'every source stays' in output, output[-2000:]
 	assert _but_log(files(tmp_path)) == {b'out/sub/x': b'S', b'b/x': b'B', b'out/x': b'B'}
 
@@ -2382,13 +2382,13 @@ def test_dot_dot_and_dot_give_the_same_landing(hpcp_mod):
 	assert land('sub', '/o/out/') == '/o/out/sub' and land('sub', '/o/out') == '/o/out'
 
 
-def test_a_move_of_dot_dot_onto_itself_keeps_both_files(tmp_path):
-	# w/x = X, w/c/x = C. '..' used to land in w, swapping the two and losing both: now it lands on itself, as '.' would.
+def test_a_move_leaves_a_dot_dot_out_and_moves_the_rest(tmp_path):
+	# w/x = X, w/c/x = C, the run in w/c/s. A move takes no '..' (w/c): x moves into it, as mv moves it.
 	write(tmp_path / 'w/x', 'X')
 	write(tmp_path / 'w/c/x', 'C')
 	os.makedirs(tmp_path / 'w/c/s')
 	rc, output = run(['../../x', '..', '-d', '../', '-rf'], tmp_path / 'w/c/s')
-	assert rc == 241 and files(tmp_path / 'w') == {b'x': b'X', b'c/x': b'C'}, output[-2000:]
+	assert rc == 212 and files(tmp_path / 'w') == {b'c/x': b'X'}, output[-2000:]
 
 
 # A directory that lands on itself copies nothing, so it neither reads nor writes.
@@ -3536,6 +3536,8 @@ def test_only_a_regular_file_goes_through_cp_f_on_every_attempt(tmp_path, hpcp_m
 	hpcp_mod.copy_file(str(tmp_path / 'a/n'), [str(tmp_path / 'out/n')])
 	if content_only and kind == 'file' and sys.platform == 'darwin':
 		flags += 'X'  # 9.98: macOS's cp copies no xattr but the quarantine mark; hpcp gives the content's (test_998_co.py)
+	if not content_only and kind == 'file' and hpcp_mod._PATH_FDS and hpcp_mod._held_route():
+		flags += 'L'  # 10.06: cp gets the descriptor hpcp holds the source by, which it follows
 	assert len(ran) >= 2 and {command[1] for command in ran} == {flags}, ran
 
 
@@ -3976,7 +3978,7 @@ def test_a_source_behind_a_directory_without_search_permission_does_not_open(tmp
 
 
 def test_a_source_that_is_not_there_is_left_to_cp(tmp_path, hpcp_mod):
-	assert hpcp_mod._can_open(str(tmp_path / 'nosuch')) is True
+	assert hpcp_mod._can_open(str(tmp_path / 'nosuch')) is None  # gone, not refused: looked at again, and then cp's to answer
 
 
 def _cp_through_a_link(hpcp_mod, monkeypatch, parts):
@@ -4085,8 +4087,9 @@ def test_a_missing_last_word_of_a_removal_or_a_stored_list_is_a_source(good):
 	rc, output = run(['ok/g', 'nosuch', '-rf'], good)
 	assert rc == 207 and b'Source path not found: nosuch' in output and not (good / 'ok/g').exists(), output[-2000:]
 	write(good / 'ok/g', 'g')
+	# (10.06: a list without it would pass for the whole, so none is written.)
 	rc, output = run(['ok', 'nosuch', '-fl', 'stored'], good)
-	assert rc == 207 and b'Source path not found: nosuch' in output and (good / 'stored').exists(), output[-2000:]
+	assert rc == 209 and b'Source path not found: nosuch' in output and not (good / 'stored').exists(), output[-2000:]
 
 
 def test_a_missing_last_word_beside_an_image_is_a_source(good, hpcp_mod, reset_hpcp_globals, monkeypatch, capsys):
@@ -4097,11 +4100,11 @@ def test_a_missing_last_word_beside_an_image_is_a_source(good, hpcp_mod, reset_h
 	assert 'Source path not found: nosuch does not exist' in capsys.readouterr().err
 
 
-def test_a_name_under_a_file_does_not_exist_and_a_tilde_is_said_expanded(good):
+def test_a_name_under_a_file_does_not_exist_and_a_tilde_is_said_as_written(good):
 	rc, output = run(['ok/g/x', 'ok/g', '-d', 'out/'], good)
 	assert rc == 207 and b'Source path not found: ok/g/x does not exist' in output
 	rc, output = run(['~/nosuch', 'ok/g', '-d', 'out/'], good, env={'HOME': str(good)})
-	assert rc == 207 and b'Source path not found: ' + str(good / 'nosuch').encode() + b' does not exist' in output, output[-2000:]
+	assert rc == 207 and b'Source path not found: ~/nosuch does not exist' in output, output[-2000:]
 
 
 @pytest.mark.parametrize('answer', ['y', 'elsewhere/'], ids=['working-directory', 'own-path'])
@@ -4141,9 +4144,10 @@ def test_only_the_destination_left_is_no_sources_not_a_traceback(good):
 	assert rc == 240 and b'Traceback' not in output and b'Source path not found: nosuch' in output, output[-2000:]
 
 
-def test_a_stored_list_of_a_missing_source_says_so(good):
+def test_a_stored_list_of_a_missing_source_says_so_and_is_not_written(good):
+	# (Until 10.05 it was written without that source, exit 207.)
 	rc, output = run(['nosuch', 'ok', '-fl', 'stored'], good)
-	assert rc == 207 and b'Source path not found: nosuch' in output and (good / 'stored').exists(), output[-2000:]
+	assert rc == 209 and b'Source path not found: nosuch' in output and not (good / 'stored').exists(), output[-2000:]
 
 
 @no_permissions_as_root
@@ -4240,9 +4244,9 @@ def test_another_read_error_on_the_hash_keeps_the_old_copy(tmp_path, hpcp_mod, r
 	write(tmp_path / 'a/x', 'old')
 	write(tmp_path / 'out/x', 'old')
 	os.utime(tmp_path / 'out/x', ns=(os.stat(tmp_path / 'a/x').st_atime_ns, os.stat(tmp_path / 'a/x').st_mtime_ns))
-	def broken(path, *args):
-		raise OSError(5, 'Input/output error', path)
-	monkeypatch.setattr(hpcp_mod, 'hash_file', broken)
+	def broken(*args):
+		raise OSError(5, 'Input/output error')
+	monkeypatch.setattr(hpcp_mod, '_hash_stream', broken)
 	hpcp_mod.copy_file(str(tmp_path / 'a/x'), [str(tmp_path / 'out/x')])
 	assert hpcp_mod.ERRORS[-1].startswith('Copy process crashed:') and (tmp_path / 'out/x').read_text() == 'old'
 
@@ -5056,12 +5060,12 @@ def test_a_last_word_the_prompt_turned_down_that_is_missing_stops_rme(good, hpcp
 	assert (good / 'elsewhere/stale').exists()
 
 
-def test_a_last_word_with_a_tilde_is_said_expanded_when_the_prompt_turned_it_down(good, hpcp_mod, reset_hpcp_globals, monkeypatch, capsys):
+def test_a_last_word_with_a_tilde_is_said_as_written_when_the_prompt_turned_it_down(good, hpcp_mod, reset_hpcp_globals, monkeypatch, capsys):
 	monkeypatch.setenv('HOME', str(good))
 	_prompted(hpcp_mod, monkeypatch, 'elsewhere/')
 	monkeypatch.chdir(good)
 	assert hpcp_mod.hpcp(['ok/g', '~/nosuch'], single_thread=True, max_workers=1, batch=True) == 207
-	assert 'Source path not found: ' + str(good / 'nosuch') + ' does not exist' in capsys.readouterr().err
+	assert 'Source path not found: ~/nosuch does not exist' in capsys.readouterr().err
 
 
 def test_a_stored_list_with_a_typo_and_rme_names_it_and_deletes_nothing_without_a_terminal(good):

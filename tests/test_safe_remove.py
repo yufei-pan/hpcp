@@ -200,7 +200,7 @@ def test_plain_remove_after_a_cached_listing_still_removes_everything(tmp_path, 
 	assert not src.exists()
 
 
-@pytest.mark.parametrize('root', ['/', '//', '/.', '/tmp/..'])
+@pytest.mark.parametrize('root', ['/', '//', '/.', '/usr/..'])  # (not /tmp/..: on macOS /tmp is a link, and its .. is no root)
 def test_plain_remove_refuses_the_filesystem_root(hpcp_mod, reset_hpcp_globals, monkeypatch, root):
 	"""As rm's --preserve-root: `hpcp -rm /` is refused (9.73 hung in a loop on it). Every removal is stubbed to fail
 	the test first, so a missing guard cannot remove anything here."""
