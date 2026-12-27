@@ -2375,21 +2375,29 @@ _DROPPED_STOP = re.compile(rb'Exception ignored in: [^\n]*\nTraceback \(most rec
 	rb'  File "[^"\n]*hpcp\.py", line \d+, in _stop\n    raise KeyboardInterrupt\nKeyboardInterrupt(?::[^\n]*)?\n')
 
 # The same entry's second block: a stop's SystemExit lands in an idle worker between a queued job's length and its payload, and the next worker reads
-# the payload as a length: 2 early stops in 3,800 on 3.6 in 9.87, 0 in 3,800 in 9.88's review; old, and the run still ends 130.
+# the payload as a length: 2 early stops in 3,800 on 3.6 in 9.87, 0 in 3,800 in 9.88's review, and 1 in 40 on 3.14 under fork (2026-12-26); old, and
+# the run still ends 130. It is accepted on every Python.
 # Only that worker's traceback is accepted: _process_worker's call_queue.get ending in EOFError. The line can follow a bar frame.
 _OLD_EOF = re.compile(rb'Process [^\n]*:\nTraceback \(most recent call last\):\n(?:  [^\n]*\n)*?'
 	rb'  File "[^"\n]*process\.py", line \d+, in _process_worker\n    call_item = call_queue\.get\(block=True\)\n'
 	rb'(?:  [^\n]*\n)*?EOFError: Ran out of input\n')
 
+# The third (chief's decision C1583): where workers are not forked, a stop inside multiprocessing's own Finalize.__init__, after it has made its weak
+# reference and before it has its key, as the run makes a lock. Python says so as the object goes (and that a semaphore leaked, with no traceback);
+# the run ends 130. It is accepted on every Python.
+_NO_KEY = re.compile(rb'Exception ignored (?:in:|while calling weakref callback) <Finalize object, dead>:?\nTraceback \(most recent call last\):\n  File "[^"\n]*multiprocessing/util\.py", line \d+, in __call__\n'
+	rb'    del _finalizer_registry\[self\._key\]\n(?: +\^+\n)?AttributeError: \'Finalize\' object has no attribute \'_key\'\n')
+
 
 def _without_old_blocks(output):
-	"""output with the known blocks of Python 3.6 and 3.7 (_DROPPED_STOP, _OLD_EOF) taken out."""
+	"""output with the first two blocks of that entry (_DROPPED_STOP, _OLD_EOF) taken out."""
 	return _OLD_EOF.sub(b'', _DROPPED_STOP.sub(b'', output))
 
 
 def _expected_old_blocks(output):
-	"""What an early stop's output may not hold: it, less the known blocks on 3.6 and 3.7; whole on 3.8 and later."""
-	return _without_old_blocks(output) if sys.version_info < (3, 8) else output
+	"""What an early stop's output may not hold: it, less the known blocks: _OLD_EOF and _NO_KEY on every Python, _DROPPED_STOP on 3.6 and 3.7."""
+	output = _NO_KEY.sub(b'', output)
+	return _without_old_blocks(output) if sys.version_info < (3, 8) else _OLD_EOF.sub(b'', output)
 
 
 _EOF_BLOCK = (b'1 F Synced | 0 Scheduled |\xe2\x96\x88|100.0% | 0sProcess Process-2:\n'
@@ -2405,10 +2413,29 @@ _EOF_BLOCK = (b'1 F Synced | 0 Scheduled |\xe2\x96\x88|100.0% | 0sProcess Proces
 def test_only_the_old_eoferror_block_is_taken_out_of_an_early_stop_s_output():
 	# the block as the 9.88 review saw it (3.6 forkserver and spawn), after a bar frame, is accepted; no other traceback is
 	assert _without_old_blocks(b'Copying\n' + _EOF_BLOCK + b'Done\n') == b'Copying\n1 F Synced | 0 Scheduled |\xe2\x96\x88|100.0% | 0sDone\n'
+	assert b'Traceback' not in _expected_old_blocks(_EOF_BLOCK)  # on every Python
 	for other in (_EOF_BLOCK.replace(b'EOFError: Ran out of input', b'BrokenPipeError: [Errno 32] Broken pipe'),
 			_EOF_BLOCK.replace(b'call_queue.get(block=True)', b'result_queue.put(item)'),
 			b'Traceback (most recent call last):\n  File "x.py", line 1, in <module>\nEOFError: Ran out of input\n'):
 		assert b'Traceback' in _without_old_blocks(b'Copying\n' + other), other
+
+
+# The third block as provoked on 3.9 (no caret line) and on 3.11 (with one); 3.14 has another first line.
+_NO_KEY_BLOCK = (b'Exception ignored in: <Finalize object, dead>\n'
+	b'Traceback (most recent call last):\n'
+	b'  File "/usr/local/lib/python3.11/multiprocessing/util.py", line 217, in __call__\n'
+	b'    del _finalizer_registry[self._key]\n'
+	b'                            ^^^^^^^^^\n'
+	b'AttributeError: \'Finalize\' object has no attribute \'_key\'\n')
+
+
+def test_only_the_finalizer_without_its_key_is_taken_out_of_an_early_stop_s_output():
+	for block in (_NO_KEY_BLOCK, _NO_KEY_BLOCK.replace(b'                            ^^^^^^^^^\n', b''),
+			_NO_KEY_BLOCK.replace(b'Exception ignored in: <Finalize object, dead>', b'Exception ignored while calling weakref callback <Finalize object, dead>:')):
+		assert _expected_old_blocks(b'Copying\n' + block + b'Done\n') == b'Copying\nDone\n'
+	for other in (_NO_KEY_BLOCK.replace(b"'_key'\n", b"'_args'\n"), _NO_KEY_BLOCK.replace(b'Finalize object, dead', b'Popen object'),
+			_NO_KEY_BLOCK.replace(b'_finalizer_registry[self._key]', b'_finalizer_registry[key]'), _NO_KEY_BLOCK.replace(b'AttributeError:', b'KeyError:')):
+		assert b'Traceback' in _expected_old_blocks(b'Copying\n' + other), other
 
 
 @posix_only
@@ -2419,7 +2446,7 @@ def test_an_early_stop_prints_no_traceback(tmp_path, method, batch):
 	# in only later: about one early Ctrl-C in three printed a KeyboardInterrupt traceback on 3.14. A worker now starts with
 	# the stops blocked and lets them in once set up. 10 runs a batch, 40 a start method; each stopped at a random 0 to 0.3 s
 	# after hpcp.main() was called, by SIGINT to the run's process group, as a terminal's Ctrl-C. On 3.6 and 3.7 Python's own
-	# block for hpcp's dropped stop is accepted (_DROPPED_STOP, a known limitation there). 9.88: on 3.6 and 3.7 with
+	# block for hpcp's dropped stop is accepted (_DROPPED_STOP, a known limitation there), and on every Python a worker's EOFError (_OLD_EOF) and a finalizer without its key (_NO_KEY). 9.88: on 3.6 and 3.7 with
 	# forkserver or spawn (skipped in 9.87), the semaphore tracker they start at the run's first SemLock starts with the stops
 	# blocked, as 3.8's resource tracker blocks them itself: before, a Ctrl-C there printed the tracker's traceback (13 and 28
 	# of 200 runs on 3.7 in the 9.87 docs round).

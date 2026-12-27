@@ -1654,12 +1654,12 @@ def test_dd_roundtrip_uses_defaults_with_no_fs_param_mirror(tmp_path):
 		_detach_loops_for_image(src)
 
 
-def test_version_bumped():
-	assert hpcp.version == '10.08'
-	assert hpcp.__version__ == hpcp.version
-	# The release commit sets the date: only its form is checked, a real YYYY-MM-DD (a fixed date broke 9.85's own suite).
+def test_version_and_date_have_their_form():
+	# The release commit sets both: only their form is checked (a fixed date broke 9.85's own suite, a fixed version 10.09's).
 	import datetime
 	import re
+	assert re.fullmatch(r'\d+\.\d\d', hpcp.version)
+	assert hpcp.__version__ == hpcp.version
 	assert re.fullmatch(r'\d{4}-\d{2}-\d{2}', hpcp.COMMIT_DATE)
 	datetime.datetime.strptime(hpcp.COMMIT_DATE, '%Y-%m-%d')
 

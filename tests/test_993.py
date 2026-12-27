@@ -6,6 +6,7 @@ A test that stands in for an os call adds its stand-in to the sets that held the
 os.supports_fd, os.supports_follow_symlinks: _stand_in): hpcp asks them as it calls (os.utime in os.supports_dir_fd), and
 would go another way than it goes for real.'''
 import errno
+import gc
 import os
 import types
 
@@ -80,11 +81,18 @@ class _Counter:
 		return call
 
 	def ask(self, directory, names):
+		# A worker process that an earlier test left in a cycle, collected while this counts, adds its os.close calls: collect
+		# first, and keep the collector off meanwhile.
+		gc.collect()
+		collecting = gc.isenabled()
+		gc.disable()
 		self.on = True
 		try:
 			return hpcp._ask_names(directory, names)
 		finally:
 			self.on = False
+			if collecting:
+				gc.enable()
 
 
 def _folding(monkeypatch, lookup='number'):

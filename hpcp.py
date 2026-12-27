@@ -25,6 +25,7 @@ try:
 	import array
 	import concurrent.futures
 	import concurrent.futures.process
+	import concurrent.futures.thread  # (loaded at its first use else: a patch may have replaced Python's own library by then)
 	import contextlib
 	import errno
 	import fnmatch
@@ -62,283 +63,291 @@ try:
 	from pprint import pformat
 	try:
 		import multiCMD  # type: ignore
-		if tuple(int(x) for x in multiCMD.version.split('.')) < (1, 85):
+		if tuple(int(x) for x in multiCMD.version.split('.')) < (1, 86):
 			raise ImportError('multiCMD too old')
 	except Exception:
 		import sys,types,base64,zlib   # noqa: E401
 		multiCMD = types.ModuleType("multiCMD")
 		sys.modules["multiCMD"] = multiCMD
 		_SRC_B85=r'''
-	GhUEUl[%;VZ68pHI"hM$X1B4"#h#MR[f[POj-!DBg9N#c-23DY_4aCr_O)P#"DM!jCVIL,c9=PohDa+(fU%tSP)W]&!0FLe]6B:I9*>lQNJrgTN/YprN
-	ukK_jl;8Hp,JPTpD16=X82*R,JRR/QRa^p>qNDA3#XD&(W0gH7Di.!+^[[5q/i'b<r%,Df[&sD`@/lpbLo##iW#rp\XLjB7<C[t>t+?R[N)I4b@k3Mb:
-	G+u//8n$e*I27?*Eg5<90CP+oJErn6r`KB9uK#^/urLUT>l<ijOZQ5PSZP?Y@c$3?2TH_pQ*9A3%Eu((2Osntbl8aa=CH2q$0]kASX@doXlqR/[*\d91
-	Lu>\B%Di^&:cpXuj&Y,D)314L3)M7R&J_qCD@/Z-E#<mc[$/6Beb^:F[LBg,aNnADc@ZWc5*$;@5Fm34',o%P3]@B_Q3HuV.bV+&"`\%@+AfZ?=9ZGjs
-	JU`X7cWhF_g?(B/@hRmN_k-G?o,4H+<e";ZXVD"!Z3(SOCpu_54jOb!6Na4t],A]^c$(e=#Jf!`QG.:cYe5&j8pNOO>RZkU50eA3:5ToU/mI.d_)el<;
-	Os]bL3&l3VlKBdInbh`-nb5-BhmBulXaS@)>gI"9*J,\.Ed-D3s6#T@@iEM9c]<QJlCe&.d<FPs=daehr+(m73"):U'/n8\hE4$tjmXgLo7pkE!ALYmq
-	(rKWoCIFXs0qUk_4V[_?Pmn]r8h^-m-Uj,dAB(P0Cr2kPdb'Ub4B_DXT0RRadaEcpd9'\MK9<j367jlR*WE][_>3^blV0\#QoC"I!Bu,r:T$,o\efla`
-	4jU_=p_IS\r2rL9@&\I;tFaIX_!3_FWLs\]RDr5K.q2LX0m7%o^]8r&C2^=X-'j9jaN_*rR75fq&YVZR#&Wo-427Yl4AXI!]pTE-M_Rs5rD0lO#&4&Zi
-	PtrkmdRV8%BV-LoPdDdT(V*P?\a8PmTG.[hFXiU@uC<@\/ULf1Y9DMrS7D!B2,!(#P8*rYa-kk1VkiR8lt4T,qdqt]T+"Y8_M=:>54!`a=X`q%dETAVJ
-	/Q#`gHg/)#Mil@DEq2F$G(YNPCR?%H?lgrek7L+V/rV6k*)YWn+(&YJCRT?g]"4EE6n'UZ.paEBd3r8*Ngbh$?9t/DL.W*#cN3CjNigj?hOPtt]-O7CS
-	jn_<B@?_2t:Bp!gpW;rQQH;D'K1CdUidp#sa5?L=qdc4X<WRgS88l54ch\HSq>54!J!gi$`F>:>JdXg5UMbn_lK(!*bMheC$\74?fLQk-&7kJ6P200j4
-	1C/f/llJTe*WVN&F%!F?;FW_Zl)65Lt/_-1/IagSH20u-GNfWT?mEg7puoY^hk4XmXG=UNjFT:+dcpgH10jKLZ=G,E$)C5qd:$;B]9'cd7Va7LZlENFf
-	DB-==pl0H9(R"@0!^n,Q+Fjo5XKYcFj$k#Q?"U4Q/ZJ!^Id>PM0^7S^5ej5aVGi4p#g?IgAO!_o/)`cQ8F>6$_pILq!_sJrAH_;G3GOF5/^e0eK<Zjt^
-	-l"'FD6\-6]%@<36#>I_'mi:@3Y'd.Ihh?d!oG[+e[In0eo(5*82&K&S8d&3r^%2YESL4U@nm&T@k-Y!ZjpY.mH:Qf^=KIr3m0Orcf*r@+i4)VoVF2V4
-	&$i9W_KFlG1H5Fs-#^ne+YC<"FB4D-$]KLb,04@5?05mu;`@^;qS9VrgbMm*=`-r?/QGX^=6LU2^KDe>8s"`Vf0Z$tmWt[(bi-0]UBGPp")A?A84F6oJ
-	jb'YZS4f^uJl]amkp+o;Wa`gADm?U\aCg$eZV_KK;5N.O?sY(iNV)T(O"$0Jj6&'kP<2,mcH_H1,Q%/pm6-Uo[4t3B!RlSC:\4<`MYn$(Zt"V*m_8=61
-	L,pBeB@/6A0g"O+21Pj%<``+o'9rrZf@SWD$(OV='Z.P9"mpH!;Ni+n9!:6^]oKI^:!&SOl%3+nleAE-)B]l!;h/W9)8Yg$@pX09N7SLo*'>/]`UK_,%
-	kP"!i.CqV9o*>$8!j&0e7O4!u1@AA7N7"FKrE"hJ$l`'Hu,oo`H=I3>'Y!SH+EYKT\)q&Q#$eeh\4RJ"WJB/;HJJN,S<(3qeY8%0Bn0ksmXj_^P!`AEB
-	:P^s<F!q8=qL$j/<-n.LJU(J'."08'[-G'A-B!<P-lGJZ$=:5A84L,IM*V%,Xl_KVF@L0K4NNP?\V<52obkrYQSS]1r61PEKA^;F\:G?r`d4",N.Oo?l
-	4$TMUsDRgn@jHedC9!M3]'(,BIP980T@L`*iC^J<gWKQI.DBm6rml8ki\V`[>hr-*R'DRADGGauZ]0n;GC6Emrh]O.m`a&S4IG-=tlan^`A=:!@8;F_;
-	CBhY6aY*#/_8Ue;ldAesN7Yl,!ZNR'F2pph:iB1OWS8q#n*f$R-u=*$j_C'\':O!XGf;L@+,%L71:.,TKJVM524W)m2"7CraYYYO!BmG?aa*^N1umP7j
-	q%_fl0c8Y8Nf&`AOY%>lq6^RD__HA55'T?;D%Y"I,`sZWV\C+Klt+^HTchrmG?o7"Ftf^afah"QQmm^l.4S!+*`"oT@`[7QHE[3Z'^fcgI"#gf[MOm)C
-	_.F,5<!bC,>BicYqgTC)Zm3"WTqN!PVrm@LY:.KP_01i">n\J"GgZb#6k+A%Wjojb8K1>>C#+TL9R^6^d*/?oX\Y$t0$/kGnXoP<L[`b<.<5>Z#%`p_Q
-	010-WRW+H@"AoDcJK1]/7HDt/2]:[92l1@Ea;#uh[;<=r7G8Mq)[&kNh#<$3-KoH^\1(ZXl.lV,]LW&'#)j97&0kV";k3sknKD2hanjHgOZq1S`fK(L=
-	N?VZi'-1\*k#Q;gq6k<XHL(@noHb]m6Bi##Cbbj't^nKEI/sfPpW$%bM2/HVJ%1/:B6BI'h)1hpoE!V_$1l^HT^tj47lS,QD.>l5J:RU]di._[ZVP/_g
-	DS]tt8`9[,XChfc+t5(l&0-(K%G'Hr5\`%p?95\W9ro*b[9l7AHFLq5mGS=_FK*Y5Q+i3>k>DGp:fQ9pf@ZDU.JgY#B%.?]L>Ff9Mtt>A#,EN+.PU.BE
-	-Hn+L2^N.r/4cD_@e$-(OoqqV\YN$d@4RY&t1<&MN\WHkAZ"U'%?8HDoOJM,$@;UO^N4l'$5gFp@TD;F?[l<6.hE,:r1Bk:edBo4YT2-36*Q_BoJ&rdZ
-	@]'23K-.'WE(SEbgR#@?jWP:@'18"Ys`-&@rGh#r_iUD.+\/A8rS^ijt-Ai;)p5aVcHQ2R5cTZ>4U@@?b&0'3r_u,%X>\MFXfLJLg:\5S2mPksuW^aiC
-	P@fGtE6rlQ/\)T"4VQJHekf+.n*8/W2if*qB6X#7+`2mZdm0"f`sZh,`:,+08#m2.4>[kkFP%#UZ3Va*\IJ6>r<!,V9;c0$U[7r9cdVl3UVc*[;6,--d
-	j%a'cJg?P$?*hf5E3GdFFA]q:D=e%@S9AlFU4G;CT0g4jeh'p0)6@toFKSY4d^l*T!OuK<FT%%4XB\8i;Lc7%qRZE"^#N6nc:gCmm9X6oR.>(t)dX/,1
-	&T&2AoW3n,GR@G`U])CQ,6^d_ItE=:$E)g.\-Q(&(]aVFPh8/Jj$X%I2T+:hM?o6Qe9[V*KTRFi(n_-r<u%2+eoIJ78N=tFit_d@q5)u2_\)6e#08bZ"
-	Y9LYD^]r&"MZ!eNHs"k0u-`ipG#C,W$8$2ApYaZW8[jJ72;Q]E6DASO^/U=W2c[d57GI-G>hZnif8h,6G?Y59s_r62mS#$%R1)em0"5lJ0WU*WST7.MG
-	H*O*)`Q7c#YY,$-AW$r%MAf9G:Z#1$,5@Hs_a=)`^3_)h)I3@5<AeJ!c*A=tcjqC<(6n5!p5J"1;Ph]MBgf)jdt3p!_KnD"tfQiaSb'.7:3i(i+B4Sf-
-	Fh>W`hoq(se]r?j6;VkgJZM<>)Mk'_,,]9V6rV%Zm(LG1_$cfD'e-7d-qf\Yt=*"G;Yn_k\2jo`8(HjB:g"H7rRN3K\s2O'Zn;K.e'g]jJ,$Q_A,;</E
-	7/Di:Cj3\h`Jf.,oG2sm!<H17Q+.<N3ap6:V0YmNsaU@kmY(!0l,1PW?0BNY]7*l?W;";*N)5PL$kUIOb;fqJ,k6Lm#a\ns,i?(C%+G:_(qG:aoHsiML
-	2M@?1mNR:lJ`KZol'\_hd#5P=9S^)]:'i2aWBV*4+aH)\).#umq\V'K;`[9sq0J@*9liDNBK@eO8L5WAdR4]fg#>n;p_)mLQ]BWI,:IR+5g8Q9!Y4LX"
-	".C]0aZ!pcfI\^=No&R!?0!+)\rd<0OA[$f$Lg0$-,anPclQB;?p,EH'Cf%qpZI3&U*7fCfp:KG"CU-4q=UIP=/\MEWqT/55:)ko;,6l`."o<6CY8mJL
-	V9-W,YW6rW"JLGt+2DWnSJXLQ<l^eRZ6DXt7#]mV[olCK]H<]n5>,$(B,$2N9N*cA6<g@S-h6!-0KpKnE)H,ahtPIPSX-YpKRHDd[DnOV!kWQ:9rPAG=
-	Ba*aOhT1QOQ`q"b'>^Q1N\JlL*$c./m"G>u\4(rK6&4;MSg>`Y4m3)-VZ*-b+YWcL;N:qmlgem]=mo6iJMPZesKK0oX___QcO&cFqQA;]<p[8a1W_OW^
-	+Mm.:K7,:%G!#4@E29A'N[":#V6Ik&r(CGGV/3'@6>)i5B`/b:*d%K\)OqS$[0+^Y(J3$HMo'@_qLDHi;F0k0NU(^Jml7h@m0E!5A]La,^@`;(:e:_`^
-	\ek<PI(DhGq+,S>aTo[WoB.pD1A[5MSSb<j0t]mYD91:*6V#iS;oq*?[Am?"l`;LhQPN/lcKd]/_PXgRqAR8BhD;;:5^F7<nSM`GV[e)F((4E@9697(@
-	4sr.,$20sSJXCA^daeqB9PN.hWCQ/8ulZ<fYc.ICMT/tYZ%K;5\S)P9T9kq(%"+MA*fBa$03'D97$AgUGMd4==*!(JSN#B=A3@DnZUSR'hTV\b:IU(G*
-	n;8j%g?o&-rMNO]Y%%9-forGOWLjr[s\Rc5.Z33ge6*/5(GU_.57IY3.W]^ug(^5sTS`rH".K:]'YFpik%kdT<bcJU(L2JX6&?W?U+p>QASam8I]\a.j
-	_P;#Ocgl4[boDPN**C`\75TgDD$5"0\>iL84SLX0<I^.J@RgS6R2e$=_#s8(g<bJQ8Wr2:9XXS___gXl3paaA[&OeF57)8]$\*iXaLq/ko&drlH?$L*q
-	3i^.K5"0<H<!@h=U(CS\s"-LYGO-ZP>3IO-m$qUKgSPCZ1_MtfGR&oEm(5ShhV,7=05-9Pi9-00XnYK3H7bN-5/TA=A)duQb6G4Ehhf%mja/,pc%LSOd
-	.YO<F$AY?2PDSOq>`u':EdW)IaE:2JCO!B2IRpTY"8'r48Wq2;%]JaWZ\bkilBKo"<?e.=`'RV+GT]D"l6V<8@_2Y?WNs./LY_LUXuu*W`'`dt[e&03q
-	r!e%K?!NBFuDDZOMRLj>\Tbq_X9Z*Dmb=X.lb$am<2\UUcWt+7<>0j[Y02TrEOV#Y-R:kV:49H0;J>bc:U]ker#9JU-n#,4[bUUK@pRt?<Y[4T9N*g4@
-	$AcR`qR>:4$St#*Vh_>!N8\_Nl5[`,[b92c!=T5P;*n@BFJ=lS%B;Re0[P]b%"3=)p!"q+"2%"C:jSGlYkR?OoEE^eNm?$jcq]_C=QZ+!ClZB%NE>K\)
-	?W9?de(<KDS3gY2Q0[]3JBMn@N`H*kJTeC>[-Np;e\R;=@I;VZl"A3o*\c/.93$:'1_dT?)_W!C<#CcO\s_U$fdk$(q31.nV3n%,F'[$0hJEb'=UZlPO
-	GrpADqcAK'8>?"b,Pl&NQ%Ai9_hVjsf:nKbeh*f?'\:&#dLM;A!G;d0&3[=Hk6$Pq!G^a:84esm6h\if9&%Cf['WYCS_8]X'=jig:3Dmq$c>"Vc.W7mc
-	`J$dPbTCD>JX2P[Mj)8GkrC.(dJAu7,gqiCLYPliRJZnD&4%2!=jJ-=<?k"D:(nD.@Fus+368rX,R&J5>%Am<)o6jPg*OCHB]mrm%.IOO2./IP_b'tdR
-	/Gb.%,h/m+ie\TP'$%7MWTO&550;o7a`DT%]Rf+]WODjp@VG#dMXg>H9JP622lgbQ,]:m;\WDu;99IZ9[p<]o;QP*=aU8>I92#e'T+KP!T/)aJ"Ps4e8
-	iPiA6ou#WB3eMePi84Uo\WJQ%7!H8Y(HXN\HSkrcN'+XPdX+(I"b_@;C*L#:Vs$9ghs3W`i-0l0>q;%=>NWH3Z0W&*4CT18/H/;J+,i.9[sLe!E)!R#/
-	PRf3kh*"q7i:7\f7,.i%C<.2(;$)UR]*ipE]2%V`tKK(%?9/50>qP!`Ml,6^dtf`G%Q$*h5J')JA:1;C%g&j7_`,QgB0%)ekL]lOd*&\?Ds09)Vd$reP
-	MgSpPVH!75X@pMB"eT!DXdi&5YcW&es%U/]iGa1o(k4)2i7I%p6&esiW/VA86h=!h$21D^a<Yj,ASJmHX[a`66]p(.QSILBnh+c(aU(m&'8+!k6r&4-&
-	p<J]e]XQmag/7C.G>W`Sh(eaPNfh%1X,)h\,#TV(Hh`N/8A?'!\N40&i.\B3Udoh)$1.WI]fq/PqX,3hb^^[V_VY3&`b`00ZjS'CM:0Me`XjBbd<.E]V
-	)#6lq$BT4$=JB%?A*A*n0F%rV9PKK4p%hH@NZUb7@uX%40.c%gm-s9WDIl-Ok2_/ZpI]eRc4(JfR1t4P:(X#+q<9[eZ<Xg*AG1l%+((Fo=]Oh8QH83I'
-	Zpnb+Xs6jjb):(caEP"BQS_*:Nkc*P\6W4dhnm=L_sl^I.nu#q;PKH[i<GVdioq7A/7fFZbP_P7\tE53u,Gc1seP;a!OFP8B<Cd^7eU,4%Fga/@!`>5\
-	m&)%gTZBY@[1/\X+)7nL1F"IA3[k]nnT^6dH%r^NbmfMdZq3[;9?8=Y%PIUF0C&WXfL>.rAYD"<V!QbIGaR[T>0Ck0<VnoX51>un9D5G6EX;e.LbRetj
-	o>-]Q0([jX^]Qpj<Z[#*<W5->7V*-<$K$?FC#X+s!)43i2\m[!G*Oq*>2]^J&=XmUd4o9TDg<1eeiT&(>i!sO#=O8aW$81?'1YCH7<[i-+LonhLQLC,^
-	GA38sSeXokMsj^uA_30S?+9-(RAqaB6%#q@W[]"!gUl!%XIB?9ZF"JqpQP`G-,c!cQ(?CW3<,c@S+Zm1g$S\-1l+aZU1f1,/$`3%R;TRbO>Y'!Wp#7r,
-	"kNBM1Fg]k[pbNkVd,I>#9F.:TPR$<gd'V6cnFJ-u]GhE=Ud4AkllJX@6\>eL\;\1K>T]k0outo(KI\8%B]i%G;b=V7o\#FXW:4Uo0dNb'&)IEXs9Z!7
-	02/WKGkYQI8QS@1KBt85EA?;mc$DF,9RL)4gu!P*A_&8.(L(h:de(iXVM^Qcj)Y1f@\Nde0I`]D2&&K^,pN_*m6HUe/-60H+8\MHh]"!$Ff>Ka7tMUYR
-	;!bGE^LB8OcG*S.(PojWllPcD0.!`m]\X"4S"X-M67fh8$eZg\Xnf%oXP`akHrX$t:=fm;,/[?7%DbW7ptS(NT^,-,]V7b8F9&Q:0a8PBci>=AZp,OZG
-	oJ99gfSc80klP1-$,o;[g&[<&#"u?2u3m(+>V)<Gns*R57^n\=W`qFBcjem0a/tgU"K5I.0I3cXf2Vj@n;B2I7AcrsR)I(a*d9L$.>nV#0(Q0T2n,W2h
-	nLd<@UmT^oWZi=G6(,OE8=L6JE.g6^cY*D-@]IB!Q0PZS)Qtk+A@9Jr&63%bT@'#C0@IEG>f.K?WX7\\m$+Zej7CqV.\CsWW3ch4ab1HpS<C9tN7pO>g
-	!Go6*RohOLUYoTVHQbs,'+o=+fO@=C$F7/oNNDH[I]h^26E1XH7VGJ3DEG[o]?d`O'!_t+M$)5rUMd^W_+i8cl*aEQ'AA%KC$Kb)8-8M0nl_Bpd+[n2T
-	dk5+]6$akrACIoBG1"l,J:l]jKWJYU-<ahi1jr6$.=s%9`>@cjj%[Z8WWtXR<$j<1L%UWS@1Q<C@6d\NC<8StMG7,0r`_KAp6PS[>6P25.eK>9V%N1Fp
-	JqGh*HY.EWYD7.@;#g0mRY:MZQYE*pZo;L$813SiXmMgb8@OAs$AT=P-TNOJ''ThhB7O3ieSc0R,fp(Y8L&#WSP]Bm"SA>1a_X2:T3>"X*T_*YPhGdHm
-	=4qq\4E\bakdWdf"h'TdOX,MYrA+549XL0r*Hr-4Lk'ROj,NhV!Et<Oi6G+.q'/n^7E?enFO/VEC\_kNs>on4X+RB"$I^d<5N>0<$/D0<DKDDfKK,e"l
-	^d?$SP?_"Fh,LfCZnnS.4t*gP1A@d%6"HfWKnGBPWtt4AAM>?4_!Ec?.f7"&UhFno(KBh?&]O&>g1DeQ`DK>NA<TL`f\ppl2+.nS]V%TEpn%OrG&NI4P
-	?iq8Sc8po8YeCL$h8k!^Dh'BIan<c:B3SF?pNpQZT,$d>?7Vp*9`S\P<heY#WZiP;'3(54a$0UG)gXtF0L38EC"WP0Q<rt%1gau6X[0>fSYK<k,9"sB\
-	&Cf01_gL!_bMbq(K$HoO^K"j'l=?*B$R#B!j-S4QC@]%K+;7oDtmR[3ngP-.$oAFi::T-'.=ir]YdO1(OT!#Y.tfI$>B.B"(lL@*>)5E]FBE];pAV6ql
-	Wb(^esk28Tl[VF,-m"p5<WaDsqld]=(f\R1%M8=mtS,TUqLbdaSG+Z'2$)*EjZ@C*#n94SR*E89/9@!f/KO4PV^@cBEL"l/?<C9XCo^3kBUQN$mEc&:&
-	HgG[3"W4A!!Y64c$G%'O]daf[Ud>m?PhIY@a.;SN0A!!B,SQ*m?[;nd2>TX\QI'(eK7=FX#O7ap-!IqeO[(c-7424=$$k-r`@d8Nk1@2+U'KUZ"H-E(3
-	5\M>09%6I*kN6f?J7*UqeuQ8ZlF.0]&sgjA6Or-Sc!":RL5KkGQ#,f[og(VQa$*+[IrW)P;r&)ZFF2*lk,Xcu8JHGo8LB%gUT=(S?,B.Z7_IphhgGCqP
-	Ab94&]]Bc3gaGhA_`L%gmTb`W#?he@_VFFD&5Y&".3*>5c7@7FQ<1Q]Z1SN1p'\aX#+0E@G%2U;WsOVN_0be\u)"?lm0"&7=dqRotc#uPq=6Og41GK42
-	54[ZSno[CGpuMa#kiEeO%YIc#2-QM*q(ld*R?i7KRk8M]#,Zd/NT(%t(;!7<W0,X!SX%o`,^+82sZRl;":WdVEfb9dXPQkls#2`^D^5$bI>*%YrQHW1*
-	+DUit^-/C[\6=Xo]A4mQ9o^d2@)D:)WPcHp9(lkP%_F?r=!$&u4tI"$qp\JqmAL+J]0jLAPP`6hd.?>_?':V&*,?HQnk>,;;[PpH+Q%a+f4:XuqPl3#3
-	HeXKmAZglL>BeF]*Z#j5c4sOF5Vhn;+"n88Hl6Bt=nQcr4_uT5;a>'X;(XHn(#qDc$Z_K(]lkqG)4-ck\8uL^NhI]VYUOc?6=V1\]@&PS<_:B41%B2'a
-	MB-N:8$nUr>#9P[-&4([^9WtOi?;9*AC3MDV5q/^k?c!Ma\4;_7nGA"q;p-62RENt\3j=[<mptr8%YQNah]aDN%X`;&pc6L(OlWaY.aigs0B,hgY6YT^
-	]*ZU]h<\:G/)bCJ1&h\:JC*#SoqgDmJb^EpF`#TmjRS?9&g''VeS_X_6n;/SbNi[N)\=0GE>OCJDoO:/aUG#OoA:Zo9if8/k3`mQFMd4c!ueqQ7VbY?Z
-	[a3(]5d]"dAnagIXFBEs#0`[/iB@!I,f&.#_-BAN<&F<XoKe0WaL?TNuZ)-gaY3gnVq@;fe\e(DDXr<<B\]]ZL8BMJtQJ2ck@YL"8#<0%KQ)(gX*'Mm1
-	Y+FIoSX>)#f!RfF1lZ78g,<24cM0P1V07&YbT/40LP::[I%>_p3S&=O:r'*ic/Nt45,bN\q63;&N:ih!eucc4\-72:\cYJsaDP*7GVluqM[jMQ&IcGtA
-	j*F<*3LN,7@;jL1XZs\o3c$X-g-[4d?>q5YNV@JG<j35DmOYT@2UB=63de<7Tfc1OtE:@PMgO@d*2(_;VW7Cj$gc:=YX_nu")X5AuZh3>!oYoeR_4.4O
-	B.%Um'n?#Da.nuVOh;[o$_Kk\$K.,76U(E`ARrjVMp<4UB@$4,<>`gE-n6+o),G$&BN(p8!:=;Ws%>9!Xpk,T#ful+$J<L4J]7mBhH=,1BF8?3[B6bK@
-	)o_8f2a6IEaVPsC['Gj@#M1)L%Bo/pf_29kmA>0V<Hc^XE97Blk\>k-6;1jJ?3D-l=3s$E[$m=NDO9s;El6RnQVVX%\O/NR_E)pReC14e3Fbj$g^MO^"
-	%H/=?+/C]qX^WLp!0`P`+MF/3rCJOk>`$jOpu4JWZ"X2pektN,l1[2'<.G(bncXpsH\j0!iL8%d5mfd8LH,=%#\S.Ub_rJp`HS!HePZ_L?^eH;UVeh,U
-	t4Ed2sI@4.<6?2I!&6.tOc>j5^q8j[9IA1B512aC=EZUX\_Z2*0e3jA,k\,X@n:GQBlOk9F.Q%>'#\lK+i>NaW56@Op.o*Y-;Y&-E_4/u[c,b0BI>iF+
-	\oX,]d?P`X-V6qCV+nm@bS3o(j?6$Oo4(VYBgo:u?O0fdSeS)<>m=T@7*OA%g2cT+>q"."f9I`TeULf9K3qm$#<bo"'Y#$0^-#&JkI7U7Ec(t5\@AfN\
-	"<7/QD#H54(;#e0O%!u,fX5$t't]'Qn>+&+GSmJaB)C1Xec/Ig@s(S9WF2m9=%ZNH"[_LV!iJL.\pnHtG1M78T_.A]\4RPS*[E&$(O`d,\k(H\4ABrtP
-	;H:\^UgAmr<lXBmF=Wd=TSr<-ZiME*mIW?,E^tKjqVEtAqa#^j\B^Ul:=s91B5-X>(N)ohJd?h3["d@4c#A=0t0n;O$T$o>Q]EPh"U>.e/oO:b:"V*dr
-	G)1[[p7mW7;>GO=Al9\M]nr9m>;.N?X*<S#XoarW7d@rZKYX`"2\H-!-]M(H>h>6\KjI7nKa#,C;[Gd>=<X:Kd7r>J.B?lc`qth2nP>3uh-^o4)Pu0+N
-	JUr:]6q8<#N.5&%rjG:Y>0FXV!_h`#AZn!L0Dq^MW^A[K0CqQG5-9URAB5!qX-@VjO/s'^9lR]2sq2?]ki4g$JL5&"X3:IEZ5fip6<XuW?%&*Qh[pj['
-	0*s$4\U!nIe/C3o!/+^56GrH9f4n$67#0LW5Blk4-]SkXQ3q@VDKcK_A9E<KCNl[=uZf.XgR]e8;q4_>n)nJJ'mT<jUX.ln-(n)S&1Do@4M0:^?46k3K
-	Se1!@3+=GYGCu(8fU5OU.7PRS2?YM7ifnDH&j,Hqa#bYXah>Zu&IWO?%CK<oRL>Y[UgN+Qr76u@InoO[aH,\<1D,Tk_Wu/#C>*Obl;V9P$dH(DBT`i?2
-	F=lIJ/HB1W7T\/]p??$PcBT<'HQgS&QgnaR[8I?D^*W*d)$a*Ft3(@"IpO)]m>/(9;KRAcKj,L#lh7J3SbESN-!68d+H+FIQuJ9:W`!ZnReIM1cD@`=>
-	'&I5NFm)6[<`Q>aBLGCsF=(mOR*9$LQB@MCAT3bSZ`PGjo+3AV:PO1:?6%*#^1*o/7]T%<L!1T4Hb.%';Xj/X,d/<\:9Wjir10)joO*!@Rd<0IFDUn*Z
-	COpO)_<-qZP365pe!f;FXEnfkpX?/OB-Rs&rClrm#0<L)3fBAh^(<P^loE2ObU:(;B>O`IacE4FBG7nn^3hAnrKITP<Ge@D<7f[+<HUCZq\VK/)5\>j@
-	]X-7fImV"2kWn3OP)0$EOm;tQB\h_,H(p.(>h&IPc,[Wu9'?aM]VY&R?7-hsfl(bIQj/4O97oh3hR^gJ[aM1pdqP:S'XK17YEc4)0i$cTjpgdea`n5]?
-	_qZ(o=WO@@\59bHDMVE@&Q2P%Hi)]JrRFtF^AdhqmVf_pI/E<?qq\H`Zkgh\G5nK>POEhp]t<BSn*Uhf]=>W4NS'q+kLs!=hHS6mGSr%'21t,$of\@>@
-	tQ49E^@W#74g4"7C(/$pk0?lhY<f0R!@:mP'<;r9sLGFo^OSR09@gWZC+WXHHr=L]_@Y]"'Us%Db9?#Q+[I>J7Rl`1!kq)QuY7#bf=;7Q9N4-hW<5Ni\
-	JjaHU_LM.-bU)<*ml5n(%lis8:/s?;hJ[8RdJ6G#?r2\-hLa0h"\LhE\;RpY;@^C6OXg_/rA?2'^aO='\<:cfrHJJQ/XAp9YEkV_G[tg(!U"j,;bR6RQ
-	1,:8d]+=V-,%c2bh".%9>&NW;"?mK6tl#5BYsJZ\2c=)Z:K>%0+$1j*Jf159>@EDk,86A[ffmHmD)GLZ$\!MCp#BpL>1LEJD,8#O_mq94AtUqNLRP*R7
-	h!Jj3jlO%m[En[256$9b9F]*5b3P$90*6BFa95Z"L]K,&&mM%$j0@kF%%/iYiOegV%@&>:7mJ[Tj&cQhCntf]MNo_L'#9c.#SBX3S+L"g/Ga3>tb[TqR
-	2"X>.7E$`-JPp&geUI0,2XK1,!j6\%iLZZX,Y^K46Y#L(J\J6_=u!q4JS5)6/O8-2Fl@=FLMa`Wed^(=L9T]LT[\baS_/n4iFX34Fp"jIhUo./b9Yu:@
-	Q`2.V:G!U_p>=(MUH\Ck#L'gr;GR7(gZ+P_*W&#nQ[e=js]IuX`*P6Z8rr'eY$L[](R^c^pR^7flU5\/^Kp^TI0)jk7*b#X["Xbc7_V%dp6B?m;]Of69
-	Z:PG^&8q]hQ])SM?1$U$fT/mD-l6EdD`KIP;ciFt.ZAku]*`g^U^_;3CTFr\(Z[,5"c$b>msgXkQn,85Db@1WjR7+'aSO2B)l?6?UdqN`7tW4&,<0[O,
-	&diegW8HAH<=e=rO:(p-$Wq'`ET5%eYu3F0)lO)IB%A`(\2g%%gC&F2&!fA6l]1DubJD2b]-@*bT*#Im^6=);_+c<ukWUI#B81#3:cS,&X2r[=Yae5^/
-	3pf&1i3og`PM8g#-;-Apj/<jIk>DZ0f*Wu_tV'LO31j1?1ULL#YLGlBTZLtTb;jT6Pf30.4Th-Fu.5rkCCDWVSR\$9XCq@30aVj)`V_F*cZ!*Z]EJe1+
-	HOeK/SRKi2.[?_TbG5t<8<ooH`?bEWK'#0YI=Ch*Ue9BALNiO420lPq1o%pA!WW]J`q^*(Z$F_LVZt(I@?;=h@jKeo&iPOIfSsjhLm9I?"DRU/Y$2g"8
-	^lRu0@n4G<)Lam$0dXl!c@R/>EKRVB)Be1G%qsjh"KOP[IO?-&T&1o<UZ`FU[%`a,#`.6Xu9Wc9l,T&Xh%oL68bP1jI5E<ZO@\(TuRQr#7Z^+Fb.I4h;
-	K,u=;U%M`1&_3(gaXu%j[n03n:AP,D,o@LtE@Ue)C04<AC_PKe6uni''--KX2V'gm>3$8XCd4+pr0:)3ddW8rce<8B4jf>3:anHs*8/AX3L*I5.o-!8F
-	M92><.'+`qTqX7Ne`k!G?R#ToFQqlh>,!sih4DOgab0"VXb\_a`109$SPc'nicT8[B_.11%GUK'_FMg<^fF^$-^em=?CEY2&eaIi@c_/GP;U@OfS\t/L
-	fM8Cm=l><.6S3B/$q0bXGi4[-PI6B*TjntuHBQ<V=At#H#E=hj(rBZK*fZrZTe[/T9dE05hmuNK)s!7P]0@6hXs"jTEWDZ^`%&B/S6L8C#'1NgM^.oC1
-	a=qG[DSW'<*W2H,nGM42P959J\ll**D(.2&4FVjuM69H8rV?8Y_rR:^7jjfI^/!Bff=<bTcGRgV_COL=A.n,D9jp_Hnk_#jj&"VVmpj!/0X</eLAXkiF
-	$(fI)KGBq?MuFm7BXB:/",B_GM=FT<o[GScNI^"6T_p0Xlsr]q)58YCWG1-)7fu93k!NcN9>2)_M5DO5b(m\:>(]ZgWseFLLktfNZ2d\/&Yc`]$q?C$T
-	&!eU`OOpE0OVNUU;T&(XJn>VDXo&"6[o!K<8'Mr$fW5b,ru;GL435L(5qU,nS23GJ.p$f./N',L$ma8bITYWiDhS=Xlj7PN3P'N*^GuR`cnAX'!RY"b1
-	i`16d^`E]?^0k3o<tH;E+(imIqJ?e:p3nld."*'kK,cfR1:Fu4%IUGD9)1H&3?%1H!H"]2ooKfVm]A:<1Z&tc;9:+"P]7.**2Y8EI:d30ET?l'A\gt=I
-	=H6tn(Q;jhsXGR\<)\OoJ)oWMJUa/+*WR=sB'`(a&g0V)BOJD0>+JCb#eQQN^U=,hV<h:Q:S+uZ2k1;%$TCGaejYZe5iUHjA?1+X`>RTrhM-ZF#^10&M
-	Q"uAB&j)?b;1V1Ss.M2!`CVH_52C7MY11n\bdU;(c.sZsK+M*?Va_J8Gg"B$=MP&.MBPGmdfFH(-.%Zs`]Z\SUZGs-LsPi8DiAOD)h(iJ)m/7Di"K_3b
-	_P0&<Q%@%LY_-l8#Y'3r`@ahXWV-FJ6C/Thc7*Ud#D?cYL27K&9p:pCI9DS*g04B_?!uG)E?lHl&rY"K"jp11"GiR?7*E*46<$pXH%-D6!M^JjO77)P:
-	QcjBXgX4`r>/Vq(D?EUmkM<L/#gM.+rD?n$53$f!S0)ZqXX-lI#o\RRdpUaXGq*H*\KIXE[S6A7(XAi23O)&uBN8j6ET8:@ssDOB.bIXBEqA-"p][*kZ
-	7>?ce1'c$>":Q/^YfK9E*rjX[Tq\6MH8Ma=YWLC,t-0N0ejI!E-)2@$@fM;e[nL">k3p<XSY>bX\ffN(-/paq!!gZ^OB]B:u\J>MS7)P9/mQT_riONl?
-	r-M"LTQWmbGY!Rht:%T&fo/RLnp5i]Zei+?)_(mb,T^clq8qLq<pf4'kY8-!CpCcc,gX3-E"pmc_$TIWO)L[F6eAu3pY*-,&%tgeSd$490Uu%j!NR4tQ
-	\K=g^&iF!r[%K[@/8153V3&=!UD_<pRRHCnVKYM"=NC<mIf.>`h>Z85`%Jn<hq%45O7M/qDXeFnZNHf)><u`@X=NK>,._ZN%kjA`6h+CrE<)`-p9_kLG
-	N4QWnqNdPaWmFqfi\W=$ApW.I\U]X&ki7mVaf(WH%:sZ)aKgRf,-j+F3=4r]3MMV%q].V@gD,K'__2Al;j&sT[MN,*\J3VH+*?f21n5^4iAaY\)(]*lq
-	F2$V:=:h_O@PnDHfngjCq_enq%E<L.J?/_t,"XU_gdV[l(H!.PH6gB(&Z?[NU*C;#do&HWfmT_k(uh@buiCs,ReB[N]#W9"BJr[o'=(HFUP4RD6q^Z3N
-	,4>o&JHm"WOhiTtaHb$TsrlVur;Z.Ja,obpBY"Yd82q737kMUK%g3_0*ijABhX2V:qKo'[fTp"]tTPod;211s/,qct5KpMfj*<6_lm4D8soC;2M[Bh&j
-	Z%p)+_WXHFm?^0GMHqs0lb'9>VE0aI0R+G6c)9be'rFp8*./t[6b].^T6m2%@0RUD>d9951N3&c6odD?"@i(/?aq7kDPT\e,]5(H[B@M</$P-mnN_dX6
-	'",mpr@(U;9$#n):hWl-`qcc'8F24nOK,_!E>@SDScV\rbe`$>W/-%XJidWUK$L/_eJ?^uUFDdj\'Z>i8;drb->(Y826+9ngU1=&dmJ^E?i&q-3ZW;q-
-	a/@hpRP;"%g4"EE#P)jneq'\+1k6mG>QJXjh5Dl#$/d3R)pXt8%a\D8=4.n0=;:5Rt:#3b0.I7,%3/_H$1%YI%gj;Q#.S"Y2-^Y:[&MYq!C^mF>[;58$
-	M3#NUa3GN`s>a"B^]K#V9m?+KLGbFpptWFkds^ReacqkdfL6>bL==QBmmec92g@Q`*S%'Ye5pPKfm?FB9fhCdP?TAm=%=`L!fqAPb+hdubVH&fpKHUYU
-	c[F_alVD-!Jn8OTf;H7\FAF-*sK^]=n4NY8qKd1J$<EgjtILZ#>d%K2!5#+gIt/Vd*q\OA`AX3iC8B%(C@--OH;Z:Y%V*k?te#QjA"3MDnRkV@<rPHrn
-	8ANYcgS<9)loMEflaGoY5-K>6$%Fqc"NunZ"[^#lZ)Ruie.J;no+g]`X7Sg3jCYE=E]>N?1]j\OO,tc$91BBb/@*s8YDY\V12Cok=W8nV@@REIDltNo-
-	\Q^dTAIHq&Y?$a\%Y%H9'6KJG^#,%DeilG1ao:u`X<+@pO:-`p*\PJSP+f\Wi*O%aKm_f[W`d,M'c\"g#&apjq(,E`j!jCV]D4lM.dr1fe'9+r-f[pEe
-	t:]$ICkNlT^Vn2BRu?=iHWQUX37mC!lJs&ak\nY7O?qr/>fnr$n$"g4<V3K"-VS[ck[Fk1%+DZ#mCc'laUV>8mc0u.Q0N6+HBQpZE45qRgFKd\Ui9?/]
-	je/FR!%$N3au,Wt4HI`hjc?WpO"j%MF"8E>OiQ4"JSAB%b.g]CF#*AQrA-MrA5Z\W4B@()"_IdFMT#aV]mU*t8V0bai76Q;,H!HCHXsbJh+QD`/TCGsG
-	ZM!`5gY'OVR["&Y/,rVWS22i0a;Y5IL]UU/Hr&&g[)iQb=k76YSDZsmsE%rMX=$PR:*O1<kLq5`qMb0eReXQ%K,D\`aVK+;CaNVe\*WM>DZ;@9e='aKk
-	2=K:GDi]d(b7"5Df[#K:3AY9?=mDR.IT6mY'_K&.%?c=)WX1DI%%sfFTZ#B!U[kDsEeZLZ">3#hlqqUWK_T;;,`qaCEQo'm;EF<:G:3$a5[sh%k0OjG;
-	6B(Uhh\KDlW3>bo?c[K.<;+aPr'<LoNNk_Ql7Xf<*ftD$5Hs+F#f-UQELd84hTH\')[BsIPAR_[1>hM+Uq`R^^2:G@&?Fo9aT*Y;-'FQ7J&003SX!Gud
-	tPk4$+g\6THfG6O*t.D61aIVrkYYP#IR)2(8jA*Q^J>>BmfA=)kHH?)@\8u+jOT^$Oo"O;>Jh$WW`^JI$QmjT<^mgIQOWH<g^mNrY?FDWldY=CO`)ljd
-	Q*O!b_$UoSd$n.TrmDjQ*_@&)-+6^?Sa=B.Fu+FOK_c-1gP.7dX`iL/@MIFd97TUcCeYYaj/FO-KQ20A<`&lr@jhHDUM@`6pd4WN#h!OaUpTH4I*5bBK
-	cJS>_O#C:X&HK</Jc:bmaZg>sfWQ%7VC0H\EKG/&U9;_n/NX^A,omf$:nphOF:f"`OFNAXU6)8EW=i/oTg9I5dWr%i6aO_-8h5qZELY[_TR0j*qYhm/t
-	,fO6<@<m.Id!*o7*%Op'jnd](7>\:=iX`k-$!):M!!C-B\OoP!M<`__heff>X4@V01h*B;n&*:a^Whsqj4$kW[hPRHs^?O9tL^s@&DjABi<S-4Fr^&pt
-	?.W@+4[?3Q@!m)O:u$jUY$F1re*T\n)tD=s0k(dm!`d<4h=^e4kuQCC"REu/.X<7?pZ=>.,0H$irba,IcisFY>EPkZC[ClAD%8&^bPL'B70)L?hpRhce
-	9cU$Zc$SVh%83Y79XYbR^pS]YS3GWVcE(seG.4fGl'h".jP,6H0(`CpV2]8$#RW;gU(`l5KY0ffN=oZT#jUm]cu3<='4502l8<&'[%kZC4k_sZkWEVI@
-	D@OCh9uK>Amq&e3p>;<4-7Ok93U'TcLV95Q(h/(cK?6g4V+*.sN"3=K0m"TgS?7"h>eslRY[EIl)h(V+VjnU7_Tu.Yo:L`+5d'0Rh,S\h:,unM4IT^<^
-	8>d`e09K'lPt[R/ZegYN_--C:Tn*S=@MHLoc;d>=#=+l.j<ic;lWm9ZdcPu($86%'hh-54Lq@Y5eVHZnjH[?E@)<QGX:8Zp;]A^X6Q/g/h%O&MLLEBb7
-	oG'd56e83%9LN_YD#EfGfDZ_eRqNb]Mlpa@+aCYJcJr^PiiE!fGID3(#@t?II[3=u/6[QH\Vp82V'ON>![>&L,Q1=X&AmMBiUArAu*DBG'#:J7f'Y+\4
-	.5``B.Q/%]V5HX&3@;?NhVQAlUZHpclABqC;/fJ+gf8AGj`jCrb/GB6;p'g^##A6&mC;UL^;srJM_"<fVBYss*bq?[\/[H!N9o]*]n2]jF;(CP7hc@kD
-	A6I$$tne_C5l),8@ueJbWUgdU'HFFP[)6W#e/a$X6!jiZ=f_\P?4Zc%hDLjG!/=pCOga1@s`aj_=Q-noZ\J.8g3aYd*Js=I/ih9s8;fW2m#A*JogDVGn
-	GEG#N'$#d2PVSfFFD._f%_k5OCUY]Z>uh#_%/oU[?O7OWGO@Vf,pBWlM]c)!lsm3W/cg^O,AZ5)/7`GN\/`kND^C[)G$hE`r`/^JBI\DuP1SI2E"rQl_
-	lqa)>>`JFZFg$msg`?U<IPc1,ClI=77:rE/%7h#f0a!T1Q]oA9\%(P[%"Z^SddNUCi5@AS=_^Zk04c[NL`A,d_A/,Dt>?-:][Dl\]L7O]]pQFA=#4%Fi
-	LB>r7nf$c(e4[O,-6,1nFQU*G*,5aXg2d:q'nU9'dbOa;W+OuOWme0PYqTZeP<fjl(H_4M"WpJMu]!3Qr<NU.$T\*]B/MNX(,hV7XA-nU^J5M$+VnicU
-	%tGqTJABuZJD9Z[i&s,fCJX+P.#01ImlOt^Z*X-YXlK$)D?j[ujd3<l#7d)Y_ZiThaOTn+Dmic?a7!.XLT4ZC$:5d6!ILatZ:@KqUV/;(a=ZE@U7f#->
-	\f#'_Q]%I.6(ED"Vr9^(?N1!^gmVb/63,CK9"b9mnKDc`?.JrKI-43p<eU$4eaXC-QrQnT1'TR+*6J)3.FOE"fq/63;OHWl\'%Er#hZ;S&Nig4Aoab>S
-	o4Ka.D9),GHsdErb9mqhf@+%fs50>Z/TPCZ=R6`$_BT?bss\Im@_&FY,osR,k""??TQj4Rl))DIc@)k<+^*]'bBjo*MkQY.kqQkO`f_qtELu#V_D@RkA
-	^pGr+-_gHiN4`!fQa$;cjT$.d[(+^6'20U_+*l.53%kJ8dMB#3!Pljf]d/u>9G+d80TV)#Ih.80dI!Q'44_rHu;Z_A$"0<i.s2&JV5fM8b+"2nl%"#t0
-	89_)/4W'XZE]50fFJ^<sBcC=]`.YK]T"jfUo(YQ*^f_pU-"@2#M[2%2'*aKC!<5<7IeL0HZWM"=iUpcaB8olYmAu+Yua8POJC[q)nNFu0Y@[)%J'Y$<C
-	:8/0(g,`7[2;*%d!sR:o/os9Fk&0F6BNFFQlf]aMT*\^'Kfm!B79r=!02a[KoG`;70O6A:;_P(_\"kL%KU(hLh$CT&GE4F)1f15>"LA0fE5hX)GaMGK.
-	=JGiZLQ:C$U$0S@7SrE;IlpKmmZk?J]J-2<2S4_CV5&R5h4S\#P!m"2cF]a..fFFG3*5epg1Ci$F[-L="*gbiCd.6!()Y(Xa?^5\XA]7gB8hu7g1$_%>
-	u@SN`aup6X)H4cu*#TGM."NUOB8/1TM0tR`a<e`%jh&:,/H!&?+&b/%DG_/1I$KQGP$+l&tYuMJqRIR4UM88q^+-dC1u%\ZDCVNCms2eAMJPNaX0"&D"
-	W+^Ge)2"Y/[VYZLltS`,]-Hcgi2<)<G7,`Y%Ijs)!<]$hbKqk#kgEpPkNgFBcka%eRkB_\c45"Y(<SpRfCp"4SNo;Y3-HZmcLKRXoK0NFFEo%+FTp.o8
-	W-4Qfe-,)YHs7&'qs*1r_ohk\c,^o:DpMW7De+(Prg"@IJ*\cu=N,gtiV-$tT(T;VC@.if5;[m:We/FNL)f[csWNTD&!4fiQ_mC7_&>PbTdsRHP<?r/&
-	-!Q>398uas*>I&RLYOY6Eeq9/OP"-.)pYfH?T_39<U]]@e^Y9HC:q*PXK5A[r-8fhZ.pU)S^rS)p]js\SPQ1"C93Z#e(6(+GDN9A-rCI+,#4FYoW!X/%
-	hLeY;XEf4=%*_XiXi_1"lD2_mHUD_X("ib?4sU`QX!"#6%W)&[gn4",?!4!0+<eMA:o\OF$[juPNoHWN#Yr(ZP^u<gAM2:<CpkGE8sN]:$jFj8m]J>fT
-	mma.P.Q*@[aE1m$P'IM%[D@74fh/nl5634W#TWRkH6RZ5HKp%!%]Yr&Fk^2UaI1Yhb/%JR93)H"4n3Ii)qaUkU,]YH4\>i'F<-(&pD;5gU-4Z\[OS?EE
-	etIF=s:N+*ZjW;BV9`UM5s/,,4DSttu2o[Z`KF]_W\D,t(!.=^FT-0#?(@87sbZQS?*Pp9%_C7NNMOmM$9b;;k3,`-O3AK`Ucd2$!(`(tQur8`lQ^\>=
-	r*G)k?*B4d;@I>0dHbYJ;Mbc=9<80YP$;*[D/&:.VQ<CJaY):/\7McfSc-"(_1KE#49U[32<]d!2Dq8uPp<!]<M0.T('3]\m2aCe2.rImnaXC`Ypg'^)
-	f!qDq<^G^r1O1GS4mdZRC1FfA22,:pHkeDOI9+NaWe9=!ZBKB'4d+,doTpkiCpOrYHaOirk"F4J,Xm#Q`+V=HkD]m5=_<S.#fea,;6BZ0;,+oe*2h18d
-	oRn)FEpG\pj/[=FXKfU(H/^$Zm(`70=@[%5MR+&V$^AOd>1ZZ@Q+PJm8;NgMPh2p@=o6W44:%0`WdeJ$nQ-5QWgZQaj5Srms$QU7?o)S`NXr-kkj$<ms
-	L@'k'!;ZcaieT1be;LnB%5)@2K\E58=Vj:'aKF@`7;oSfsp[KchEj/iefs=ET`,Bn(+$/`-YT`^us4jP3[3A]#(P)pUaNlc'ECRB=9Eo`_Pm_slne[FK
-	@W_R*'2d(0h<9M6_hcE,<I=O9?3>A$Ps3Ci;>l5",jXt2"d.id]X\28W"OsQiVh'gJY/*e#o$qsB#5`&]k)M24;nI*be4fbSOq/tiV]h;nLL(sG-'ec@
-	\@Y;g7Q)Ii#F/kh8*EU%Kckpk#Y(Gb%S'MJ<`eoq-OrUG'TjsEA[4,&f'K$f+15PS\q=4!3Gis5I4Xbd_Umn@^2"7?O*Ec0aU]'3?fNhHo-"QF7nPBOH
-	WW',7B/b2Cm8mOXH!,.oGZiif?f\MZU7hXB3$ZRIGfCrVQX*fA_=kX(k8ZOmeS0fi?Ig&[QD,D^h3"QbG<EN.gGVZdfmjdu00o7Y'N[7+d?:M:Y0SFIA
-	PB>D."V+BSgN)Efa(DsX5b(69Y7SI"*E8X`.n1DZ8XP*!hdE3m1uDO<@6;.-.EL"C<`&9Ud>i-Qg`FhNZ"f`f@fVeNXZ?=OgfNe&Z5A?rP<`([+l0QOf
-	$MPKCu@d4f.F)C4T4UQ$6j!?o7m-:.&S1=.'e'Y`<.#mNJsEl5W=@<[;4&@o0(*`S#DST!nN!lCNLoq#g=<(2#`"D^$9t:a<f0.FaHl:n/ShJh%o-F(O
-	K[MJKbO,C0%pbl?GL#7m=.#gUL!BJ?Il#M.J4K")g4.cI<u#]ode3UVbU2QDnVf#35Ag[4\JfDeWk\IFMtUN$u.7K\7,4Nc;]._>aL?qmM>+:-+C%Zn4
-	2/"8i(/U(!<nPM`4?Tkf.e.4,dXa;)CK/.g4arFC!/M$X"QSqjEbbLt,QUVDDLE_6@-u'W"W1lj5^:qYcC!tlU$&u,'F_-\Q2QR59hR*h&c#,N).F,Na
-	5$^MZp#$FsbRT&i_6.`7?Y7SG2bIiE<<fA&[p=m@_-ApkomVlu\a'oL?>*>EY#o[XU8.Rh^+K]pPdb%9acS.fe@8&3@0faOZG9k\+HAY33QI_)_n!h?/
-	^!K0#9iCmU^q4AL&MDARXo$-;"*O<R%N[.R+.kRK2]dnBM7)L%Dm>BD5"U>Z"&mlB$:k$bdTgT\_FcD.U4F.HK=#"nF:Xl-!bEK^^>K[)BRXl]?G#bNB
-	;XPCQ'[J%W*/ddrqb3V$DP0H:b/tlk>+`cQ-N$P>G:Fhl6G_e)rZ,HX-"m;(X=5a(UNeg4n.8B1e'>[O6kl'87G:G`?f>q61)b^VX1_g(.,S#=rl6cAL
-	O)AsD\=d2)i("&jkI4rg19r=n81"L>B_e./8UWbauM4&]jUC0eOMPP&`;NCTdlX\-'$As-(r;WRghR:4=siG:r"q.pfaA>m_HUuREj84ZR0aUS>HU0rN
-	RKit+1m#BgLK\m39n']`TOHh];2;YCQ9bIb,NLt@R:DWpaIAmhW=iM/J01m_I=,:[hd$A>K"n*$q(N2?fBV4N)rUlE=W*J"&Z&R0Mra@g:Qd&k"b&`?J
-	HR.?U+)R[hN-.<]DCr**fZ[RD'^]dSA4%O]YHl](29'pClkjg]\H\'W#kq,Z'MQIB$r0(ZeSo9.)NMmDo8[!qZIEK_A*UYPiA+n5K0W[Z=):\/Rr"AT)
-	_&(]EclYib9jM?fV_7RZ*7dmR!L,V/i$6T8FpP+;5lH^d7b.X)AkBOQB#t&*/%/;6tpb$.C.E^8f+L\S)$&WUo8u8:NhEFc,"JiW.a"8-P786Q$,02ae
-	39b6%(h]gCX'e?jlQ[Td7b7$CLBPHk$9C_:PK6s&M&$6ub;8H^aq]q!rReP<(`#RopQtq98Fk*rWtVa1'%s?p,E>fbht<TeiedYa-l>*:k7nI[%``6P\
-	_QL?bXI'hC#1n)@@LVL,5GfA6J0H0U)a2$LDr+1:g/G;[-D\)aj-@HX;Fikq&5m<#Vs4r7KLf?;#m9^P$;OcY^fEkTg`Ls]P<FT<HA`]4=&$DdD5T727
-	dRNMOXgS6Rm?2(BPoo>@aZcZ+`^S>Fa&*D=;kZn4BruK?*[**PZXTeDX_olm:3Rin]',sHZMr2EL@t%@$Ts*6t!7g520R%!cTUOcW3OP](U1q/T_IX"E
-	D<.e.AL@ADX\RA'2s(++Q<i(El)A@,gML'pZsnG(FFOa6&#4#4ajt,CUJmCk0#9,<[HRq_[<84R!9.hGf+INR-Djp_^qlT_V@a/P'!JRG*cbocMF\opB
-	I\-%)!7VJG3cuj044K_/Bj?8J#ktK_Iq&W9D[YgQa3L13?\C=([Uam3l!q.5jT.a'^@rX@i'.>jH.f1kJ4VXEpGLTVoJ`bYr[%"drEV4!47WMiuY6J?l
-	M'eqdTsZO.X0LXY8qi/sEo7A#Sl?]%MNs>N97UQNKmo90R#048>'df!5,NS!2m!J$aT7NRs*e5\2Buh6C*4XWf-<9iS;7^MB/2-*gYi[jeM+#o??m\0:
-	ES_e/AbJ5NZI)aZ@^TJ1%JH$Xl^(;?5ISmopD't@XFga]m>W6><T/Rr*_,%_(SA=/E43"b>MO/\-4PhJ[c*1jilF*qrti\5fVr.i1VVo`4gs/T6`F[0H
-	sfU)3&=;YQ-\$9j&SF:T&6<(TPUd-L!)eGbp0%m&O3,K44D7M"Q@.fi=VBToAh)ig)]I1^m];8[kL^_QLGp?7,URra787G-Xb%a:';9?q_CiFSMgUk.m
-	YiYkgj31,NBUMjc^M-MgeZ=1_@6iB/J6L.3)NN5^KjAJ>.qb+KG$QAZ<r?gnhH;ltd;h+54id4'f?asKB'=RU0!/0u7bV5)#MsL2rS@n-Vhr`@NQ$`dT
-	R5^JhuCRF-L^Hr`WR7Mfb90+:`=^N`eRQ-WE@!SCNTlqnX?j/(`1_,&"?I+Ys&5P$A?f-<sb@X54VpVLSZJEQ$$JdeVCZJ5IiFj#OLm^!J"K(<k#)88d
-	iSBZ8j,f2L5bpG\8.GD_Y9nEXNu"'P+J9]fYBZ5O::ml]SC#j36bVFtK8#k\HC)WZ[Nne-B<]dIHGc8im\0lJM-QMqdMH8UNG<UUOp&h2lcSn+/\[Onc
-	m6*\dFX<WIm\;be$RJp%-pX%-83]kL5NZH5TQ1!-692l=uVJ,UU\S:A&YJH$sF>:FBsa`/oOq^g>?.eE>0Z!:XbIm3JOa7%5"'>4pX0*NHq#iGJWnd`)
-	2C,[8^V[k<TRZbChgC!_Momj"Zp.c,/BM_'Apaq5%TrY_83*9jpV1S%h$i?)R3A;S>h,!R3g);a0ghLhsOpb8`o0Y%0]N4Kf51g'tZsFPo2M+,tC#VUO
-	8)6ZTDkLT(L-8K:e[B*;9A*3J=!VRQIIIV0Q%Xik9M+Bb[\kO*hI'6>Q/J-F<j8/Ee\[lFM:$+4eJgBB.+rJWj5;8Q%'luI6Nr8IKkk/]oVKPcOdUaAA
-	rYX65bu9*DWRb8ICm1if]c;`@SDS;5tT(-Wh^TY^@)S!h*l.+?qejB?ADh/a\JAO!VjjAn&&n\+Lu)8V/cY_;_(q"T::8ZMmC?@qSV9Q-Z9LDK9KB?%Z
-	er9#3><bhuC0,J$=.bJ)&"Ept,Mts0l9](kd7J+"?<0]oSP?;SO&r,f=]lr-U@-^BjR]V9Aq;'n,<QrM$'VX'^q`=Jser$S[.a5=(JS5n#W[fh2A!:H2
-	)LkTg!k>!PDaVGLH5SQsGo<3:P4anE%!fo)[nSqR_)='2gUWO8:1463[r&iHX!`b".+Jr6C'rX`5-H>*hD(!U3a<W6rEFO$>h1od39YeaJR5DVssV/@s
-	HYW3K;'ZHoUBq7c!0Ds2-mP'9PdIOT#f4(^OX%07][I&Gcb7%&dlt4>;;su%GpWte''6#A[r_5:s'q`p_q1oroZAjr#fBb=6RRH_''\OD<RG0c4JB]+-
-	+`8usZYTig"9]Mll6->#?2g4eUjQA=De&j.1CuT9difGD@<2_hR@;>?&]SS2<p9co*he-N3N0$nQe`RO\pCO8Ylb#!Ch?2Lb/C4=e#o3T8MZS#`U#Dl9
-	#9[i%H]^Pk'D<jEOqB[MTY!;_?(0!dOM#H;?g<4a`DDtljKsQ._aB\V]Zt=0MbG<nO#hA>)C)8mZO>3M=C'S8N5AY?P3rh58Sf!S?Be7XBA)V=l_>&FH
-	m=b>_t07,k_Y`-8=GD]Dt.g53=nVad3@]YY5G4p+:,oRRh+YqQijp&![fJ49;-k301Ed(XpTa2du5A+di7F$BtZOebNcSOY95[9=1`D&0uScDh^2(9Hu
-	c7e&@@t.iQT?0@1S^Wa*gP^1u=+W2t`X0.&0jVi/Ruc)>5F0+rc\O+9PJFH/]PJ-Nm6%V*D?7c].)S_"E+6DE1MLe<Cmb*fntre=ae(<BRbkaNY'7gu\
-	42.'s+TV4D5J7Y:7YuJrm\JKWZ61G/PP8-?$Cj8AXCE\W@b3@m$amk9f!=J'&7H3/bkt#_h#%Y:?&Lf[UA-cTp!HO<\P'/t3To]'RR/cpE[Kc4"Us:Qb
-	\Y^EOpS:hCSQ+l'$t&b8/,b-+q=XSf]9AY-jU%41U=)3g./DA\%*A.i`$:gbUnIcbhV?p&W_%&s6Y5_(D^#@l9PLX'*_Esm$>'h']&aD;npQ6Js.Q@7C
-	[!=&9j(JA5%&<niL^FLFD\[mT<*m"rgdNe$69MRH'T<WB`:E\"-a@Z!Q?Y0QDVcW<aGW>CRi$XnbQ+P0RIqm?eh7;_KhlhS)JM[`qc:6jd*=d^33.o4#
-	UGQ??pSPnQI.S/-QB@]O'Y^UG[fC"U-?qD]*I_j!@oYNO-[O?QCK.HiEU'U$38`79#%M^\0>t@OGaJ.m&]@6U%]pGnu@q]j;(/f);FA-t/0P(f'U#\]h
-	5>mnj(h),(_/.<5Sm="tiXVG>Q>U>^XMW>T</kRqfr#t#YV/W\SMEB`]6(Xq@0SOb!0cX0KX(j6s&ZqS#Vg]GhGFV>BOX/hKl<p'ZjoX_@/;B>ne/g0=
-	8/P#S;LI>F523:pG^0\"oaOHkY6.kr'pDH&H%Wq+W\j>REOKW,IU*t;0&U-&:lpng&1X(OK0/?(=VWM?@`gUm_5/@u3=)4JmDX=&<K;'6)S/5s/Ps3LU
-	^T*de_*[fnI"CbgYOC?1[1)H/p>raUXBQf)9qbUHF#:0#0*Xs&%?k[J!F+;*rQ\2PRe"!@,Eh:I8InQEkqtKArZm_*fdhJSXRnp-j5uq=6@EI]6Z5h4Y
-	[=ce52m;uhJ@FCd$hip#t%ARXXS.I/f+:fHAAi7[=`"5>2M\LGfUgJd5=jS#8uc)&ZA^m1\1C<:!LPgqAK2Od108%kQ'4V746/D1>2U=rL%#IKm+nYpY
-	NZ2GBd-m`q77AZbq-c#f(N[lX/e4gLY_;m#jcA;"I7CfQL[,Ap7ejl9MDH!O7m6Pc&0s$j=i!50>@kMd)*'8\6jfL5uec<.\2=j,E!e)O1\)(:ba(=-s
-	/oYQBmE<k@]'I4I6<!CDXn[YF:E]Ecb3K(Es*jHEiKCNW4**!jau?@L9SVo0l$\;d=2FD%0C)&>l]EIAHu!$T,"abQphpm/5g/ECtnZJ3MCe)kIUr`Li
-	1R:d9/:\V5W[7T!kPTOsZX>k5^LoKH\KI%/u"D>o[=pb&rg;pCrnj"uP4kHj?-'YCKSrGhUiVNC#?m"Z1g?1!n>hs^0.YuF%h*6h9[>@*QeKm8<k,?1:
-	CID$!hUPr/,Z,[#PCr7G*E8]WS;'4,D/(,*;k"adM7-!3mHHl05:B)32KXYZH0Ud/OCUUD%DFU:2\*t]X4]Q*#SlTDX#*)@mFFfnPSS#eMNDH-nGooQY
-	i>"Ub_OC3O]#d@U!EK#aJ_*:I-EiZ(qQL/%-1WjUferI)1qHJSfc)B?fS>=_elYa3aidO1m7YQr?d[pcs\o1\J55kHW]hE0qMlG*'l*Jm+2WtNa<t/6g
-	b$eXgdop&qebUn5L$kQ:4ZaZ57;ZkhbX_>n:"<m890F<?pIN0o3MKp2T9=da#$4o-GBTMYEn-9$bWlV=MkqIhE&$+;L#0jn1^-fd^*-cU3,>Hq"R;onp
-	ZD7%(W]L,)b6$&GFH5^-2=+tKT7XR?;Up3^J?dn[pE+>26tLb4u14YChB9$j*Hm]!/.PB#6)1AJ!JE-1UIpuFF$X]Dof)`td8j.\nXDi2![6OCOfd6T[
-	Qf`nOH#p<J3#B2$Lpa+&%pt<>)!sY'nq#W@o\muY#PhHgaA6gX5I[![`1&!pGb=H`h[*VA7P];I'g?V44J`LUOJqLF(Uo2Zd/]!)f8ZWG=9m)F#:)"b_
-	7g_Ga<>FV4^Uq"]9^m=qd8^:*ht=D5U`'PpQW'B'K)T;>mUPee3$'pKF3QF?[p.Qom>Q>,QgKuVoMt']d!r5hR&6UsnGG3k8@8TIJ7n/m"^\0dk?CV:2
-	D,oT:D43o:BV--$D1`gQ7iX$SW2f.;AI&rFT4dS=%GWfc_j7-/rnMsMH@q$260hn$])e<*&lHL8aAH&Wln%=$RR5&C]m7U#BGb8m`N]8mC0E2]i\*!`f
-	l+"g*,4.lq)s[5<>,2@I-ro!hJAJJMP6PTSdHL/]]PJ0/O&j.uOngPRa<K>c)%P(Q>NXqIF^@eGk$u(Z2[dB%"$J(rJK/kQ9/E,@>ga]u55IGWO`4hn>
-	Pt/d.eCNUdgAW*Z1Qk$Wet<W2ss?iP'EB`dZKrdXrds,V)8I;4Q19$JMdSIUR*3&A7gWdbPErhqqMZcAsQ)E;\F,+54sXF*G@')[^f[^F@0MKRR^,]Y$
-	nlWIYqB/!_Z=\g&S]']H602:M-T1`iT.$pcA?VT#jEn-uG^FN+<)"k\$\A0RnHq-`LH5N?(_hm'25t&70Zu6>Q2hC%3L4%fR#<3]K&;Hl-TLQi'M?RO=
-	s'9g6&"9:8^Tj(_=jsVnS`kW5>YQh>fhCO#6rBsWJr+5tC%\kr=BO<AQJmF<a:qHn7Sg(L'.AhB`%"<"H.:b1"':[f&;[K[!UE:r>G_lL2L*YWc>RH[!
-	7J!,"AFN&3d05/S:bR5Os_t&'"9C/]93GEV7%<q0Q\#ufr\5J/!.U>1qoaVl3;"si#6+3A1>qGcALCW#WY-Ld(MD'n+SoGmg"2fYOrb3rbLi7$rBi2-s
-	C(W2nlJB&&X"lT9;(;basl\Ob$^FB-:jqpu2[?Y$mq*$QKP;f-5<M,?JFQTY(b>P"HN%UlnQ1=/Z;hXp(:TlRfkbqOYG<:h%W8V3Dn7G-+F-nWFm0-_3
-	fmN<FMp>!T6V-P)&GWX/8IcG//Dh556Ra5sbo3.9kir$HDRVflb?:%RKbV8j#B<k"utbd]j,alb@^&2tMF[MNT+:RcA4705HSViZMl()Edi2170iaWnZ
-	=BAATR+02[L*r,VH@KVr(WSkVAB;XKK<&ob-n&bGUorUbdo9?]f;VC"\]!=ok'*)nsEOf?"R^nPu_sP*NR`mqF>EZdj;,in50\92C]dt4pBi4$cgb,8f
-	NWJa2<-5IK)]NRm>IKM3IaCgAJELK0aMk^FhV^`4M6:`PPgb75\X?-R;gW2NJuaeLd2C$Rd+fnG:Ips49Ge0n$5ELfKt>Xa,nnWk/cP;,=O;jI_ZOr^3
-	OXLf:`UgOR$m9Y:i3eAEj;V#\/#s8hB8d7!X.+ANk.Y!0EUS$W#=15+TlWl`hS-S=5%]\iM'@1<[h6IIE!<]MmUQ%(L]1.-GK6%o6XR1Ac<Jg42\&rWR
-	Yh\4XC(Egddu/3iRZ+"7fthe</BE7@"@F5`LS<L<Lie2Nus]msF,]_YVXE$IrE+O1eM;Ji`+XN'gbsO"..KO)!PTJa/TFEO)[:g.F=0,(W#[Hh'n/_It
-	U$Y9.E!6=Lp13!^rm'al(5<3bsr/N<o+:;pZ:1iXnc30CRV7i[gpf;AY0#]9rc5&N]UVD9^u&(>gHSrWEaKSc/#U1KNA3/pYbFc*id+$Y>KOWAQOUglD
-	N=8':14pq]L(C1K/-EuME&XeZ`JY?I`>[[cjD)*,<?]9csLUd#Nh]6BcK/NVE1TY$n.$W%gJk6a<Z-:5R;3kPD->9B7)5=^"_Oa-+>)=k5$P2R8:lOL^
-	L?DG[]F6*CTOh6,]YlMPGJG%#;)f;-s7!gYU+oD?!LUb#MD/\R.UihJRrh"$916kg.k9!@qoiPQmZXn,Z&$sR>5PP2gML<L,q"9/cp)fn"H)1)QK>H*h
-	M2&j2X33^J)mV?*dh+$B1<Ye(bQ'mCCEP:(lkn4?fWBFm\I!'+Hfs."4)Skk%4o@@SVRE@g[@%)Ld`5aj/4j4.ft[krulc7e\"`_qo;u^IR"qRFn3C=K
-	m02VPCTL)HeYH/1O1F0?j6"cr7dhiFH>E;gg9:,#*`<8N';b:lZ02J1"8K*c;]o06o:$r=EAY7>rH2"J^WAdS6D,<F.'tP3q]NfbaQ=nl=qd%X"P8Ml6
-	p%]P6_s"X&&g[#X@YEjnDUOA/VcW1'1Jri1rT0NO8ei8knUdc.-5Urr)IDi:&h:)5t9bOAVS+n>\d[**'T8/`$t2A6)n9nZ,#M(WrM!#&s^H#uMZ&]Jj
-	?R87_2D$c(D!k4&sb7_bdGYj4'Wn2KVAJ^\QgX81.+pS&:O1u\0OXb._Blj7i.R0DN6/o*cjgcK/'\k$fFXXP&q%09S#M+_i@!K3Ms4dAF%BQS\J:_I?
-	oLVBuKne5Njqd"t1f:MD2_8aYQ&8^9%;uU3@fP1dR#@:6Jk3gP9)Ock_&E2\pBG:dR]XY_H9GG#l8iTEmOT"If$<HReMQKgO6s9KPCoKVIrp)7-RmWdm
-	",0mr:?ZnrsqV;(u-<tSElT6Q^\<Ync#3L&kS@biH9Gb!-5Q&TL(6=e5ER[BXLP7A^LI<p86%IL4T.mE@<9J:Y1jNA+Y&H3jV+e4T]qSeksGe.N]bnYk
-	-)"n2Mngoaaf(^3t-Ol:9`oaeKat=1A30-e&@(,d'Ws<%E6>FF4?om!i$;ip2V-Tm3Esi'q+L%mV99iVAu8LR0@n^RQYMhu<Jerp?ohgY`#,^]3])s2X
-	$rqHs9rfDkG\J,O;8qs4:D2q$le#=h:O)(2h?4a`TiDl4e`b"$nBDC*Q@0>Gl";V?.q:h4+k6TQ,YMCa]M<Q&=1g9:`ikh=/l`K?"R^407gMKC6IQud[
-	P,:gtX_jl"daAIPZSKlOK<Ykj;;TQj#,U4U,KbCYo.\Gd"0t0gI^tY(JRmcj66etQgKn3Z)VdMZd<]?cQj5JhD-&sn=XBJ$D["XUiq13@<pg$:"b!WM<
-	eHJ@)Un^"5UtV6tj?T:h=t/E5a&n*Xn>*6r9Kt+fR:`2BA$u48`<*%X((*mr*XmIsD-ZsXDTluPTom&OI"$B2.+R]AdY!bDZSs6b:D;?(*]#8KRO@u@f
-	X0Ki`d7BK%b`=[mi,dK'p([;5r:BhCP:b%(#G?V)a!M=*[ET4Fq(R%R;4RrdBQQ^O%'9T$T9^C>/Fp'KgI%5P#?66eUCc>'/kf9ccrW,@7_(^?/jA_*(
-	^Z^Q;(9'3=3OhFAgHfZc(u)RRh[H?Vs8X'>(8*.W&Cj:8RHkqWRrHqPg>acZl^di/I8'h2Lrlb/'!6)`t^*l!24'a@;at^oe;H^fpaXCSCkHP42rc=Qc
-	5/Z78j>dZZ&$bN,?+E5G2Z>*ZoH5Z43]4Lq:(-rGZO\4"D;,/IL?d8Ee7!J.\u1]b"$IIo?[j)^FR\:i0SCq7c%aS2U2Mn.&h,/"iA\Vr2Bq;eY7[I?q
-	ERS?n'838)7H"`J]\1HP5X\G8nfnsPH&PAACDrN9JWc#('EV:#8=5Rt[RI#72GO_5Q]_Cj(hYUTeW206mdK.04X=C=06PGXe!GtO4qeekQ:hH#OCcOh3
-	\Wbj1GQ(kqDKdK&^)25$h+hV/_"+c*#fbhV@<hgK[gW,br)sVT^L`49O*f-R$-;lfEQMVLXqBl@OY,I'UeO3lS3+g%m!j[@[6%`A^A-Eg>A;fn1o6dVf
-	L%\-Y#c34QDB7-A#>Pt]HtPEUIKqWak2d(RZLGP!,pgPH)<?ELJNtGl.H0rhH`9!^+ZO(95.<sd.igE8>Nn1A'k4$SHcV6]oXY+/=%1u8<(.pTHB).G%
-	iN=pNt(PKU+dsXX?_rn<,):7M0&qcJDHu)VJtVgbX3PQr1;i8H^e*J;8l'lqNeIkRDp>b*>rkTk[b+K7$fp/eb2NRX/'on$\5Hq61*gMI$tjA)GeXQZG
-	o[c_Oq<7C=6A\`V5_Xu_MZaQHOV<*a57WNW=@7k/ff$5eVk"Bg@OfH(NWe'T(),"`C#D9pg4f'GRn]&,1FpO'$&$BIi,/,#kiPHT"G#l8,X$8BC>)OFc
-	&+j.='U/)Lu.=DV$kr,$R#@);8,3O"6Q).CG#,S>k;k9HHhQe9^OQtn**pY;upQtLI]Cj$$rgE1V=Bb,m\?,q9+ec/C)jNTVKaonD)6PVN9h#\&g;FGd
-	]KU?=Y^u!dTgeP8m_NMmD'm-1)Oh_)BgBt&GQ48!L$d$!QqG>KpLW+L!:gdCg/,"ICX;T$1p+BRlaa*I_)[cuCr7Lh;$`fedFa,Y5%e7YP>:<(YV+?A`
-	O(<m]66hUO62'%aB;,:o8Jmp[R/Ir")Aq+BCa6H-5JSR8":R=jY;R%GfS)\<N,aG",AotOA/0Xr#4h@AiT_r&;<#MRbV23g9CDnX'ajSP;D9;BE'JWA%
-	fG'*!i`/?*@)R<CLPN-W.]Qr:^-.=+42LJ4EIa[#giY\&+Q!5=#TsUC.AXK(u2mG"B]5_EY]jA/?46IigW.:E+cW_XBjVYm8,>EW=kfj_BqVjn>$B5Fo
-	JOr6l_mrVU?uIJA6jiWo70jTee$V^fCQ/757&i<@G/Ep*=>-h?0jEB!HlrHLQt0E(Z;jKJLVX2nZCn^g&&r:lc&s,.tK)u6slr8#&0E"1X/r>S1>KU(<
-	/pEJN";)Z!`nk+<1]C:e@%Xp>>+9ukPVTX,?m=*P[1J24HL^3rR-WK-:55]E-#sB,sAB7c>Z&2i+OdHC4G<r\rT`-,SXk5K>,fH9-p>p^=IGdV%f"Prj
-	T&4C7mJW:Li$0`1$U13/I[Xah.BLq&f'"rtcB:&rG_+dHp@n9l*A+PZZu0Mpmg70Bk0jb$7Bn9JGK.(H_MIL0*h]o+%J^nlfMoi,4fW^EcU&Zocf<'u(
-	:eHaGoLl[XK9F[BsYH1h,h!<3P()NQf^$0,XkJIl=NN]4jhF5/*]R*B7*@?QZ.pgY?US-Y%s3bgpDnRkVZ+q5SPJ#>5mGAl[u'(K!eE=[>$4[8K.mWLg
-	+.;W9mj)JES7fn>\E?3^%f@,bl$jNo#co?ZJBbO8W/Lo-F$ZJtK5UrsX@jNr@T!o1eQn_U#]rs!RU;0)#=4qtEPiLjaW9:t7*)Umj9S.H$U#5*%^*Dq9
-	"5K'8F%^;b@$$gutM%IE6USR"s>2RqX%^;)kWO&3c',DNU>[LJVEbJWGhnmHaE4B*BdJ#n4$EE`/+/4Y=u@;-a:S'>hooHM,8,@*R3Bp/7*8g34m5Lr#
-	,f[3RkrrIh<hVe'''
+	GhUEUl[%;VZ68pHI"hM$X1B4"#h#O6H9fA3/m22N/R.dJEo/8d*/XkFN%'oaOI"G&k1eYWlkB$[I?T)1I>R29fsp,Q!%GOkHfqoN6m.WDaN2HDaLHWfk
+	jc5d5/,*NO0dMdDfND#Ra8]_jO]=cEoj-uX(=1/8&OHM@^mtpBXl2KjJurNT2)`?.\G#oqmel&(e*+u3L`N!r-st`=7c6pLouN6X(]5gQG_7#)9n(QR7
+	0Q!V4usaRXK_$lW$-.MYqKQKV-d+5-1(GlnU'A(Q7C&PSHVdg_LLr#=#<\lRZ3kLSO3F3-s2D/EbXA@KC%@SofE9R4k8q7XBCSr6<o/qWdkue)*AS3_R
+	bal`?4E4K,L_5$JfLoe`:8k"gT4U@-XlE&ORhMs527<OAGab>iPGYH@qVRa9P,r%N$TXHp?#!n1h*]?#l$r3jXE)!hYe?X/U\C!eQqmB.NhG-VXRCpEO
+	@km*Z2C8d^r(ME?)2_Wm[q.p+_#lK>(oV^`Yl-#hD%as5T^,\>;3VGh<A!bQp#htG1K'+Y7i5L#-*A3ZYooi>RrS;G(k+j\;%#^i'&4l_:qtk=17[bfg
+	Ukq2k%Sg?D3]]o@4?ko$r;Fq?\#o(ICS*@8f<Z>gLEK3Ogtap;s7ta>R"k2'oAcI+3[k#$oR/]+<[OI]Il0b0S:s_f#oi+>Dk8'KEd3naq*VI3!#X=GI
+	$t6<q0>3gs4dAF@*f>@0+9mirphp'p@_M'B[\$cQhdXpb1j-;j`ro3<e-<dA581lr#rTi`OQ4p*9>Kqb\(6?>@/V@Aq@*>KE8bL5!1uQrqc+QH>rHGjL
+	F!;i7X;akO:-`Yq$*]kN+6lnEa$PhsTn;HfsSd+_3Z_qr/lLrVZ$FKQ4bTF-Veo)N495%\MXM*i>;Nq/JAGZ:9.^R_CsG4o.MI822&iB1_)9k!f7MVVp
+	Y#nEnKB_;Qj$aIAC&Y:C068g*Lfh[Y]sQi?FKS&A*0]mY0LFR\Q!,sa,dWG$VQLVnaT="PP2+\L:b]IhF&ZDBMO!)eAtHM#\PUXt9MKMR*mnaoV].aD\
+	i.p,nT_dWo((T=(70UBa;rre\AWg#lYdtZT)(I,VBcY(aV]?"$2bBt9P8t=4^1ch:"n'>Xnd]gIs(uqfJe[2=[)N^htHB4*4_FKI=d*YY0jfZ/iCV"Z&
+	;J?NYH@3CI(@UUaJ29F&4?<0_.b>J'%ARIds(ZL:H_2;(B:01(4*["b/KP2G"T1Di]hcZDBGE3LJ3rGBq5f'CR_LMrrg3GR>qDlK._+s]5O*uZem=A8[
+	2dIEZN(8@J;o4*%7,fg0A13-/9&c<k@-:QEo+N5!\Fr\lh,@b6^og[MO4h\.eBH3f,5-+D">d2q>&87EYS5O!o,AZmf']BjuAiT++f>=P4r9hGW>\)#5
+	98[]alG%J0l=6+0G0/I>H`Q<L9^8K[hh^Xd:h>&-br=5/M5a4We=OmEE3"Fl6Vi^_8nR/-+1^7B)94hYBji"a&FIlm"bcnV:Mj4\XY!na(7@)3jmPLPU
+	jB/%F5[.^bLT5KE01)q/i]D(`0614\HqK3Q-?))c]D[Y7r?!^;ZQ:]UV6lC@otJ]Capn:u*.G!QrG&V5L<!ZB1=d;Y6D@48YEa1e#!EAI6\Fhd>8q]m%
+	<8(cf<"uDQ>jfonJ]Ak5#2b0Aq\"Jf^6O;YpWcnL2O3kArq<H#rH8]@X_qXc!q%EE"q=<+jKA;'Mb_\80]I[A99C+$WCH9V40D&SM4P5_EoIi!q#U>k9
+	\k965$@W5idq5:$X"hH@aJ6cd;Ei1Ubi!$C+_W/1Rm*QpW%&RqrsgR&MgP^g3?)Nq(012_!9Q/EgITZ9rg3bd3.Ckt1q>E<j6Z-r33lmehVKKf;]C@2'
+	JL!;r%rnqV8tRbIQRhEi?h8P2oF209"hl$6[n(?n_jk`d9t#b/&.+A0K\,/co0f]E7LehU#`72%=ikr!:+iW%GXhuj',aE')Col,-N:\=[IF0"L-5(X/
+	%u,Y5h,lb!ae%5$r8ae2slt.5HES-:$:*;@:*EV9mWl)RGSS3C#>!9/a4/9c'j7kFLbd9bDuZ?9\EVQ4jk$dg7]p5q"2"'`ljaBg&47p'2M9^mPI-_tZ
+	.9VIL,sg*#kgRXSeb3/dpr5ZYUe"T6ItQ;@E&aY5E4$nl%fH@[>4pHkh:A9W56&Kjp!HRF2`i,n0HC04D_=6e/--%)%^Dn$NQfD%G%61m>5OhLo9ghD^
+	t3^`,#l8u)eEn=;S["HdC)!SfP\q$!clBVfe9l;DOTbIm2.FE#T1\hVW+P)(HaHjW3Pq%XIj#2LeK,pkY5$'I0kW=12I0(KFkK\05HC*iL8PN*Dn/GoV
+	caXA@R=P!(aSILs0Ni!?0@D#Hq3lm(@^:o=FM9Keg:DA@3o`(O_n\`6`SC"3)Uo]?1A(94eGD?%#7B3+;n6).l@e:>0O?KYe`Wd5Q40kq4lL'6?O`p?'
+	Fk!)9/=bM<BuU[9laS>43`"pS2l6';S'L/;Gn#8Ip%p+-bIg=_OCsbSr^SCY#NTX2kP>=<9cZ+G@@'2i*MHdEP".i)$-DeA?tNHrT+;W6+XIImK_TSqW
+	IO!Q)1e=BImcWmIlXe,rW/(Ysum5OU+.jR+b73f^kU-Y*oQDH3*3ZEI]]ETND:+"CYMe)0c;!rL`9KN3X-U`>GdK=aAub.@=$X$Rh,@qbX.M4W$ql!!?
+	?<e+p"o1T(bBj>,$g3*-gI2?(Q*n;BgJ5DUOPf_dt;o*g,hb?I)`_UH*;OGs'Z8-5&F<)nSd78ciJPseM=,SeCT-9Xq:$-,%&o/]gW*U6>V5C()f'Dfl
+	YfM7$JA6\(0'D^`XC-J?+S00sdjHgOV>D`9XiBdLL$IQa-S`,2=ruUYqF;gC[/[K.L/9!!q]?;MN2_#*3E"1P<$;Ei5Y7RMh:PPMB/0%!Q&kulG%WM05
+	l8f@?C5QK+ePdfB)Rs4.L2!T[87h;DDGiI02sV?uSk'3H4p2*t@"U<r,ES?fLR6<S9bXQR;=0^sSDNZ'>C/>])-pu68Yn(MjLGu@/ejRpa>LCPH]%g*L
+	`,jfVkJ<ooO<:>T)gAIU^E'l+l&W]Os(gt!rq92O0D"XnAX;;lDXq5D"M>,YCrb[[c1gcdlEp@J]+q-e=/0$S4FFC7jOIl\O81rZ$ecj)4f+E;%PW3(K
+	>?p"]U]J=q?S=!R<EX6lMhqLc"0nI#VZm1IWc`X5'/<HW]BnU_C@2DLp$"0SF=s7D]L!;Hjup&6Wbg!kW=p4a;F'Hud5`M2c?!X6a"1GSk"Yf`]ptYXh
+	pTRc9G[5i@N%&eII@<'&IHI.FNm%<b7ZRD8;^J;/"OT4KsQm.E_r*E%UqoJM7aq.^?if$/#4Q4%W=q(05%VF]i<`&ktqk3YjE,D4ugbUH@c.:C`W%fdQ
+	^6hC,2lVZCDmO;o$@l%scVTA&_\q>$5S$r/>YX^+&7Lko2IbF9BHPU6glk9(@)@p77Ak^NsH?W!NO-!bJ0-R'_([rUjUZ;k6Jg[s.(`G;F,Z7I_Qf_d#
+	cU%?I+r&XJ%$N6h;9GOJ^\",`6q#d_,<]h:,+_-Ofr.,kn45j/a.M94]##o+*\INE4%938(a[uKauC!L^<Q/UYp+d00"'O_11<Sq/d<`@c;hi\J@/WqF
+	V7G*i4&s,Edm7sjDY76TE-g.9Yh'#fGf^>4Me4V=CWCp7LUu9^jSli-)q5"PM+du%B=Y<Hr5T23nuKVHt8R30reufdLX5Ls4rnTMRXn*R?6l<6dokWdZ
+	&&c]>G.FB03rK-/](/A#d"rQ/Y^O*J`.CC\+(?AO<[L&3gSi):J_T;+u7L"5fI)_F@93l@pBa=dTVjp)g.UMUkG#SD*M&Q-YNrc9Q5K$h%"#`PuJ+CAk
+	Ls.iUZ+XghJIEQV+Y$cX)kY\1uM.i6ONHp/!5GQ5e.`[RnQAE(-#Xa-NXc>KKQE]8\PdihDF`%uZgUrgc!34:dC*J]9/?$s.QZ2"Cg+l<;`*W`#Y1*^V
+	;JdnR=\J1Rp(:QTnp4A&0IhXn3#g5.9j*3BcL1!I`KcTt[?rbtmonR-G^@D<3,Rgok=n2WCMQ7h5Sd;a6qht8:0bH6p)H;+PFp9C:1V1^umhFUTeG6pE
+	>I%4B;YZ$o)@.LAOZl`I-QcG<X:8U7R_-Y6D'4+':jV7sGNY0S`Dclp]d_7fZBg,e,Y+*4<q`766^VG89sQaIa>VTZVg(_-<)Y8$ANV88_VQNO15T!F?
+	%4'JP`#h`74DB-aF3Pi/m>=comMr=Ms1e6CSU,6NYZRN5[f9GM4a>D5E)+3biabNO&[IuW]rp(Zgi'\1VB)ep:4t[@LYdG4p\D!Egkb9\2SR<p"4R<8X
+	h;="qEYuNkagL_4Do#cLbRP:FKOG^RB,<.&eknjl`t(dLX'Yi1@`]^dg\VU>"h*kp6jG$fZ-\oHG\](<<D<4RE`F7rCYl1&N6nh-8OjkMtojjAC;R<nC
+	'&]#j%@,%#cfR2F/752EsM]h/ZLb*iL67-(*i7fd9.YQ114AU^S\]2Th8f1Au+l+4C1ps?Uq4?AK.20:H[,VMs?ClZG]SDjEBCh&S3nID]>Kt%:e+G+C
+	#.S?Imi[Z1?,qUrN1PA\9-GX":kO7r"o@62^ftI!\8(V8.9Q*[!='roBpTZ*AN!am3\XMmCN[hRM@j#K>a'q>&JMA_J7E3pe^nV"RS)_nX7_o)4eu2uL
+	YLYF"rsV62@1&lER6ZL_rZ=TbF)ZG2W^R^ILQg_O@QK[sd6>&@*8mVRaZi2#YVC>geY8]:$@/(D3$KSNV"XZ'NsjHmTkbC+[g"jr)b75e3_mpT;C"hhe
+	udDB6`:GGMQ(cAW:eK'IZlkMUlIC=i[0%f_RC'3MuG@nkp+Q&UcE0X^]m@$k;+#4:6fRbD5`^3^I0)ZaOUqp7qs>KaW(AiW`[:,X=/gi(8\"UlT]+#VT
+	;R.)T/-&1TggFH5H2CD.7&&%X^gE%:(+<"$X-.SrVl#Y.X:.2KW>WNAe&e-@Pg)4\&0.<n#9sfqi]?egMhQ"&Z[_:lO(p)DRC=g5rg!k6+;,9h/6L*rb
+	-^bW]-1WB4(P>4<M4h&0Gp.lL^f;@(53;5,=g"ho]CLd^bHJZr/jj^ijj7[[-f4UljBcJN3>fD.a$C'X@`N+MQu17/KIjn0TT%bTR#,7(5C^;j"^qIq#
+	m*WPR'9DWCh/26%@/C8Dn2cYNAME-2mY^Hl'r-7ko$*%u=8.EOSdqr(7R*C7[/#Htdg8Cn73N%r1c/J71LMtW@o_.LmCr!,Kl+]E-q==%")aEV@+7$Z>
+	r:W!s;mLIPKbVi[^diVu%5(Y"0qV3h-+0\'66R@j<a;S_AUpPN1dHaf3"<Y[f0CUea.r)JW16%b!J[D#pJ*(N;W5Vt'(AqC&8+D[X4!qt$N!lAX<eCun
+	G%#W8>GN7]GA$5\;`0j3h]l@Pjc*TYiAV_'*j4a*u.,f(PP4RRJ4XA:G*TOWWBiG@,sAGq),fi%mQl@+Ui[1V'O/n3X8XXo@_(6/To5%e1)&-!TL2^<'
+	49X>l#)P4L*]BWi"HTd)59rDHEEOq<4PPM;.iBS:,A"o!.;%EB>*[I`PpC!G8`7#%VqNMmn>V`>'?mPBOR?"VMii*i->CGD*iKO?0a2(K]:3WmYU"P*a
+	RD3bN$-88FP[8mrucog^3!F2[DJFt]t1`DK7*@32)r0hl7X1T*Al4G1bR.P7:pGk"K=k2`JM,@+J;orRJ%Xgdof0/si<oN*'T&>\r"E\Lbo7h0hJ?2?'
+	s!64M8%m\:Q9gm>.#luBiiT.Zo+U=NLf9i'&o>o4Rjok7T7mDTBD12RkeL\&1%FiUI[)83ZrZFKp*g53ECau/Wgk)?'6Jl1qhVEqo5_:!(=7mW5#K>Y<
+	3E<u6cdpe3gMA&h8iuD.]'m"j_<^`_A9I(B*>k?(m93'+MRKco<._39qoC;tV(e_%iL?dIT/jmH7**?WI:rD3BnG;f2SMO>,PdlrGXtbXIV3.RUbf%.)
+	77-h\*5R]X'-@V``^SidQgYi;-I2LC*^;=Db9E<KgqVt$Y>r]Q8mo_PKAuI3[bTfqN554)O*UEh"`suqtrMeJKpF_cQ4Q9,EHA1',HjAfI*VJaYFta"a
+	S,AGU.eZ_0X^:3kT3@kLTJPn6IJu?ohY-9*-o:r7p`Li;^/-a)lipFR12XE<IG4mdWK#Ud:Rl;P@6<?$ej(CR#4&HY$+JH=T<`)"V,cNAmi6.'t8DOs_
+	$4W+.:=;q\+Tp]BCNXopC,'O,MY^@-CI51:7Fjc"?']I9dYGF2"'Vau_:=m*jU!L)Q-3X,$n@3V?Ale50;_9%?`Hqr;2f'mhm;M$*^Lo:AT[@2?($:;?
+	Dp2&F]%UoVaas.%#6Ik_(ba:+_Zu65J06:MU'<UYp_-lS8(hQX)7b&;V.b<ES,d?)^T[=LngJQWEdZ/[DY[cQj0m2_P%](A"'K"'F$V1RL`;UB?k`;I[
+	r5-$NoV`J:$j`+r'oP!Bc:,Z?kXs18I"Ui@:^++_FL7k@^u*@9:0"Df'/?U\62sXO4mJ]:pOlW-1ghBnA65RU/13^aTA8"BGM2q4PZd&0g23Z:^"B=#f
+	P*uQr79'io%McIpspJ#lmYPXZ#J45$dET7mqqO[ps+4:5,fP;T6V6l-e,u-?fDpe)mbFsa=JM]!k3s"Ll:o+0pAXOp'P.$g/NC:8"[TRn(hc(.%p%e;&
+	g#*YS6`m2`#'`D5LSM!D8SO7Q,u<M3"gW3@gA?*R7GGP#D>_bjZgH6\$P0'I[hTK_#d`,o6[:E%:_6+l?H$dH7SW#>Tuq_i27jl(o,`,1R+JQc8*.-CR
+	'=_\6b:I]6q%X6P6"<G-i:Cma\Q)c!\Jf]AUAH;b<5$ne`d5f1U9Td%#+0]o<$Z0D#eFm-s>[-#CdoD9Q^s%c1R&(pc;FZphp;D/*b5-3dAA=\YbRIt!
+	DqJXY4\sqt..\45&jH7IIee;KT#sCI<k0iO-W6^8jdmr`c'"&ma0gA:A4X@6oDa;X,q=MA5#4si0"iHp0E7Gib,s^JFF7o_%0Ss`o2V./Y^4)8ijLt1S
+	*7<8hoSiqU5*VsT2sUU9NVEP!i1;-6g!\Z.hq!rZ+hW%1;W>rjh4DkY.YSB[mO@O#!>TG5;+Kgf%F2a?da/Fj\`pnHbe<8F-HoA1e*YiG)qJ=JBau4dA
+	d!<[,K57h3E0r0="hMK*jf[Z>=34,VRCl]XLh,pm.RM_.Wg'Q@OVbaX>RXrDp;6]OU^<.eP]CebMD$W%V"6>Y`ko#K>+5ti@H.DI&lV(cGoZ%D;V]2Ls
+	BnqQ`!,KOqC,%jBIbSd`ZaUV1u(&mncGC<"rJ5U.>DTT1:h-XbjPR45,:tX2JN8pp%u[3\a5Z[m:TqLl-93[PaR!.q:.\gSe`3SXuefOYi[7("L-=1ci
+	eX5\\=-BIiamdSiPR1abHNCfafiA!;6>&H[3[Al+K2`j:o-apW8u%7b`elE-f*=IDOhB>j+ceqGWH*g%-\S%H'EKuG&nZS%TnenCkn32Pq896Tjk[5$3
+	G]n2*XIn5cF046Wu,SdjlL&aK#'Jg=4ejm>JY4>5b+&<Q8eN0d)ea(0kG:?O/fp&Y6'j+TOPZKC6rNhhWV.\a7e?-@7F,]ZD)cqq9HF*:A+_tRXH^Jr'
+	`\t(:I7.,rQAjEI`Zq?[@[!0)lF2WVW^bhuS,qjkg9qUT+kA/ig.O%B^F`o7C[94B'Bght0pgJDmJlbiW</.7DAX>@9pD9q;7_9IK+0_n>)/=F1YMsmY
+	"E\m(7PnD\Cte"j%j`EWH:_=O^p!YNPYeQHc<T:23;9Nl_o\O<%heaG9^sf+i4iRj?B=JR#%^S@oo\RVJ<c`b`^LLB0]FAomK;>@K]<h;K*(\N2rhGkH
+	e*uqMrm7];U,:H(r_2?mUdfr,>8/cS9/:eR_++BQm8lefN[W_jP7&?&?dZP_Gcb_kj3-N72]nLt0dd3n:T@p?JmkV<9[0e^Bp[Qp+uI'S5=O2tY;B[&G
+	O[GXSZ7fMthtD@Nl^Me2N%35lT?9&Ks5^Y($a,_e\fMl#H(l-?2Z$`+e4)#&K)$c84.rdHeDFU-=M4Z?p!%mrEX)9CZBm'F9u^/ArK)l@N5+&ih,+Q`/
+	N:j@RuVMdPU_%)?PV013ILY%4YU5t0O:X6$Y=6%@m[%o*o8.`VD.VjecaZchPHGb.S01b%FTB(*L:G):jf0N:85C_r.<&`O*@tu\,@R!1t,W2pGB\?>^
+	Jj#W=H0hionr\dG*3:<A>%oGMV$.7W2WDuu;u'7_[E?Uu*D5AVQunhe[]M:lY)gC<p9<-%D"'`%C7+TE^l3Y<Z0_VR0a[AZ3)8*3B#]g`&O)qpTB:SM]
+	6APU\V%!Xj87XNT0?-a+0f4[)\2#R4q2O?o`GR>a&d:Q26KM>^#o0_6Y?Ao%gO`tJ(/3UII/A^T+=Pb1\LI@^-Q;+5]q^=>ug:N08aO7[+<oqf2_NqI<
+	uPLO>!O;LkCc?$T*W;3f]u(4NLB\?tdIBibF:l=F!2dBT7DVFKe8l4IYX-Utkcq5j_"?K,#.dq"MDZVMU2Ahs.bhk7S1/PA8[2[D9t32j=EXjlne!P^u
+	X@LM6>mESj^XhIG_.V`b8(-l3[F6\L"XJ7s1H9HF6oQG]joe2Bf#_Er=KA:G_YRU7c%:e@>$0%#4anWo)YO`]4gjI.s5!(W"r\2LQD@o=>?p=/e)=dA@
+	:.F\s13gJp/:\jn_aiQX^i-HDLc1=e%*<=FfR7fNgj`1jd3F-f:O,ET6og_#f'Cs7666J^@8;d2-%r2$DPYi[^7s5_sg%[E+*XK)>c_1pQ7Wjf69>o7c
+	--C;D$3?;P'hCkVk!EJI5k.3TAtfKE!%>5`>V0D/Xn[RBd9[pLMrf?!*g+DZf*StIi_<='7ZI'%o@(&<pEslcS0m(#;#j#OLhq;Vn;jm61Dcgp[PEc%1
+	k5*Lb8*ZPA!!+>%#+AMf']Q@4%ei83)\b,NNOkuPUCm\7p.D<ld_g(^!HBP78dXM?n3d,%tk3tDj<$)ku5f9-3XW@$[Gh5>Z,As(J"Z3_oK(N^889QA\
+	aG4Q'SFk(mf!g'%&I6FGm/0@g?ijd\/X/;V)'g[jsEu/l<FpLV.`C>%tZ?Of=]./sn]2>0l%ON!+"9Mf/%O2rB#UX_k9$q"dmDT<,-`HP2g;GpS&B,G\
+	AaG93LG:9&]_ZcX3Me>]'X4G/co*s.WQOpZ#jk"DThqbp,p4gij<WF8g6Q'7i2U_^Wll%n[KR'3ZuAOIRtOS3BY7BGCtL)#3_c3r-!OpYmQ;m[jXgND9
+	f;>pq[VVq'45b@7MVNhe$DaVo0h^NWHh,r%(aTYpT"3%#Jc4toAGA=/M)Ot?E$sIDW6&h]qOU]IMDP=FY-oEZXAihB>FuU?IV(Q/A8nDg7]2fqkfGIRl
+	FB=MZFP9H9"eZ`=64n$#UC[O"TAW6-`[n_FCNB\?DR9gloW3faBM7!A0$BlRnei<TWIU?eao/#f1<.TQp$IV4^tYW1e#RRKIaT[i-1=$`*_jmlA17+-;
+	(AFC??BGC#7W/s:ZI<L^jR"Z#*o#DR4TRJV,V#LPj+Pu_e".l/*CY<TBh&OSC+QISOH#-l;&G27BAaIV62KZ>J]5UU]tFFPd(*/&S*)-61#PW4RU][4&
+	[nnLO>YT8c!7gY3'beHj/7RZcM@g-G<ODQWG]ijU.CK%c&^>8c/B*m8LqK#Ku<d]$PY&kc).!r#,:HpAVi)bMI8XDnk!)k54W@0'T@irHdo6Skqj=0s*
+	ZggAU`SqqleM]6"\#VmHg^N>#!XWZ<7+fufG!i_,XpdZG'q5rRO"L6)):PSoBIqG4*9Vf'&T(_*BGi[-iIO$2c1ZJ;4&dA?bIn?7X(9_KiO-g<nA%63V
+	&#4Ug[i/+8'0N&4DjTK:$H(:hKYbheYG0s<]Zo\l(PThMMc1u0_Cbp68$/f"Y.L0?2C?!b#>jYr9>0AV2<6pn>FJ59Z_Fj.CH*T3d*]cT*!`WjUW_gB*
+	NU#WBfL'<`U%Vit$k5`ejg(%i+Vsf;I8Y/=*MD*d52^Z=Vt5i*e5O)YHh+=F;en0-<@E%H;JQk=:-q&u(n)8'&'roi+8aH-G^V:f`n_2CBKE!<JiUD"o
+	9i1E>i&ZhZ/cmo3[@mn1Cjj_ap*$K*`+"QgWM6_EtfG+Br'R&qdH\X[+Mg^3r'`ca"^W'_dV>7UaL*,dZYd%(PemnDiS.rS\-s_9]N/qO'WksnoB[BHp
+	E64J9bH2=d5SeTH1'h3e12BFjh_hSKP\PW83775HR,CD7FHa[$0VL0A0%rU?%4]+R>dQi&-i)=ui6\Bm#]6%@ZCD\B[?j4VN``@[Tp5"#7>.VI.@G1&<
+	44Fq!s$CQU3E.qm=qU2PXg;I56b>AP^VFHhOc1>=OaO!Q$lSmZ0=I\AJerI!27Dga)qJ1Ao+rd"lbg'K?0"'$U"YV-%M<Z<#di<YY>MP?Rg]&R6r/qu<
+	k!54;K"a@m/Dqeq17Qs`<>g#Sub"!r4J8?NA`&K4)8+0osbRt^RT]6#B:N=3U&M5T6KFn@po$O09e.kX_qqZhh#,CHA=lJqniUL'(SP\a<m15loAZJ=A
+	Q].Ib8]M^3WJ#0A!)X3L)PrA3k/3_R^rE_:rXVL`abZKV?K\t(#"J=U=r4a9/YL+OokSYu=J1k+D1&qJdg-=>iE51"$CCaeZh2oIZLGU[Xo0XU\Na6YE
+	14&^jO!S3.cV`#<0_]RUdk0\7\b*N+,$ERQjl[#)I"l6.5Tsp;F/_P/P?fR\Yjk^>*FqfL%;1S:lA<;P<3>h-JcEE43b\hfZ7]8l`Z__fU_Ya/:*5p[I
+	l;U(c4@.-T*O3_cY/=)r?m\reFAmX*`8g"`pNR;R4Ft&5mE]3&U!JrDUnFo,'RkV)MJn<P#t"0I[mokY(m)7De3MBr[r[Uo?][eO?%W@Bd=VY:e8F&l>
+	MiTj,t=BV%g=O;'?EY9<-f.t"q'GB,K@8!8)/5mU.P*LJkN%Hg2r(P8mGK37r(F6eMN(f]2+2:0CiI35Y%rIOKfKRsk%*G=hRlflo[>2<#NS!'>UPJ[F
+	WFJk,W6t3+$W@AqU02Q-=%jLsIr1H8NVHOYm![m=ZMNDcS-u!g6A.RlP3`4As.8.BuMml`:SXo2\)fc[;LI93sIVb#,`Sp9GhnFIUWR8`.7ufQ;O/6DC
+	91:`2qhD4k*cok[?R5]^N4M#T$)jFU;l5G?cVW!$(uok[Ii'PtAh#3Z&OC,LO"1X,:YOL;dnmGPp=9Y(CJO+\"Zk-FrnlGP7mJ"o(j/,Yl17$Ub3lE.D
+	AC**d(?N=O\V?g)I71`n"TQX#Q7tc-3l[C'7f_*6`Qs$Cq(mrjsu?g^8MkRLMftcZkh<=Wj"N$DCETb$q?+RU6a'MNaB/Q-U`4hNYm]E9r"LCG377nMB
+	QPo%?Y8(5VjBl`f;#.n]hG$F)Q&7`5:8S6S3)_joX^/l'HW-^NJVTT2YYDnfp5*:dj?"n/`X2RWdGq3n7@-H?ANbR\[TMNR/CS+@bo%l8:J:Y@VnmV.q
+	2=71Y;Y"BGtqk+s0>Rtrn8ddY8W]pUuB!N1]cYF_Bc&ufl*[SsS2KR_^6S8OoM`jt4WBFO?8LEl.GW8qm8\C"+j)B8?E/>%X!,C(<FUV+,e0$Ch-2J3Y
+	OpQ\VhKlCg+`=tWBArLO=4F"*U1.$abMqdf!%ule&H(1#pL:Mc>:U9E%L=TPX-IMW?X-V7gnn,VS%ErbPJ<PD.(mEdfGPB58HbRU''I=c*TlCS=$)!;o
+	nfkpX?/OB-Rs&rClrm#0<L)4!KAb[D<P^loE2ObU:(;B>O`IacE4FBG7nn^3hAnrKITQH!eAW&VfYV@;UCZq\qJr!4]Wl9hl`k^RmV&K:3o?8")K?NPm
+	<!%l8ijg5(j07_>pgbC,UZ/Z'$EoOVY&R17I.!?dmmi-`_TqQNm)541i\_?Oajhk"%Zi-=BE9;jkb7?_,60_nB&P7Wj1HaL:Kd(Z9$8:E1qCDg^p`^,G
+	_3*p@c9"k3K4cqW>D.]>*`^qqZJRm<?=mdTS1dg&7Q>?[^hdn(fSaHZthGho5QeDT&-b3nM*W#N'8d`QMB:bo&pYc2N"<)B2B7P4'Wm.;FF%/Ws[7a![
+	ZKp-s>KeF%aPjB^n5;lhZ@IJaK.$`&]nD!$tDShm>k[m=S<KiVd'>>dP!hCh2L+;qb1N0L+DVOS,Lo5U2'V9^j$GPQ?l\.!JqSl&K(MY`c#Q'_+<]Cj#
+	J+L&2Gf9CqoP2L8g>uW^:Y(Csq9Tdc>2\9fX4h#(0g16sr0HJVSbm:c-<S(*got@W-+9em1+`Bd/.?"=_p1(eXlD$;`coY@Ae*26Y('Gbb1I*Z6MWX`8
+	,JXbSqnQ=I!PV/u@-^q;IG?TiQCqA"D(HU"Tck:hU($Oa:a/\2Hi&rN*ORso!3"%LRUllP+ioUsfdV#f4u8i`WO-?3Uh,?]!2<?I\ej5/S2P&+:n;K+U
+	m1dRNipDOLLLSMP5e,f0G+&P42hN^McjFG6\gq?S`t8[R&LCH/%EK9P.r!MI-F_LS,%lp6&8i#B60,#5V/06AJO#$ZP^S9%6[U/;8FSPTN%?3VEhhK%K
+	";8J88G7\E>4Y8^gJQcrdnkTPl?F<m:&P+K>Hb$W&ce?$I?V@p:UpFi3j(+mc]t..q"q-T7`;\/@i&h*C;42mt::1<I#'(f*#$Bsg%Yn8i?M_X&;WGnp
+	$2Im5nQ``NFfY`KfL4BKah3D0-KlPo_QXNh#b25hCEY'nJ1E%Mr<2I4jEbO]=0W/:E4H,Cq!/!-j6o1RI3F]Xr)HX%;[OACTl?t&kPDq"9#B?]C7W-`G
+	O40\;DS6k!V"&?m`SdKpK3`_%?H%XA"<9V8`j%ZYU83KpLOd2P7laBeNdaOm*NQ.IQ#M1,lc,RSS==^eK,8JMD:=FTOXi]+G\>")4*hlgR[AYGg7MX;D
+	HHIajce04K:7#f&o%VM[)&BQQ[lflO`Hhs8[G+*k9\+*-)^B/9f^ie$!U^Zf'q;al(E-jMW=X\g9R"D2B"k1%5Dn\[Fk)mY51.rG%XA.WU9VU$<$nXu$
+	`+Zt<[(M2#JgF`.ES1eNLe5;W#-u/Te/@2Cd%1\e>8,B[2+NeBFDr0k`'N.g;TtmVWXm.S$&o%Ee\hq.88c1X;9u0S7::/SqD-$i7PAt8u8K.1+>[Q;P
+	e&+0hFUDTK,eDT-(a#WR>t?diNsXD(Vk,gSf(b!.[FkEP;NMCgOKlW<"_U)!-P6(s+[tKFOXUFsC6H@\l]I*Q8:8<4=[oPGZ)t?`]AmWM5Pe'%3tt%CE
+	NCD+.4PTC"GhfVr^EESGP1f?3oF7C5d^>eQ=fNiLR]MG0Rt]@qX,26e0KQaAYV<>UR9?JTqZA>#<$^`X%KAr&J4F6'G2,SoU!\+%;H-m^.q`$)tdZK6E
+	U&KTJmGMO)Jo[cIKSuA"dhe/mFJJBbQ6/r0a`M"TJh<8moI&0EG1pIc.C/`6I>`r',PU]!\cAL")?``D5,+U9k/ElAWGoa`S<op<kGGGbCF(8CE^[3`u
+	W]WcG^kCHt-.*SqGf+X`r!.H!IH\oJY%@6>PZVVUo'=8B\ah)BfkQBGh">=qdJ76XoPiV%M7g5t,HY4(P8s/VIWt;9jM.WU-\-)I4]A)Z9;m0kB*Y?\O
+	&(3H;$D3J0jS/4MJ,#b.2#gSI(l#GW,*H,rHNh=UCOa(q.MW;f627VE;KI,j3p4as4[qRVrI^bs*Ug\Prf(^V54_bg@'\l-gHA-U2WVW@A@uJ-KXUPkO
+	aPm#JZf,pg_as>+P+SM<X!h$PZ?X<Vkt+cef]hhf_%AiU$&VddF\Q[:++t?=jdUn]iMG8-dfT@u>AaJcQjHq@7cmg\$>a<OqWB!(AgOeAAC$LX4u1cSA
+	bdq?o$K.3A-Q?(u*l?G6/.+Jq-*ZV0,3DO8%cZ[/kLpaqc)5OtRZ97=[e4Ei/h34fX<CNeX#rFinCr:Y88G/WeChc@$LlijRc/[;TH6a02J+f>?2agF6
+	7X(%7^<#TISdqLUWc7D343[Mb;@ZdD_$%6h!/aR'4&E?dmOkb<83sBf`!Acme4;$7e%lbi;3pN*/;UdNp%_9gIop2el/FrIk`@OmUVcP<7\]?CYZfG`t
+	Y0*[:A8NYG4])'!r<XpVFjA8U^u=m$IT()Rdg!'6j5)t2lNPkTi1sBRjf;=Yj#f][-QOf/fo#*+gV$2>Xog86Ko$QcU'1gG!TD"g/^pi"!jnjsQ&<S]3
+	!$]90jhCe9T_k<dZ^+LXeeFj>LfP:-2S-3b&3+-MM"a-<@0"A9tFcp8HQ,Q?Z0V,S[.c'%s;)OPHPo8muQAfNiL%*clSh3AP))Ik28.<X\hu*V_TDFcm
+	Xf;</.4L%HY[=>HZG?>+1uW[]-.7]7a`,ibIW*ki*"hfrGDeR%Qu)`)(_?U2d:<g(DZ@B;fj\A#p11)1U\+6'Z8%ctZsbeU.jS_X*Ta0\j3rfZ<<]q]'
+	J['g'P-$_+gEA@`g9bIQcIaqb;pdJ`2b3]\,[D[1Z,W+=IHP0$id^ro^[`uHm@En<\J=(s@c=t\LOjB#ih]X+-Y0t8KB$[S/08S`%'7Gn^d2[S$enXVc
+	!V&kqE1FphV8\#EZS#tUS(9#NiG"J13$0si^qS:r+an%<VQs1qVQ6VM,%uQtFb7]gP<OH#)oM'C3*L5K<5'%Cc$F??^.iPAi%F![]=7,i7R9$=JYE5_]
+	^`@JmdZh%b-+4DPX%6\S8CmK2iFW@-MM?lsmhXL:T_10>]HHpqH9TtPg>\Aje>N`/MT[-WjmR=RS`XJWHmTZ6FPTsW/?%haBNM:BffIE3mWS>FX/jrEW
+	UR-K?G^A>LEaq`1(;>%VLgp4-Dhb>^9(@+d&dMeC38CA!^&Ml661;44F,3p_2*[$7c$_3&+Pi%\Lc61Ejk=CnFRcjnt(ch>;Wr(>*^f8UP_a>`a+lG'I
+	](ID=XS=1DtBnU\RWJ.%S`WcA3/"G[K3V@+h%)h]#8C72Y%=g>+>%$DAj7mM6Um4Zd+)q_KLpbdrCT+=&VPN6)j#X*;rJ)iDfi4ooWtUS@J'a0KpL#Z:
+	0X_!XhebDIinIUT:dG,7Mr+.NIljDI%3+>_!m@8/9;R(/%72ps!#SJscaBI_.h%icAM!)u-6BJcMH5ip[Z*D4p,+`g3/;3:?b$4ctEFdgE_<[e5[%i5T
+	fDd,iMRL>i/-/uqL>OSk%G2lH`;@7VA@>ue!gK)<:TcI13r%A27+d-U:n2pt.&]l]ZD2j(!b):&,g%uK>I#)P\<-#)jGZNT(WHc3p6\hNBNtQrN,(kJ>
+	\U\M7;0_q`\@R!S^WXL"Il(&b(1/KV3QMWfluq=pH"b[RWQ:lFYOB0j2:0q_=C`gd\t_6Id^b#l7ne9j;/\S*$</&:mj!GWh$U0I*jekOR7Pg(>ohhtE
+	;'91c*n]3Bm;@I^G7TZa.4:_=$o3P$S$m<PZM+;:@O=eGaY[QQ;h1Xf2>9_bY6LaBi1'Bs!L5<Ec]gM=7R@cI(9[5,YaVaXJ4bJ-nDc:(QN7Q&b#(N+9
+	d/)CK=DR<3K:0%qj(G^;Uj*[EB.f5Z+4ISE"AJE)lkVq6!"Sm#$daWjTD-DWP;u!fqYT9X#+*&HrCCGL5ITrEk[N0<BFg;`o5AUI"%)(*+)_bbE-m<-M
+	i]CV/0CM?I_/oZoaD3p<h@?5%VP40'nR#XF>j2D@kd1[&sFG+8'jTU&*kHe"o%5[NT%biBC4,nA9o,YU)HQWaX+c+s&Tjhos`OYE/k4?LW%51,"Yau0c
+	!fBuqhVf^C2r:ZsG\f*2V,?T'"`kpA)8$,6Q;DQ9V"dZW\_Gs&I4'!kh3c5G:btR:JoN\PZ0$q<O91qYik;!Eq92m6X,JZAd!"Ca'C:l<!ANPT?&aA:E
+	.=-`^/;&gCT8lj$ipMU])""XTXBUn"C9oD7E@$4memjOL+1B\T!tK"cFHk-pNc'UA-IjYJ4Tou:DWiaDB(3%,Y#9AQcRo!%>`H_M0Uk6V79QL`Ptgh!o
+	Z/WF5nIG%%GPYN]Z\s,mFH#jY48m>;,gS:SO>>n$TYplRZ%o-2H7j$5COa%gDUB_B]-$/VpqKFT?LKn(c&g;X_GC0mga,conMk..On!qble#XJjnjV]B
+	)+bgNmu^TdEY3M%'dYYc$0Ok&/-DPq>P5]im^b3rDi,:=)GYp3ofW>Pegd,l?>sY^3*[6S8p^Hak&B8;72LK7!""(U@"+l$i`+<H-=^)n_IVkHi5CP8&
+	o>c;'<q<m*S!.*cnLk/hk31&'l)<aXf12J=Ch$<j+4IQ/Bi_s56Z]tiRcF)klQX&008(Q7O[Z1SEn(`%qq`.0,C)mmSbBoG-cF[AAEdlK*bg$=tBOc!S
+	0ZFV8]Vef01qdr0%82t%#6]4TO#G&H'(uoFirTZcHTWr4OUh]d-Q%K3G9&'U3`6M!H\lmJN05Z*BH.aNMd:.?g=cTa?L5!S19sb40<3j#Cmn1L7[AE$l
+	Y%9[PWnq>]m;arMc'th6D&uO*Y5f8O2[J%=_EbKt?9eJSn4ho'L+>Lbl0'\+hF"QaICQW5;%\C!ca)2-kC_Liqc8GTocn@_=8o5sV/eD7R'(Zieschqd
+	pOGs''Qppp6T%r>,FTGDF::c)_0PNiju?pX$J0j*4d$poQkP*Gl%$R=k349`sh.F>&A51'uie<$\(t?9"G_AlA!f!FhM&SI?-"\WnOBP$h@8QQDA"YGR
+	AKY/n,[b#6Y3O>@b:.ADq]0Dh$3QCq#8'Ohl%!8K^b;[QC&YW#PG,rLB\1<.ojp8iB_Ze\X(9;P8R"<-=UtBI#G6Qoia:]s8<?b=Whs5T*J8=44J^7I5
+	2uDq-4FFZh3aGFVAg^eZp[Iki(<LIB0=T2OhHm=0+1a>1or+tQ!W=^P^m]:`ADTu#ItQ`)r,[2^`,Lt8lD50"Tg#@uKFG#X,W,pY@]8IqC7+.n@,ZfMm
+	c2.hrdOLaX=;>BjhSC.\^?"F.<NhAK/1.EK8f`=m.^(*b(KFC!1R[=kN/kmN5.;F"0YsDUWi1$genlIUAo#ubGFPI^Me81B;*@%AC1:40[4bt)1H?K63
+	::NOUb/8%/g:'MQ7C9e68=e]"H3(A+*8e5effo+k?^4)TJ'\koCMPDmLNMsAX&Wo!;p"nQp:9&uKTY@.P4R:oDJC:?ijd/i)<VdrDuDT?dGM@$+#-g)I
+	/<&2(TkQiHBQ8oYjrH9`ZO8_dZb2OT`4N!k5hRW*Wm@AMDofg/?Y2$b'VesIH.!%I^4q_HR,l.([3U:S&@5<*f.:[G005,.OC7$0n7$[?Cc4XDpq/E`g
+	]C;T14TZhB$LCFS3X!!rnpN`.Qcb#)gqPL<E7\+?#8$UQ(kdAW>D*1$>h6,fPY8XFHXp!p5,o9YY2k2]Ra`oD^+D./cGS!u;A'9<<ML<\KhTfT9MrT-Y
+	#I#B$eHg-4UU$XGDIrY?F<ed=QJB.F/fY/_:CW_].s4XG<n$6U,IOJ/#W6(7qHe81=QaZ3b:^A1[9NEs`*#al&F'WnT2mZepGeZ7?Qoh)dr2M9OYoCAm
+	4SNWi*DSr<bC!^/sQg`"I,Z,.]'f"ohLBQ>u.!$9X^j,0QWpiqGH7n-C?0m;H^Yp`E/g4^n*NW;Qqd0_FWO]sS"t#JOXHBO*ppH[=MJS,iH%AZMT5h2u
+	oQdGVZcLZ+[6lBG+gpgQhm.jqfMRJ8<m.Idi/P&XOGRcnH&$q'Qe?1sl^bmL5gs^a^gDMf<dFL>X"+n26sONs(sup2#&:-neL/?=5\c'$-.Kh?S4`>0g
+	Q'P?kW#13<XD/oNT*dn?6o*tFe+]_"1s+!>I?)ZPoB_Hoi=E%%m(E39K_3QaKNN_9+gGcVc<=bdZq)sH93;,8qA(K2H#P#ST8,F^DfcUFMWIE[WtJG(O
+	LUPS(f#h"ff%']un`dZ?4GW<Ei)?/Fd_02[%9X-UqH6E/'glb/^a&Qr)@6ltFmn+g(N96r-j*j+HsG6ga;k(\n]CNdYAOLWP"07GP,PnTFdnQCK9k[MQ
+	ld[]saFA(KHLT1c0nU.8i!"0mYK0S'$d0&4T_WGlb8):V'TG_3>6C?Ha(Z(]u^@d&s[1rD5*b1hS&-/Tn)VQd%OV4!;:SJ8Dh@U/EaR<\NObU_Lao)T-
+	Q_G`ab"skTX<J3*(-I[*WPt40$HD;mSK9g-#lkZB^_I79'Sho_M;,gV13nZ)uAYV2FN=qd1BkW_$7k)Y+S."eN_K6*<KHAY;O_-A2/1M&A6F^\&?52NN
+	F&PLddf)8]*;1o-']9&(/E:_BZSbK@_pE;)$BLWm\G+?&]`#?=_>\:ZAtdVX9Te/hQ4g,o+@>Qp[h6-8n4K<+Xk?f!%9\rfY/KaWBTKX>N`q>-ih8t\J
+	WW[.1*3(7X=Fr]oO#-6Ko)i$MeDqB,A1gTV8b5q`H#hUFcd5+MHm<&X7#'-dIP"l=3j%IT]R^"6S,e6F8X?`0*3.1I`aD@#600Vb1u_5?f\Q6`Kb[n<.
+	WdC%lI0>>j=;<0$dC#&+)+8l;ujJ.i<5A5JDmocHpLf)?Y_V3h7(SMdrauW``qE3\\RC57;qPqEgi^p/cEVo'5l?i;m7<>`[:5-(pk0fH+FHnGMo4IId
+	]:;Mb5YoH*H+c^m8aT:b$=VDSWLE1B'U07mhVn-ftghE[7@G1_0H^\J<;[.iMK+tJBmq!ioq[SOe1H?>[K^3s"\*p`f7YSRN,nF'M0pY6j<%+!8gcHkt
+	*ch@NTMfX:,Zk.7A97m.]rdF8e%"SXWO&+3a\$(7r$Q[q0-JgB4\_^T9;&*_lI?C3i5iLPTX0?^/kJ%<)0+@+=H8UHe)kE(__b0ZHJ(*6HT)NoJa'P1l
+	<tm]p\s06?O+@m'j&<*"/K]GUGE+UES/"OU=\kq0@Lg3l#Q7E`?O"dEMsslrDmfkrn9rscbOa;W+OuOWme0PYqTZeP<m8q&H_4M"#"%+&')[qP^fEB8:
+	jbe.()VB']#j!ROU7B6d!g\S;T&tXAVI;J!.hc>!k7?B5fFm!f:L9+nD]Rt^@-mn`6R)W[#WI>],_;/RU=>Q+#mLX%N?8UlhYnh2d<B!kk?VqDH/>2"X
+	+D,JGoH`fqY@tdCsF/jD9!a;,D(#Xu4($@9?$`'HAZ]!Xj"!U?k-.0Ng[qbN4KTTL87lHda?1nHTY`GfcnI4^VYbO!kG*8]ZFtB+]:Ga5$H8c_$:i_.n
+	?&NrI#o3oLti56trhB(<5GO&VMq(P[mlZ2[P;Lo=#G*!!P4^*6hN6U7e$QdekRRlG^QnZ,QbY@2%jl`)eZb%2_)9QEuM76:VgT(o.%2pa7OEur>%?$F6
+	Fq#oGcfADSdF*]k@rHf_u"IR:19c(?s]UA-@m@^1W@YQ<57OmsW_:feW3YpcY-M*a-H^ijV4P1t1/=;lqh#WbtV,XhFB!Tj_<6!K4"eWVUCR>W$F.<lB
+	312=`,h-3)_74+%^'kPtXq'C"@5,f%rLjR4dHn/IWWbT8_`2T&&#p2p3#+[heQcY.An(KZ$4m3"&(FWVRsB*IFAN"=TiSoX[n6gp$[/r6<)K*2TiJp'=
+	#e-eO'@OGcYkq8.U'!^1CIm0@4+pZ=`#00P+(aJ[=NpF2jZOt+`k,7lq+7#R!!Mc`6X)gJO5r6r1Z#di"r@2AGV;#D3urCXf3+9Zs-Fn5/Kq","i&EZF
+	`UD',mfL+bEiO^bMoM?P!a38gC/C(1&m?qJ)]/jrs*T)@s7"<TC3>4t.%'@=lYOqI5Fc3u$f3GY')#;WMF>3`FIE[j.X7b&b8dBQ"t-C_-6B;!sO"6E)
+	:4K[=D6H_=!AR?U$p$2*qO$L=K,(."H2<Og))[VU>aSR75YL?0gWHa"u4<[Ya@Q*XhSAWA`jD*emZ:oD'/!+Zb\=&cjb%<kc\+d_a7O7PLj>BYI\#c6%
+	GDl^m!=Zs/3[;qh;M$\DH),)_-XFV=>Df0O%<mEj9YlL"L_]tk85Oq(=Sp9Qn*%UL&7mIJ4W^!4R<HC,64W--3m%B,f081]!LAuS]PI,f(\bDt)EOY,@
+	"AImcB?)qGNK8fG9U2HU]\ipY<GC,r<'tB$MT;R/Ilu$55@1I0IC-ID8`.2UrL8l?FF8+JG4rtVDNS4eZ,Rr"5E!_H!`][CXBrSYWhF7^?Xq/q,L5F+p
+	%?HL+SV42n1+SK@[+3=Ra2VGMBnp,<IcgNW=^VVj%l0@OB]_#%PcQM'"_t#_jP]1McrSUoo@(+>qJ@9-:S3^b"?foTD-,:b=tkl'M)nqIukE%q1NLV`_
+	*d&c(C/DLT%53''7Iaia`ooYA,]c!28F)`SOpM<M]@@@0RWNS9*^GZnBe>.cpk*-UFeQFD)p9,Y5n'.r;:#WGL3'#"CAR5t&)jT]8=6FkKhs?*'W($th
+	imrW:0@,W'oig*Y.CG*R%nYMq*L;`cHDQ?:A+br2VAm.U3B$!lVdQ<&9V.f,DO$l%LA(DVe`%&e%J\P$Q6S,l]\l'X`f:7BAAYDYQYZ")`W$oN-)_iaX
+	o<`EMs+B6OAIi`,CBSiH(=E$,N<r,]Yku*aM0ni?OI4I=fH0Di)HV)&LdeR^*lR&t;^FG26!+7K0J)pGPisMAd:*CR_+QQ@gj7nRJ>^-@5m,8Ds1eVg6
+	M/f)"+Y8]%(0n_p:Njk:mZ)%spU]3%A\6h?3#,W56Q[e)^Pc$K:H5OWRo4nf%5"^_Mjmj]`Ho*F&ka-K<4q0?cV;\a=jJj;Nl5,gK[.55cdg]!-^5t+H
+	)jVPkrmf%L#K,C+e:$VP_%k=PqlI(L=052LpP=dW>P97:H,;5j^QdTE]*DfaJec7/MF(5MS%&,dOjQR5!./!Q<:GTFo^mZEk%Pk;&,WQLG0<MUd^e41A
+	#+F/[?N>cc@NLjo`Y]$9*!q7W2".SLi-M0P05/M8Ii7.,A7_fM^+S:qdR@29#IO`dj)LaBY*%N"Qr=3Tt@AJoOli=-:l_S3Yto!K#D!<h:C8%0MM,GL/
+	hTNP4LGo8[a&<)bkEgG:?:OhRH9nBONQI;[Xsq4)dR9>AsD!h\8I'o#!doMa0;j+OYtGY@rol5<L";@)7_j-$1GMcCQ2OS/qBht#u_B:MAY5gDM=%5eQ
+	q]\sjK.W"H`S(S-b>[Qu8ml$dJ<Ei11,>@Efs/[.oc*V$@6dk7YL]neE[<8A-J46@<<o$+@e!26@B0F+Z(71oE;W1$NYT&96@V$S?fnQJ_$Rc>T5spaW
+	/q-+_UM!T7.)4'_]6B++i/)iDMS`=AYsFSZ9%5E"3E=BaNe@"#BFMI"=2ApNc0#7.P"!JV8WM;OcuHuI[4,&f'K(cCF`meG(EMW!KiB\4U-E"Bg[Rn42
+	qm$]Nnm.cX@ME5'G$I:R-G3/G':cId!iq;Pj^Z"J="dqoL1D0IN'b5Ll8`iKkDsBp"QlS&o:Jf4Qk)-Xj3,(m:F!$%P6=BhAn&LElZ(E2!1VKR12\a%T
+	7Ce6?+[p&M9u.48`pS;T8hIN"XFCikL9)4cTMB\%;1J`jCAk0gMX2Y//2k/c0d7.0+*!gO<Pa?0,!O[tGYD<3=h/M,_QJm.-^YdP2suk;nA%W+1IsEoc
+	VY98%"C>CS?@F"O;m`pKui3jQKM3;li_7kG;;^@HP&*/s#e`"fU0j!qC0$J$p_bWUWF<h88Whhj(*D[bnFX#Sjo_p`cn9AT4.4b(9H`8YT'r_;H@'P\m
+	]3sBSe(Q*Yg;K0TBIBLe!:N7u<D^5knJbafmqVZq2!5TOu!=`Z6i5"&m<Y2aXlm3XP%UfkI3QGEf`C;^_fU>@cC:i;NiqiZ]0=QN&Il*00a(R`"Op`k2
+	94\?d#cu-i%Ko'X!^jjf<]5S.>OJ*XihMAF^NsY<W#o2R>5((d#A*[HPW>[%L/tV4pK;&K-!e)=@Mh<D:U*Ep+K7[BUK@!Y4m#P(rl4_rI''=tMfc:II
+	%^E"#gp$i%F&cMkUFfg&sP^M"ngdc^W[19R_c.G2.'t@4?#lIi`-2\XLDJmIq77,mee!"EnAe.][3[i>d<;:6q?oYI9dHk-m.g,Os:VbW,[qD_[rV)&<
+	+GM5ob<EF,iE2L3&E\MNlpo%RS`d80?>`$iLaa2$;$:T\clC0L++:0r[U.#H+[%d<Rtr2$i)N[tSk;a(Ecmc'T`'R;[S2F16Gh<4Gh:ouNndD6R73/Eq
+	0oO+$5SfC7F)ggsM*9mHIi?XlKlF_KN;FLG+2/j01CfCrfuA=kOqHgV`7SV49MqG,RLU-?>+42#qnZta$C3(EdjeJ>GkP\<qt[p@n@R4.E,6,cb8nYsS
+	P5j)3nCI.i+lLP!IDTZ)oI)LuLPqkC-i@'VAYfV[\e"`O%]U1sM(5:In<'Z^#BR4;@/Q/^OGCQoiNMQ*#Pcn*OG03L!8kY'>I4[76Uct<NW%FX$/qXRt
+	=d4#5/Deckf^(M`/;J0ORA=Z#2,cjm.!QJTA1nK`+oGq3I@%)hJul'DXmo^LDN[P(CAbFXJ$SR)kt@$"cSDBmHr3e`^-Z?\KsjB"-mY6X\p2[I6q<uUk
+	c^mP8*.lOM/AL.n.3_<]571%=0@G!B)u-nqe-'XeuA7to&GAa`CYm)9[W:J7Q)O?nL@b6=(@c@b)ScCO_`n-K5giY8O<!;ktACPYD,u6eSmq=RWm8MPG
+	L/f*E1RD%[S%p)?^\oTON8rhdicehaim[PcMuc>W.]j_*1;VLkRGX(=kQund0ta6(1RoMb:A`Me7j.e\JC<[WIHIk0U9"-;(%;/<$-;<4YmPh!DKs,Xj
+	:1HEndFD@W7b7j[e63/Q!qX0g%^Ta!Z,$gQKWgkN$D"'_.J#pi1"<ksqIic?73$-mZ&r3rt7-8t#>gXGfX_j@P?T@D!1_:H2RcY&j$n`V'LNP@>_!:/#
+	\bJn5P$Ctn=J@02Zjd?(8o:m9p)lb;&?W8s9X$AucH5F%3D`cfilui';Dk;9K<DA&3_FLa,j^$,L37rj7DqI(sV@5gLF?<bZ]$EgsaRuk.%TBuHd7D>L
+	F1GUjcgGJMgH'ipET8%m=G8,NN))[QIE`<&l0Zk9pTFC9Q[6\FP$)@pinlIsKa2\`IIsZB_Z,X.%lt7*U=KBm9TECtjA74e:2CmZ07FF%NVQ<-Kt_RG!
+	`YYe_VC!)gOFYgQiEAoM5KCC$'uf[[ZRoUQC7AX[Q7:;gmA1G>'=&\VC/,"DRX0`d#.L=d/>ht4cHrm-!R-UN%S2/\V(AdeYXFmS*Gji!f40c?Ur$>Qq
+	3@I@9e/&n67:DMg:a#iUf#2Lp)[#iS4Wn'fsC$(obTkdAp9?iV8C??417T+8l'-Kce=ODOJ$+.TA-M[TpqM07J9tX.K6s!gnAO:S4Whr8\+$:Jk/d%O=
+	)I*4JX+H7_>kS?!je0(Xi*6B;b[;b'%mf*hY0YIHa`Z"a=uMR0WRVGQjYq9.7`P&BYBrO%j+CEc)d9$:j248IKWn*k*Ae47W81UQ3!C9F&n0^XcHXB'L
+	-qP[.q4anWm>E0>3[Q`<d'"cQ"pc;qoW#A>$Y&@/&6PPmbh/Fj]7%gu=/eNhuZhLd`,!!2uYghgrK@X=]?V+__`S\Ej3I^cobN\#2^"<ipQBG`6RoS"=
+	LQ^9-TWE.kBpl@Qqg*7O1+cK>:&_da!PpfTTjamk^^U;J!PL2*;L).76A0cp13d58<im4:JW+It._(C>bNlP@74@<(-u\6X%&M!il!nHA$VG93D[t+M^
+	,\A:H#]4cI/_%BbL>OT]Dm#TSRnH+GO3L5>:d6<n[mF4QK.^#Lb:/6)%nHk$l\6PU0Y(tX`9(=3q.1gju:LAYHqq:G42N*.%V:3mZqVLOCpOsjOR5FNI
+	Hc#g1itFHW_;,O@i8kKlOV<fs+Z'c;j9CHXO!uLknt5oU?&-=3]GX)$X'R%fa$IXPkQj>i5gP[rM[(J=FALaJaon;\;YC-X'hJZfcSUi>T;d_[!"Z"o#
+	)5?]nG1pOTeoDSNZtF+<3@>[qcJ)<`H_htOnT[4;9&H=K;%q!;G.+"5B),<Njo['[*riO-7LhK[:K-B*lJXbTV"EFU'k8HltEWsaeZ80@XZe8J9N]1Pm
+	R_<ODChOiR>]B"$IKb@[g6>;HApamA,,?3%/a6H\_7VMl`d7=(*nc62Ze%65gX\`j<9.mPoZ+^Kkmr&0k:37R?9DT_8_!XY*k=:bjl&V?KOmfga4MN[N
+	G&MB;<cSQi\J/SZ\FVfF"$c-1PcpLWeK[]MRW^8/H0Ak(b,SRf6WDuMXO/p!l:QDQTl#M]7UgD$phW;hDp^,J+`gW?kDT'YnV]7e?kB-8!1"[FM7/!B)
+	K)XZ*as'\pH4;SM$!PG8LA;gif5Yho+0O8r56JWr&=0#9#J)3Y14ufFh.3Bq&<ES<s-WYk;+3nd*I*FWVjO=DXbIi?DB_2B5pQeUB=pYm!E=?_L=t9\P
+	UFie-sAnJHrQ4U-/>h_lF@8gp6Q'[$b&_L9uY_X/%jQOH&q2GkZ(bq5DbWELDuRDbTce@]![aU\\A&QkCQEjOjh8`3uH\NDt$BEP-i4I2qrWB3-#[ROi
+	%!IU/'I'93\M!*(3ted3ZH+WCgLS\YLLBWM?o6ktFkK;fXSbY5+&$a#Ji8PmO]hH4hXdDhAQ5_]VB)i@h?d-42_D5(A<e)M?6l%.sLo:a0P]=k'Y<oZq
+	@#n\P`WskCGksi#Jqh%^h&XsgY)aP1B@[D*jm&,ITrpoCPYhCg&Xr0m3gqX1]b8&suAmb5*XJ29bE;8J8S&=mVjOL<Kj0Pc)Isg\Ys6\S`m%+"qGOZFI
+	[6OBbD&48uiSNum9)2rb,A*_#0*WN?;h0(@^)DZ3KR:G]5(Vaj^86R5d953]LqnD>"E*!V-n3drR6DaLU#n8FPot\qa(kd*KKi!88BT6m9%t5FO!'1WQ
+	&d]RDG`NCYuJfN&0g5JN:o<?[M*L;?FClL-FG+o9H6Z$)48*u/kV)I.Q+c![++lJn2VJPe4dT`N4m=8,a8'uoHC<7R4Ar'LW?B8erI'l/N>'5I+]U[-)
+	stS:NBu,CGlkaVmL0/Hatg-d(0$/K1(4+8Ti:6feT['0mVB2+So2P@/=7i6PdC^VioEDY/R5f6[="1A?]3nW*n?mW=^XJ)&`%D@"MQ:4F/fmFd=2?4$Z
+	0g?nl@5OHbS8&d)**$T@m31.b(5M!a*@!$'<=,VYpU20/0J7PHST);,#><b/9'!cJ_!g8#^t?!l%'l2*K2H1MD'1%HK8j'd>UNj[')10<#OKRi20\fAX
+	[r/gD"rA;"/iP/p4(\?U+I&&$knHMS>=.KV!Y9P9bp!F'u<=@^>Gd/!_9qC^h#+7e,o+WbkC*Y,Er$3V`L/OUr^_-epOP%rg#tfSRXH.rm$t8duRc9+`
+	(q!h:NSPm6QkD(>2/Y56d,C-GSG%#Df#-`EB#`gaMK:,5,,$M9UYoL"fHHZ/&2rLo5fjDlWUF?"!tHSS!Eq'iH0Du=8l(6Dm8AG"M<^cAaaqJtoK29!$
+	LM;k);.#$7OSDgT1skl!<Y$j9IcAF&bcotp':eX*r;AbbmW"Ace3F1UWSI[f[pQ?m?&lJ7Y.aHp&QYD+me0E9(M4I4$ah!):G.qht&(c3"):P:^Y3nnD
+	2"7CiU-`pHd+r`&H(,5W2"><nnU<]*S?E]kT-\#AhdH58oP!AAr;tbfKWNFbBb<$;4m.QpY.1q"BW?pHU)VJDSrJMAk'/-k2Ei_h405(T.<K;G`8s=@C
+	T"hOl"8nf];\/6n8[KTUQ$]/*dRi5$'O`[#M"H&k.On7#Pcg]Ep[lCi>,DtVOMV4PQnF[*Ld:WSf.YHP@;U5;sC:l,E0h1L`N_ktP;m!;A3nS(JX0*(+
+	Yh//hqhR5FDc4oV>WIU9`XnCPGWtYnGh8?[=\V#T`TAbLPcr7C-FAKr#d],D;"1IjkcNI(m8_DTi<c^Ri@Bk$1?E;R<bDZW^Ij4Ug8r1Q=18eSSdq#)Q
+	DABW<:9LsKrMWG]?&$-JDYKsO0[[&p:`!R#I*alu93V[/]-Y+9SZa]M4?9!YXUtsWA\#%dH]e&eef<O5'kDTpA\8n?QQ/G-S3;?#l7i%io9XA+9rIdAU
+	cJYU^PB?24"2E3#@g.^Ei;I!fjOI?h/2)T@Q=T-$[Z-rE/H%$ATg4dO2?e!@%'nfOisu?MD:>SFcu0l%7cC!o.YMZ2oLVJ)!&JJH-H8Ho3'DOQk!ct6u
+	mm-rdnm8*l';#0`)I<!mi*5',!L0X-EulV\E>,]!DB7*Wj_A+QkX78,-/@6sZ'8OB>f&?E_r$e=a]Of_9GpMqE<?c<Wdr.,>.!<NK#5-Ef&]NokljkVR
+	44R8CFd#"bE_>`@$31N(Gb\Dm-q%2@WX4]ISA1h2R;@Z@>7a4^AlFVET+W.'W!).)7oh:oT.Tm]u/h6rnt$`!kUe;A7+-FWrn!(j%rqX#kBCYPXIr!?(
+	r5.>)k14@1,_20PQ-I;"MKJG$(V,*#7Sd9Ytgp9YPcO>'^/W'u1MjE'e]OK0U%F5F=<uN>mBSfUi7=iq,6@VYsE432uODLBOHO'uiGs`jgAkMQ#,^h-D
+	[H`-/?Ct3i=V+_#K>/Yb!@n;d/"<^*"F3Nb]3h;=r6)>6mNh2VqcE4rcecI)^3G*MG`NO>GclPpbC"<ACp/b&P("0]53W=,/cqe#m`H[%!Ei&3@O[cq2
+	rk/[#b%001fcpe[haBIGACq&*ugBBKZ#Rbfs"T3qE12tE_CYf1(.@G#9N35FPRE&<c3'^KG(>&%H0U`VOk[,Uof9j-i*)[]!rB.(RQ5U!Mj!rM-i4N.S
+	F,>h')YO/=(m_j<^Z'6@P2`K4$q6XihV6jE>LJgWCSdk%l7*=tSX"B,*j:pU$!h8J!rjTLGEVU9a20VNP.&Q=RcES1V4M]]^;^,6t9l0$SY5>e?$/;#V
+	D\2XW8Slg&<oN6.kh)d$jc](NE5';$ka&Jj8>rt-6FhRu$m0[NgZVBiEA&:9`17RL.Jc;oie<"68WBN*Zl3/P)WOmPV*m#!2_XFYJIZ[(ig;NYKT6Oga
+	b`AcZB/<fE]gD^kdH)ibel%IYZ5a7.IfgM*;hf1<VDhs.R5`m^jP0TJ_l3P6>D1*[6G>0?8%JS\%l%Jkrcs-V$BYKT?JPNL"9oR:[=\=m]OR`7gKYR\q
+	I(b'Dj>@Q'A0(0XGro@d4V$A%FI[GG8og_6ftTOKFRSnkY(s'Yp*e+^Wfceb(rY8`HU%.6?09asq%?Fi`V\&'V+"c^PfgQFr(4goJ.Y3,PX"qjAh3%Y9
+	bm=Unp+Piei41e'BK>tFk<VP8o.&K"?J$]'j:'LnY-tYmX/Ua>#30"W'/_aBMY6:4YChBlLCC_Nm"BEPB#7TC@GI#iTT4qn]>e'>HMeNq00N<c5;j!ae
+	pY/iWSU24MHji*H)iVA\b=6!5`l/!='O'Cm1fD>F"\T70_NpgNa!8P'+l#l6pd8cH&%er;7t:[U\`V,aOSVHtf::j=0-7%Vk2T]$XP$q-'ko+Y=A`kX]
+	e^Sg:R6Z#(=7*]RSpoEH]<_"Mr9\,GaSb&YeCbDbj08/ADt#@4\J3)DS&rWt9C?:;M]aiG)h5[?aJea8Y\=MJBQn?)\#*.?Z=(\I(\&Z2Ne69P:m">d*
+	inX6t0JTpkJ',_ICoofS3L<NW5"f\Nk.CN`33@TY6`1)5"7i-#qGD-_F`;s^1lJcLE4+F)\:pZ%E>(Yt._-(3[R^Bg'UUn+6*as(5^d`9,G9FpCiNB80
+	hL7O:er'\8-U([HG:p0KaG+_[ntU7N&B7IV-."[O4#fL%'jhQ>OBuT9$<Iu`X=8;\H8Ss)A;hCbY2h3HFS3TPJ,^>B[eFF_Z\H<s;P&2VNbR@4WP+s2@
+	Qct=SSu<F?HusqJkr=/q[2FXY>FG'0L<IcrdXsOs0r"RJT__,^]1eCa1&K@[68i4k)_#eLIFCsRGMH(^P>F2<5-?)(YC'WTlEO'6fiCdMPH9]1MIINCM
+	&gQYhN#c+4f&M_U8Np^aug`3gFgAqqYSIaK%L(ctZD&Cs-.tW&s(YMj>Ip:`R)W4:ESQ#:kAqKcqc.@>+>s-Y?;S1?FhKnhI4P$^*Rqnq'7M+KcS!hCp
+	bie7]\"Z%/qE^WUNn6'D^)2V-;'4%hK9'MUIo1!QOCS&nnAY"a%1>]&k#YJ-;-$Yufq10h$nR0'AuT>J1M!_VJQYmM+L*d.A)^t%K\"JT[E_!%!NqLPW
+	`L(0aHQh-\M,_1!;+or?knNdg`>EEo&/Q)'n7ml9ZAU%8ho!$Ve_Zbd8"G1qOS>%Nq_=TRuUKd<oWY",-@tSnQdMpJhgsnMI5QB*D3'Zm+40<.J]tW*E
+	%"J;boj7nOjtIK$Z)AUK[_7H)_>6sL:0hJXa3)Kq0noc=[)G(XIUjP\-lan'f-5<M,?JE&-bU!pP"N1gUn:J>^T[n.Xp#c[lRfkbqOYG<:h%W8V3Dmlh
+	RtDXB1!"DOE;\CTG$;tW>iBoW]VPqW?Tim3<+$VG,WaK*,"W8j7JJCnsdQ<S_BdB2pIhiPTDXM>MYlo5NI.b-?%DL6JQ7ag&AZ^&T5`C'FE^=SjEc"3`
+	qcL6A(>:nq]!S))l*ma/\KV#QB1@fYF=M!g*0*Vl&96<&ob-n&bGUorUbdo9?]fdLG1f]!=ok'*)nsEOf?"]#BeL_sP*NRLFbt>EZdj;,in50\92C]dt
+	4pBbc3Rm/hS@2.4.\MJfkF@q/5UbI4[n&%W&dn@U:X\N#r1)dI&8dFA\gEdA:63g2"5C(CbQE-7;$63C@/R[YSq$#-`#$%kN5JKdIX:`$]/AHFok`BTq
+	7$Q:a1G[PD3a#7m?g06g%0f.F<62Yh#j]59mE@ipO]g5ON":2/a*#4GmPR,j^nPlT`6O)BcN3<[JYI*EB_aU\BXAZKqqM[RD(28o),/J$.9RQ<(kP).A
+	bPX"YG(rrm;leUBHV/T9\<#LTFA`/4#NXp"W$AQiMC]VjJJo-X%%0QTCaQbChtP3#M=mRm'rnl6*damU"L[G<)2GRq*`Z/u*n@t2&(WD#j():S[?Y\@6
+	iqu@p>h]<L!a4'?U)i!Ku>sBE"Gq"1);tPWFE3P>&Xh5S;P5R8`EL0EA)(EN]8SjY"o->&_n#QI,'B39k>77+/\Xo4WW^L#no1%7E[#bE#P4M;]U.m5C
+	N[u,7FA_8B5b&5n8.IHkmE"/eAr<9jl!j&iUh>"%0oK\AAN]gLN@X^).Bo%rpo&^H9dXJ2R;B1TY$n.*0kJJk6a<Z-:5R;3kPD->:;S)5=^"_Oa-+>)=
+	k5$P2R8:lOL^L?DG[]F6*CX_(\:]YlMPGJG%#;)f;-54QFCU+oD?Tt/&:MD/\R.UihJRrh#Od6u(C.k9!@qoiPQNjZ,CZ&$sR>5PP2gML<L,q"9/cp)f
+	n"H)1)QK>H*hM2&j2X33^J)mV?*dh+$B1<Ye(bQ'mCCF"H(lkn4?fWBFm\I!'+Hfs."4)R`hI['8@SVPg0a5BT%A.(=](>OQcDP>e\dpKGdJZT1YkOX6
+	mu])>-6<LJ?sGl7dns=aNN<m_()<X4(Zp*!kUGJEE&+Z3WBQY-OX<E/iL6WSl:6[loTuNn&%@FsQb9+L$F&S8`^LMl;$(Fq-;aOg0,,q[p4S=i$[rofW
+	q9R%5uPrr<.q"i20R+D&3Noq7s%tagS$UJ-E/e#:!J!6eQ+=?7EQD8o(=?/FAjpBlZVC!785B^$QeGAGV$B:Gl^4bA[>2Y%1!oBM1C.(6D^5@QTBVH#r
+	B%Q3[:b_@_0:t-b%m>KZasY>=I=Y$0$7n-q%7hCV7]nMp&VIl()Du"98/:?Om!)Q*oPW3WBJPTC'fEEEJ1jglHgiH^)?-'\T[;#gnk>lVn(=rI6mn^O]
+	D8)GkZYQ9Ime_U&i5akVK<K-k=Zk_<Zn[o0J<WSpPP>jRka$Zkj$5S/cS8Vnus/m)ULmG7h;7^Ei_J?MJD86lHPaO*RGhqImR[$h1>os&pgFE6m"muNK
+	)s!5S;Qp'qgL4=[%iW%lX%>.k1P&idmo5ZWq5MdL3>p?8R1qZRZ"$l:_&6,T[Q<G2I!Nid:TF?.$dXJWM_D#M1.7,IppZ]80A+W5d<G+3\XTUm":HQ_S
+	<or@o*-RqL&KXH=Zi7e_bI=[8:]9L(ZE7(NjQcHRmY';)Qc/P&LMA+gO,aaEMZ'`Z<IE7M.ho2Z*8Cg9oDo5n5<OFZrp]L>i0Vp2s4^o\f>%:WJ,@u-s
+	7a;,p&FgA?iTHLrq_-DmB?QWDh%`#r'pP\o\ep=1ZP:>YD;R%o_MPj<r'gTa/u/JpZ34F,V,?Z$[1$-q9DL29Tb%VVi!H-4?HXm/p)DOM;lUB;r9g@=%
+	,07d+l/qW0+W'NWJW3?fWV$c>KuP9<3uE9.?6@&<]2?UdBpj=-ZR%WL2G:H/S']4HZA/U7lHQQ,8VKV,OT><3$tcs7,Srl4OmaDH8?`CYD*Gl23e)7/S
+	Y]1Zc5QfBNF38^c"W*R`,)EXFB`(TiqkZt%<V*I-#a0W(HX7aoheJZ@fB-l,Y0YY]j:3akiiD+r]FF(9iT$'"T=iUbMS6E+k#OWL#4T=m71H()6L'q%o
+	Bd!W5CL/%!I]Dl0drO.?uOO&<,%&1KKL`2%\`cI-$r2%7l;efh**RKFl-Jko![4cSq<]N3UY4p?-gL.iEVEdfL/?hs,"@Z2q];+)@.sSq.rURMPeMf$N
+	@\oi82`4+R_jk;%e8nAOE''U)oY<"t\\BI\U>8o#YPQ2?WfB^+euDXt]WOHps,_]0WR<S/X=$!fr)5Q7r2"H'U=@0m05*CJEBZ.t-PWec";J)k5=Zlr^
+	kF'3QiYc`-]G-!'p/(K8_l.IBPa2X'!G>I4U@/!VZKY3W<Gm.]/VDT16kE"Q?P/)'Y?W'D)"aMD-J)FNR.CT,Wm^<EsZ&'ZPi?4.4S4JZ_BuDL3,'.bA
+	'4d.lAii';9"O(*(a4M-D$i'JV5`GCF>V-::8eRQuOhV=pC'&XKG$ltE!h#L_-]S7EtYT'fm3V]YB@40J=,Qd%$pri:-+0FFif/,7K0A3iIbPJFo%OU@
+	>tjW[ohd$+$2pZ%fof888<ah9@Y>!]XHfe]j[/Dd.A3+3Z\J*H>%^GWdW_qf5KU>"X6F)(h4IS!d"(qFDb\m8jipDI\ocl2'W1+rGGThFduQ_#j:)!t@
+	mFt6:dk:-+dc@Y@^7$K!sU!f=-AJ]8VEV'Q8+\+;rA@*]EPQAR(pf*ia%,^$mUKW!;^peMh:Q4bcC>2Y?PS,hPUbNK2YLsc"-YK>CDF6'&as;nAL'U[e
+	D?]5X,F_tBbJX;8EY5!V:O_U[V*fLL&icYB0HiB*WDnlD2F$UI]RA!PgX@DL)&g:X_`RQ=9@hMq5#p]:.eQUq/Z1nKX<la4e94PL/=Uk<7eqGa"%l"cM
+	>OPrlK$,KVo>R^YP=hqOM[X]k@Rd97Q9CL.W)2g2#Yp*<Oa7g4TYeG6r/E9_'Wt/#K,e>%3uO^L[DP5lR?UmT-iB4R=]e"eOP>6V7dW@e!.sU3JcCa@N
+	5]fLcmRiaco,VER%"F.[j93(nf;o2O+f_jHW0ZjkBZ+V:lAN<B[6@3ShA[6,4Yoaeq8P<Kur*kOWo`Kld/Jh6F2kgoGBu$fp'&`aWdaqA9r.b]%.'^)/
+	+56%iqc2d#VUb-Bn0U8*D(`1OXHRshc6#j5q2C+Q4_3A]OjHVtWf/$iY6'aNT^D(c%5:N4ZR_(r.hcDT$rmS9qJZ2t6n<4XgNNm(!:I+Cetd*;EWJ]US
+	HSY*g287rXc'&N*2/VQ?V%k8]7.:(1s:6sWA;7d7<F\JFLA$_V+i:%e-EYt.`+Hk\(40qn[lF3i.lJt2g(&@D>Ua)AfoIE0@g43mXG=cPel>s%UM%`U$
+	ZFc\+Y;qU8k#QOG]]sUP6;:Mr[f`3i"Y]E#q\*=^i2$Jr`HT`sG,jC+FBe_I--V?$,cKAdS#Y*a+YsK*n:$T"EM35Xgk7n/ptZ=MKd^FAJnK*'h=]lEO
+	o=D8QWHDB]fuAC*s_cBB^dR#f"^t\IUMt;e_5@CD`u9Fl#_.NZ^0DBIb]eXGCJ>,r+eORO8MX8r[RJ?If+?L0DtSa+FS_:D<1`9O2$VN><i,d?FrCVDV
+	:&7U,9a0D;fgRE.]PX>q(&q5(Hr67ND`K)Zl*'\4b<4\or9^C(D5Z1*XYhJ#3mZnQ[183"Ccd$r8Y>.a;)7.,md6HgnY?>8pCgOc<E.-O(2mcPPX25.3
+	ZE,;3h>[Nj,e[_M?]b(&mmQ1+sLcY#Je0uOp[BUN%G)Hpdq)I:!@E$kI/Hej^JfQ16*Za]ZDb?X2Y%-C!`.1(4<2J-^!<@5'XBJ!%J^4ltQ<O$M(lJ:4
+	$OGCmJpbB3G53#W!7NDmfX"eVJ/?_eB<@pn)]49EgGml8rO]/NrR8H^UZnhH7H;PV;_,BDA>iXE$Q9;>9RUeH<D5%2[NKY.h"UU0S5PWP#TW+&-5*SjF
+	+j1hR`W6A)<gO2/44c,.3f+]dlHPJeO5;b9kes^#G@UZ>glM/=rtYHZ(&L53ce#FO#!_"`rbM<)2YI[?kI]CH'E!5"qgZigHQrd6^-,2hC6f%O9q0rQn
+	B;$-a.01hCH;M_oI'cJj#_kspMd&8G4Y^YY,4E&h!Z/ZA"H39'13]nX@9I4^cYpE/ru;'b@BY-njrdj%9/>9_LH2Y)XIf(lS.+1G-dq[$(`.$!]!K6`(
+	s;=-CFY7G3HeLO2Co-jOF[O'''
 		exec(zlib.decompress(base64.a85decode(_SRC_B85)).decode("utf-8"), multiCMD.__dict__)
 	try:
 		import xxhash  # type: ignore
@@ -355,9 +364,9 @@ finally:
 	if _IMPORT_MASK is not None and _signal.SIGINT not in _IMPORT_MASK:
 		_signal.pthread_sigmask(_signal.SIG_UNBLOCK, (_signal.SIGINT,))
 
-version = '10.08'
+version = '10.09'
 __version__ = version
-COMMIT_DATE = '2026-12-26'
+COMMIT_DATE = '2026-12-27'
 
 MAGIC_NUMBER = 1.61803398875
 RANDOM_DESTINATION_SELECTION = False
@@ -950,14 +959,15 @@ def run_commands_in_multicmd_with_path_check(commands, timeout=...,max_threads=1
 			raise RuntimeError(error)
 	return [task.stdout for task in tasks]
 
-def get_free_space_bytes(path):
+def get_free_space_bytes(path, reserved=False):
+	"""reserved: with what the filesystem keeps for root."""
 	try:
 		st = os.statvfs(path)
 	except OSError:
 		# missing, or below a directory the runner cannot search (EACCES) or a file (ENOTDIR): the nearest parent that
 		# answers, as 9.86 asked; the copy then meets the real error and reports it as a failed copy
 		st = os.statvfs(get_last_existing_parent(path))
-	return st.f_bavail * st.f_frsize  # available blocks * fragment size
+	return (st.f_bfree if reserved else st.f_bavail) * st.f_frsize  # available blocks * fragment size
 
 # How long `cp --version` (and the held-file probe, _held_route) may stay silent: it answers in milliseconds, and one that
 # hangs this long under a host's load gets asked again at the next call (cp_supports_sparse).
@@ -1804,31 +1814,6 @@ def _task_result(future, default, crash_prefix, report=True):
 		eprint(f'{crash_prefix}: {crash}')
 		return default
 	return result
-
-def _raise_task_failures(future):
-	"""A _submit_task future's result, raising its recorded failures (and a crash) as one RuntimeError, as
-	_call_raising_recorded_failures does in-process."""
-	result, errors, crash = _settled(future)
-	failures = [error for error in errors if _is_failure(error)]
-	if crash is not None:
-		failures.append(crash)
-	if failures:
-		raise RuntimeError('\n'.join(failures))
-	return result
-
-def _call_raising_recorded_failures(func, *args, **kwargs):
-	"""Run func; the failures it records in ERRORS are taken out of ERRORS and raised as one RuntimeError."""
-	error_start = len(ERRORS)
-	try:
-		result = func(*args, **kwargs)
-		failures = [error for error in ERRORS[error_start:] if _is_failure(error)]
-		if failures:
-			raise RuntimeError('\n'.join(failures))
-		return result
-	finally:
-		# A reused worker must not carry this task's errors into its next job;
-		# an in-process caller reports the raised failures itself.
-		del ERRORS[error_start:]
 
 def _new_slots(count):
 	"""Slots for a pool of count workers: (the parent's (lock, slots), what the initializer hands a worker), or (None, None)
@@ -4551,10 +4536,10 @@ def _enter_directory(path, device):
 	os.close(fd)
 	return None
 
-def _named_special(path):
-	"""True when path itself (lstat) is a FIFO, socket or device node."""
+def _named_special(path, dir_fd=None):
+	"""True when path itself (lstat; a name in the directory that dir_fd holds, if given) is a FIFO, socket or device node."""
 	try:
-		mode = os.lstat(path).st_mode
+		mode = os.lstat(path, dir_fd=dir_fd).st_mode
 	except OSError:
 		return False
 	return stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode) or stat.S_ISBLK(mode) or stat.S_ISCHR(mode)
@@ -10010,14 +9995,15 @@ def _rows_to_recheck(rows, new_base, scan):
 
 def _check_payload(rows, volume_roots, full_hash=False, max_workers=1, new_base=None, scan=None):
 	"""Raise RuntimeError('Diff image error: ...') unless every A / M file row's payload is on a volume
-	and still matches its row; every failing row is checked and reported in one error.
+	and still matches its row, and, in a run by root, every directory row's; every failing row is checked and reported in one error.
 
 	copy_file_list_parallel records its failures in ERRORS and goes on (it skips full destinations too): a row
 	with no copy of the recorded size on any volume is an incomplete payload, unless its source
 	under new_base no longer has that size either (a live file that grew or went away). A live
 	source can also change between the change scan and the copy at the same size; that copy
 	would fail every apply's verify, so its hash (computed as the row's was, with HASH_SIZE and
-	full_hash) and mtime are compared with the row. With full_hash (-fh) every copy is hashed again; otherwise
+	full_hash) and mtime are compared with the row, and for root its mode, owner and xattrs, which the copies of any other
+	user do not have in full. With full_hash (-fh) every copy is hashed again; otherwise
 	only when its source may have changed since the scan read it (_rows_to_recheck; every copy when new_base is None).
 	"""
 	incomplete, changed, copies = [], [], {}
@@ -10039,10 +10025,14 @@ def _check_payload(rows, volume_roots, full_hash=False, max_workers=1, new_base=
 		{row for row in copies if _full_marked(row.new)} | set(_rows_to_recheck([row for row in copies if not _full_marked(row.new)], new_base, scan)))
 	copies = {row: copy for row, copy in copies.items() if row in recheck}
 	marked = {copy for row, copy in copies.items() if _full_marked(row.new)}
-	states = _states_for_paths(set(copies.values()), full_hash=full_hash, read_xattrs=False, max_workers=max_workers, marked=marked) if copies else {}
+	by_root = os.geteuid() == 0
+	if by_root:
+		# A directory's copy is given its metadata last (_build_payload): what the source has by then.
+		copies.update((row, _key_path(volume_roots[0], row.path)) for row in rows if row.op in ('A', 'M') and row.new.startswith('d:'))
+	states = _states_for_paths(set(copies.values()), full_hash=full_hash, read_xattrs=by_root, max_workers=max_workers, marked=marked) if copies else {}
 	for row, copy in copies.items():
-		# Hash and mtime, as an apply's verify compares them (mode and owner are not checked here).
-		if not states_equal(states[copy], row.new, compare_hash=decode_state(row.new)['hash'] != '-', metadata=False, full_hash=full_hash):
+		# As an apply's verify compares them.
+		if not states_equal(states[copy], row.new, compare_hash=decode_state(row.new).get('hash') != '-', metadata=by_root, full_hash=full_hash):
 			changed.append(row)
 	problems = []
 	if incomplete:
@@ -10050,7 +10040,7 @@ def _check_payload(rows, volume_roots, full_hash=False, max_workers=1, new_base=
 	if changed:
 		paths = [row.path for row in sort_change_rows(changed)]
 		shown = ', '.join(paths[:10]) + (f' and {len(paths) - 10} more' if len(paths) > 10 else '')
-		problems.append(f'{len(paths)} file(s) changed while the patch was built (e.g. {shown}); '
+		problems.append(f'{len(paths)} path(s) changed while the patch was built (e.g. {shown}); '
 			'exclude them (-e) or generate from an offline copy')
 	if problems:
 		raise RuntimeError('Diff image error: ' + '; '.join(problems) + '; patch metadata not written')
@@ -10160,21 +10150,23 @@ def _spelled_on_disk(target_root, name, listings):
 	return '/'.join(spelled)
 
 def _unlisted_children(key, path, deleted_keys, case_insensitive=False):
-	"""Children of directory path whose keys are not in deleted_keys; None when path cannot be listed.
+	"""Children of directory path whose keys are not in deleted_keys; None when path cannot be listed. A FIFO, a socket or a device
+	node is none: no patch can name one, and it goes with its directory (_apply_rows); but in memory (/run, /dev) it is the running system's.
 
 	case_insensitive: deleted_keys are folded (_fold_name) and so is each child's key (a target that looks
 	names up case-insensitively may spell an entry as it did before a case-only rename).
 	"""
 	prefix = '' if key == './' else key
 	try:
-		names = os.listdir(path)
+		names, device = os.listdir(path), os.lstat(path).st_dev
 	except OSError:
 		return None
 	unlisted = []
 	for name in names:
 		child = os.path.join(path, name)
 		child_key = prefix + name + ('/' if os.path.isdir(child) and not os.path.islink(child) else '')
-		if (_fold_name(child_key) if case_insensitive else child_key) not in deleted_keys:
+		if (_fold_name(child_key) if case_insensitive else child_key) not in deleted_keys and not (
+				_named_special(child) and _mount_type(device) not in ('tmpfs', 'devtmpfs')):
 			unlisted.append(child_key)
 	return unlisted
 
@@ -10199,7 +10191,7 @@ def check_patch_target(rows, target_root, compare_hash=True, full_hash=False, ma
 	"""Classify every row against target_root as 'apply', 'skip' or 'conflict'.
 
 	D: target == old -> apply; absent (_rows_below_what_is_gone too), or already the replacing A row's state -> skip.
-	A: absent -> apply; == new -> skip. M: == old -> apply; == new -> skip.
+	A: absent, or a directory that a stopped apply left before all was in it (_unfilled) -> apply; == new -> skip. M: == old -> apply; == new -> skip.
 	Anything else is a conflict, as is a D directory holding entries the patch does not
 	delete or one that cannot be listed.
 	A and M rows are judged as the target will be after the applicable D rows: a name a D
@@ -10222,6 +10214,7 @@ def check_patch_target(rows, target_root, compare_hash=True, full_hash=False, ma
 	same = functools.partial(states_equal, compare_hash=compare_hash, metadata=metadata, full_hash=full_hash, tz_tolerant=tz_tolerant)
 	added_by_name = {fold(row.path.rstrip('/')): row for row in rows if row.op == 'A'}
 	deleted_keys = {fold(row.path) for row in rows if row.op == 'D'}
+	unfilled = {row for row in rows if row.op == 'A' and row.new.startswith('d:') and _unfilled(paths[row.path]) in (os.geteuid(), decode_state(row.new)['uid'])}
 	listings = {}
 	checks = {}
 	removed_names = {}
@@ -10245,7 +10238,7 @@ def check_patch_target(rows, target_root, compare_hash=True, full_hash=False, ma
 		if found == '-':
 			checks[row] = PatchCheck(row, 'skip', found, 'already absent')
 			continue
-		if replacement is not None and same(found, replacement.new):
+		if replacement is not None and (same(found, replacement.new) or replacement in unfilled):
 			checks[row] = PatchCheck(row, 'skip', found, 'already replaced')
 			continue
 		removed_names.setdefault(fold(name), []).append((name, paths[row.path]))
@@ -10268,6 +10261,8 @@ def check_patch_target(rows, target_root, compare_hash=True, full_hash=False, ma
 				checks[row] = PatchCheck(row, 'apply', found, '')
 			elif same(found, row.new):
 				checks[row] = PatchCheck(row, 'skip', found, 'already in new state')
+			elif row in unfilled:
+				checks[row] = PatchCheck(row, 'apply', '-', '')
 			else:
 				checks[row] = PatchCheck(row, 'conflict', found, 'already exists on target')
 		elif same(found, row.old):
@@ -10413,10 +10408,17 @@ def _lies_in(root, real):
 	"""True when real (a real path) is the directory root (a real path too) or lies in it."""
 	return (real + os.sep).startswith(root.rstrip(os.sep) + os.sep)
 
+def _real_parent(path):
+	"""The real path of the directory that path's name lies in; '' where a link on the way went as it was read (realpath raises then, up to
+	Python 3.12: in a tree where others write, that is no reason to end the run)."""
+	with contextlib.suppress(OSError):
+		return os.path.realpath(os.path.dirname(path))
+	return ''
+
 def _inside_root(root, path):
 	"""True when path's parent directory resolves inside root (no symlinked escape). root is a real path, resolved once, before
 	the apply looks at anything (apply_patch_tree, _load_patch): the directory every later look is about."""
-	return _lies_in(root, os.path.realpath(os.path.dirname(path)))
+	return _lies_in(root, _real_parent(path))
 
 def _payload_source(volume_roots, row):
 	"""Path of row's payload in the first volume holding a safe copy, else None.
@@ -10441,16 +10443,66 @@ def _temp_sibling(dest):
 	"""A fresh temporary name in dest's directory (no basename in it, so NAME_MAX cannot overflow)."""
 	return os.path.join(os.path.dirname(dest), _TEMP_PREFIX + uuid.uuid4().hex[:16])
 
-def _unsafe_parent(target_root, dest):
+def _others_may_write(path):
+	"""Whether somebody else than the runner may write in directory path: it is another user's, or its mode lets others (its group where root runs:
+	any other user's own umask can be 002). One that is gone is not."""
+	try:
+		st = os.stat(path)
+	except OSError:
+		return False
+	return st.st_uid != os.geteuid() or st.st_mode & (stat.S_IWOTH if os.geteuid() else stat.S_IWGRP | stat.S_IWOTH) != 0
+
+_UNFILLED = 0o1700  # the mode of a new directory that others may write in, until all is in it: one that nobody else gives a directory
+
+def _unfilled(path):
+	"""The owner of path where it is a directory of that mode, as a stopped apply left it (setgid too, by the directory above), else None."""
+	with contextlib.suppress(OSError):
+		st = os.lstat(path)
+		if stat.S_ISDIR(st.st_mode) and stat.S_IMODE(st.st_mode) & ~stat.S_ISGID == _UNFILLED:
+			return st.st_uid
+	return None
+
+def _by_anothers_link(path):
+	"""Whether the way to path goes through a link that is not surely the runner's own (it is another user's, or lies in a directory that others may write in), also
+	where one of the runner's own leads through it."""
+	here, way, links = os.sep, path.split(os.sep)[-2::-1], 0
+	while way and links < 40:  # (as many as the kernel follows: nothing is reached through more)
+		here = os.path.normpath(os.path.join(here, way.pop()))  # (no link is in it: '..' is the directory above)
+		with contextlib.suppress(OSError):
+			st = os.lstat(here)
+			if stat.S_ISLNK(st.st_mode):
+				if st.st_uid != os.geteuid() or _others_may_write(os.path.dirname(here)):
+					return True
+				target = os.readlink(here)
+				here, links = os.sep if os.path.isabs(target) else os.path.dirname(here), links + 1
+				way += target.split(os.sep)[::-1]
+	return False
+
+def _others_reach(target_root, path):
+	"""Whether somebody else than the runner may write in a directory on the way to path, from target_root on, by its name or as it leads now: what fails there
+	holds nothing else back, and only there can another directory have come to path's name (sync_dir)."""
+	for directory in os.path.dirname(path), _real_parent(path):
+		while directory and not _others_may_write(directory):
+			if directory == target_root or not _lies_in(target_root, directory):
+				break
+			directory = os.path.dirname(directory)
+		else:
+			return True
+	return False
+
+def _unsafe_parent(target_root, dest, planned=False):
 	"""Why dest must not be written right now, or None.
 
 	Writes follow the rule deletions follow (_inside_root): dest's parent must be a directory
 	whose real path lies inside target_root. A symlinked ancestor that resolves inside the
-	target is followed; one that leads outside it is refused.
+	target is followed; one that leads outside it is refused. planned: dest is by the real path of the directory that it
+	was planned for, and one that has become a link by now is refused too.
 	"""
-	if not _inside_root(target_root, dest):
+	parent, real = os.path.dirname(dest), _real_parent(dest)
+	if not _lies_in(target_root, real):
 		return f'resolves outside {target_root}'
-	parent = os.path.dirname(dest)
+	if planned and real != parent:
+		return f'{parent} is another directory now'
 	if not os.path.isdir(parent):
 		return f'{parent} is not a directory'
 	return None
@@ -10465,6 +10517,18 @@ def _names_removed_first(rows, target_root):
 			if os.path.lexists(path) and (os.path.islink(path) or not os.path.isdir(path)):
 				replaced.add(row.path.rstrip('/'))
 	return replaced
+
+def _places(rows, target_root):
+	"""{row: the real path of the directory that its name lies in}, taken before the check looks at anything: what the apply does to a row it does
+	there or not at all (_apply_rows), whatever has the place of a directory on the way by then. Below a name that the rows remove first, that is
+	the directory which comes in its place."""
+	real = functools.lru_cache(maxsize=None)(lambda directory: _real_parent(os.path.join(directory, os.curdir)))
+	replaced, places = _names_removed_first(rows, target_root), {}
+	for row in rows:
+		parent = os.path.dirname(_key_path(target_root, row.path))
+		first = None if row.op == 'D' else next((_key_path(target_root, key) for key in _parent_keys(row.path) if key.rstrip('/') in replaced), None)
+		places[row] = real(parent) if first is None else _real_name(first) + parent[len(first):]
+	return places
 
 def _rows_escaping_target(rows, target_root):
 	"""Rows whose parent exists now (a dangling symlink counts) and resolves outside target_root.
@@ -10548,33 +10612,106 @@ def _set_fat_attributes(path, attributes, key, dir_fd=None):
 	except (ImportError, OSError) as e:
 		_line(f'Warning: cannot keep the FAT attributes of {key}: {e}\n')
 
-def _finish_replace(job, target_root, wait, metadata=True):
-	"""Wait for one temporary copy, check it, and rename it over its destination.
+class _NoRoom(Exception):
+	"""A write of a patch found its disk full, and there is another way to go (_apply_sections). Its text: the path."""
 
-	The temporary file is created in the live directory, so it inherits that directory's
-	default ACL as an access ACL, which cp -af keeps when the payload has none. Portable
-	xattrs the payload lacks are removed from it before the rename (cp -af already set the
-	payload's mode, and with it the ACL mask, so the group bits stay right). On a content-only target
-	(metadata False) an existing FAT file's attribute bits are kept. Any failure is reported as 'Copy failed' and leaves the destination untouched; the
-	temporary file never outlives this call. The temporary file is written to disk here, in the parent's loop, one at a time:
-	measured against the workers fsyncing their own files, which came out slower on EL7 (ext4 and XFS, two workers).
+def _not_made(target_root, row, error, gives_way=False, what='Copy failed'):
+	"""Record that row's path could not be written, for error; or raise _NoRoom, with gives_way, where that is for want of room, inodes or quota (not where another
+	user's link leads there: what is full then is theirs)."""
+	if gives_way and getattr(error, 'errno', None) in (errno.ENOSPC, errno.EDQUOT) and not _by_anothers_link(_key_path(target_root, row.path)):
+		raise _NoRoom(row.path)
+	eprint(f'{what}: {row.path}: {error}')
+
+# What a patch's copy reads at a time: 128 KiB to 1 MiB took the same (500 MB from one tmpfs to another in 0.15 s, as cp).
+_COPY_PIECE = 1 << 18
+
+@contextlib.contextmanager
+def _in_folder(path):
+	"""(A descriptor of path's directory, path's name in it.) path is by the real path of that directory, which is reached from / through no link: what is done by the
+	descriptor is done in the directory that was checked, whatever has its place by then. Where a link has it already, that is an error."""
+	above = _open_below(os.sep, os.path.relpath(os.path.dirname(path), os.sep), _PARENT_FLAGS | _O_NOFOLLOW)
+	try:
+		yield above, os.path.basename(path)
+	finally:
+		os.close(above)
+
+def _copy_payload(src_path, dest, metadata=True, ended=()):
+	"""Make dest, a name that nothing has, from src_path, a file of a patch, as cp -a does: its data and holes, then owner, xattrs, mode and times
+	(_settle_identical). With metadata False (FAT, exFAT, NTFS: owner and mode come from the mount) the data and the times. hpcp does it by itself: cp loads
+	libraries, which the patch may be replacing or have removed. dest is the runner's alone (0600) until all its data is in it, and is
+	given its owner and mode by its descriptor. What a failure leaves is the caller's to remove. ended: once something is in it the copy fails, at its next piece."""
+	with _in_folder(dest) as (above, name), open(src_path, 'rb', 0) as src, \
+			open(name, 'xb', 0, opener=functools.partial(os.open, mode=0o600 if metadata else 0o666, dir_fd=above)) as new:
+		st, at = os.fstat(src.fileno()), 0
+		if metadata:
+			# Its length first: XFS keeps room behind the end of a file that grows, also in a hole that comes there (512 MiB of data and as much hole
+			# took 1 GiB), and small files take half the time there. FAT, which has no holes, would write it all as zeros first.
+			new.truncate(st.st_size)
+		piece = memoryview(bytearray(min(st.st_size, _COPY_PIECE)))
+		while at < st.st_size:
+			try:
+				at = src.seek(at, os.SEEK_DATA)
+			except OSError as e:
+				if e.errno != errno.ENXIO or os.fstat(src.fileno()).st_size != st.st_size:
+					raise
+				break  # (a hole up to its end)
+			end = src.seek(at, os.SEEK_HOLE)
+			src.seek(at)
+			new.seek(at)
+			while at < end:
+				got = 0 if ended else src.readinto(piece[:end - at])
+				if not got:
+					raise RuntimeError('stopped' if ended else f'{src_path} is shorter than it was')
+				at += got
+				left = piece[:got]
+				while left:
+					left = left[new.write(left):]
+		if metadata:
+			_settle_identical(src_path, st, dest, os.fstat(new.fileno()), above, read_fd=new.fileno(), written=True)
+		else:
+			new.truncate(st.st_size)
+			os.utime(new.fileno(), ns=(st.st_atime_ns, st.st_mtime_ns))
+
+def _finish_replace(job, target_root, wait, metadata=True, ready=None, gives_way=False):
+	"""Wait for one temporary copy, check it, and rename it over its destination (_rename_copy), or put it in ready, a list, for the
+	caller to rename.
+
+	Any failure is reported as 'Copy failed' and leaves the destination untouched; the
+	temporary file outlives this call only in ready. gives_way: as for _not_made. The temporary file is written to disk here, in the parent's loop, one at a time:
+	measured against workers fsyncing their own files, which came out slower on EL7 (ext4 and XFS, two workers).
 	"""
-	row, source, dest, tmp = job
+	row, _, _, tmp = job
 	try:
 		wait()
 		size = decode_state(row.new)['size']
 		info = os.lstat(tmp)
 		if not stat.S_ISREG(info.st_mode) or info.st_size != size:
 			raise RuntimeError(f'copied {info.st_size} bytes, expected {size}')
-		if metadata:
-			_remove_stale_xattrs(source, tmp)
-		reason = _unsafe_parent(target_root, dest)
+		_fsync_file(tmp)  # renamed unsynced, a power cut can leave dest empty (_fsync_file)
+		if ready is not None:
+			ready.append(job)
+			return
+	except Exception as e:
+		_discard_temp(tmp)
+		_not_made(target_root, row, e, gives_way)
+		return
+	except BaseException:
+		_discard_temp(tmp)
+		raise
+	_rename_copy(job, target_root, metadata)
+
+def _rename_copy(job, target_root, metadata=True):
+	"""Rename a temporary copy that _finish_replace has checked over its destination. On a content-only target (metadata False) an existing FAT
+	file's attribute bits are kept. A failure is reported as there."""
+	row, _, dest, tmp = job
+	try:
+		reason = _unsafe_parent(target_root, dest, planned=True)
 		if reason:
 			raise RuntimeError(reason)
 		# A FAT file keeps its read-only / hidden / system bits: the replacement would otherwise get the defaults.
 		attributes = None if metadata else _fat_attributes(dest)
-		_fsync_file(tmp)  # renamed unsynced, a power cut can leave dest empty (_fsync_file)
-		os.replace(tmp, dest)
+		with _in_folder(dest) as (above, name):
+			os.replace(os.path.basename(tmp), name, src_dir_fd=above, dst_dir_fd=above)
 		if attributes is not None and attributes != _fat_attributes(dest):
 			_set_fat_attributes(dest, attributes, row.path)
 	except Exception as e:
@@ -10582,72 +10719,104 @@ def _finish_replace(job, target_root, wait, metadata=True):
 	finally:
 		_discard_temp(tmp)
 
-def _copy_content(src_path, dest_paths, full_hash=False, verbose=False):
-	"""copy_file for a target without POSIX metadata (FAT, exFAT, NTFS): the bytes and the
-	times only; mode and owner come from the target's mount options. Raises on failure."""
-	st = os.stat(src_path)
-	for dest in dest_paths:
-		shutil.copyfile(src_path, dest)
-		os.utime(dest, ns=(st.st_atime_ns, st.st_mtime_ns))
+@contextlib.contextmanager
+def _in_one_go():
+	"""A stop that comes in here is acted on at its end (_DEFER, as in a pool region): for names that only work together, and take milliseconds, and
+	around threads."""
+	global _DEFER
+	_DEFER += 1
+	try:
+		yield
+	finally:
+		_DEFER -= 1
+	_check_stop()
 
-def _replace_files(files, target_root, max_workers=1, verbose=False, full_hash=False, metadata=True):
-	"""Copy each (row, source, dest) to a temporary sibling of dest, then rename it over dest.
+def _replace_files(files, target_root, max_workers=1, verbose=False, metadata=True, all_beside=False, gives_way=False):
+	"""Copy each (row, source, dest) to a temporary sibling of dest (_copy_payload), then rename it over dest. dest is by the real path of its directory
+	(_apply_rows): the copy is made and renamed in the directory that it was planned for, or not at all. all_beside: they are renamed once all are there. A
+	system that runs has the old files or the new, but for the moment of the renames: with a new ld.so and an old libc no program starts (2.41 to 2.43). So
+	where a copy fails, no other takes the place of an old file either (but for one that fails where others may write). Returns False then. gives_way: where one finds no room, those that wait for
+	their rename go too, and _NoRoom is raised.
 
-	copy_file (cp -af) preserves mode, owner, times and xattrs; _finish_replace strips what
-	the temporary file inherited from its directory (a default ACL). With metadata False only
-	the content and times are copied (_copy_content). Copies run on a process
-	pool, or serially when max_workers <= 1. A running process keeps the old inode, an
-	interruption leaves dest fully old or fully new, and hard links to the old file are broken.
+	With metadata False only the content and times are copied. Copies are made in max_workers threads, or one after the other. A running process
+	keeps the old inode, an interruption leaves dest fully old or fully new, and hard links to the old file are broken.
 	"""
-	copy = copy_file if metadata else _copy_content
 	jobs = []
 	for row, source, dest in files:
-		reason = _unsafe_parent(target_root, dest)
+		reason = _unsafe_parent(target_root, dest, planned=True)
 		if reason:
 			eprint(f'Copy failed: {row.path}: {reason}; skipped')
 			continue
 		jobs.append((row, source, dest, _temp_sibling(dest)))
 	if not jobs:
-		return
+		return True
 	print(f"Copying {len(jobs)} file(s) with {max(1, max_workers)} worker(s)")
-	if max_workers <= 1 or len(jobs) == 1:
-		for job in jobs:
-			row, source, dest, tmp = job
-			_finish_replace(job, target_root,
-				functools.partial(_call_raising_recorded_failures, copy, source, [tmp], full_hash, verbose), metadata)
-		return
-	futures = {}
+	ready, making, left = [] if all_beside else None, deque(), iter(jobs)
+	full, ended = None, []
+	def finish(job, wait):
+		if verbose:
+			print(_printable_path(f'Copying {job[0].path}'))
+		_finish_replace(job, target_root, wait, metadata, ready, gives_way)
 	try:
-		with _pool(max_workers) as executor:
-			for row, source, dest, tmp in jobs:
-				futures[_submit_task(executor, copy, source, [tmp], full_hash, verbose)] = (row, source, dest, tmp)
-			while futures:
-				for future in _wait(futures, executor):
-					_finish_replace(futures.pop(future), target_root, functools.partial(_raise_task_failures, future), metadata)
+		if max_workers <= 1 or len(jobs) == 1:
+			for job in left:
+				finish(job, functools.partial(_copy_payload, job[1], job[3], metadata))
+		else:
+			with _in_one_go(), concurrent.futures.ThreadPoolExecutor(min(max_workers, len(jobs))) as threads:
+				try:
+					while True:
+						# (Two for each thread: one that it makes, and one that waits for the parent. Up to 90 in 100 stood there at once where an fsync takes 2 ms.)
+						for job in itertools.islice(left, 0 if full else 2 * max_workers - len(making)):
+							making.append((job, threads.submit(_copy_payload, job[1], job[3], metadata, ended)))
+						if not making:
+							break
+						with contextlib.suppress(concurrent.futures.TimeoutError):
+							making[0][1].exception(1)  # (it waits: a stop is acted on within 1 s)
+						_check_stop()
+						if making[0][1].done():
+							try:
+								finish(making[0][0], making[0][1].result)
+							except _NoRoom as e:
+								full = e
+							making.popleft()
+				except BaseException:
+					ended.append(True)
+					raise
+			if full:
+				raise full
+		copied = {tmp for *_, tmp in ready or ()}
+		whole = ready is None or all(tmp in copied or _others_reach(target_root, dest) for *_, dest, tmp in jobs)
+		waiting = set() if whole else {tmp for _, _, dest, tmp in ready if os.path.lexists(dest)}
+		with _in_one_go():
+			for job in ready or ():
+				if job[3] not in waiting:
+					_rename_copy(job, target_root, metadata)
+		if waiting:
+			_line(f'{len(waiting)} copied file(s) do not take the place of the old ones yet, as {len(jobs) - len(ready)} could not be copied\n')
+		return whole
 	finally:
-		# A stop or a failure: the pool's exit has waited for its workers, so a temporary copy one of them made and this loop
+		# A stop or a failure: the threads have ended, so a temporary copy one of them made and this loop
 		# did not rename is discarded here (as _finish_replace discards its own).
-		for row, source, dest, tmp in futures.values():
-			_discard_temp(tmp)
+		with _in_one_go():
+			for *_, tmp in [job for job, _ in making] + (ready or []):
+				_discard_temp(tmp)
 
-def _replace_with_symlink(row, link_target, dest, target_root):
-	"""Create the symlink at a temporary sibling of dest and rename it over dest."""
-	tmp = None
+def _replace_with_symlink(row, link_target, dest, target_root, gives_way=False):
+	"""Create the symlink at a temporary sibling of dest and rename it over dest, both in the directory that was checked."""
 	try:
-		reason = _unsafe_parent(target_root, dest)
+		reason = _unsafe_parent(target_root, dest, planned=True)
 		if reason:
 			raise RuntimeError(reason)
-		tmp = _temp_sibling(dest)
-		os.symlink(link_target, tmp)
-		reason = _unsafe_parent(target_root, dest)
-		if reason:
-			raise RuntimeError(reason)
-		os.replace(tmp, dest)
+		with _in_folder(dest) as (above, name):
+			tmp = os.path.basename(_temp_sibling(dest))
+			os.symlink(link_target, tmp, dir_fd=above)
+			try:
+				os.replace(tmp, name, src_dir_fd=above, dst_dir_fd=above)
+			except BaseException:
+				os.unlink(tmp, dir_fd=above)
+				raise
 	except (OSError, RuntimeError) as e:
-		eprint(f'Failed to create symbolic link: {row.path}: {e}')
-	finally:
-		if tmp:
-			_discard_temp(tmp)
+		_not_made(target_root, row, e, gives_way, 'Failed to create symbolic link')
 
 def _holds_type(path, state):
 	"""True when path exists (its last component not followed) with the entry type of state: 'd:', 'f:' or 'l:'."""
@@ -10656,6 +10825,10 @@ def _holds_type(path, state):
 	except OSError:
 		return False
 	return {'d': stat.S_ISDIR, 'f': stat.S_ISREG, 'l': stat.S_ISLNK}[state[0]](mode)
+
+def _real_name(path):
+	"""path by the real path of its directory: where its name lies, that name itself not followed."""
+	return os.path.join(_real_parent(path), os.path.basename(path))
 
 def _entry_identity(path):
 	"""(st_dev, st_ino, file type) of path, its last component not followed; None when it is missing."""
@@ -10780,57 +10953,77 @@ def _remove_tree_around_mounts(path, mount_points=None, target_root=None):
 	finally:
 		os.close(parent_fd)
 
-def _apply_rows(rows, volume_roots, target_root, max_workers=1, verbose=False, full_hash=False, forced_rows=(), metadata=True,
-		skipped=()):
-	"""Carry out checked rows: deletions, then directories, files, symlinks, directory metadata.
+def _apply_rows(rows, volume_roots, target_root, max_workers=1, verbose=False, forced_rows=(), metadata=True,
+		skipped=(), all_beside=False, places=(), gives_way=False, removed=None):
+	"""Carry out checked rows: deletions, then directories, files, symlinks, directory times (_apply_sections keeps the deletions that
+	make no room out of the rows that write, and gives them last).
 
-	Containment of every target path is re-checked immediately before each write, and the
-	target root itself is never removed. A directory is removed with rmdir, so an entry that
-	appeared after the check survives (and verify reports the row); only a row in
+	Containment of every target path is re-checked immediately before each write, and so is that its directory is the one that the check saw (places:
+	_places of the rows): where another has its place by then (a link that somebody put there), the row is left, with an error. The
+	target root itself is never removed. A directory is removed with rmdir, after the FIFOs, sockets and device nodes in it,
+	so an entry that appeared after the check survives (and verify reports the row); only a row in
 	forced_rows (a conflict the user forced) may remove a whole tree, and that removal never enters a mount (see
 	_remove_tree_around_mounts): a tree holding a mount point is left in place and fails verify. Files and symlinks are
 	built at a temporary sibling and renamed over the target (see _replace_files), so an
-	existing file or symlink is never removed before its replacement exists. Only an entry
-	a rename cannot replace is removed first: a directory where a file or symlink goes, or
-	a file or symlink where a directory goes.
+	existing file or symlink is never removed before its replacement exists, also where the one becomes the
+	other. Only an entry a rename cannot replace is removed first: a file or symlink where a directory goes, a directory
+	where a file goes, and one where a symlink goes, with the rows below it, right before that is made.
+	A new directory is built beside its name too, and has its owner, mode and xattrs when it is renamed: a run
+	that is stopped leaves none that is shut, or that the next run takes for another's. One that others may write in gets them once all is
+	in it; until then it is the runner's alone, and after a stop the next run goes on with it (_unfilled). One that no row names, as
+	both trees have it, and that the target lacks, is made as the payload has it, with a note, but not through another user's link.
 	skipped: the A / M rows check_patch_target found already done. When the removals took anything
 	away, each one whose target is now missing or of another type (a delete that reached it through a
 	name differing only by case, or through a symlinked directory) is written again like any row.
-	Returns (those restored rows, the keys whose entries the removals took away).
+	Returns (those restored rows, what the removals took away: the _entry_identity of each entry, or the real path of a whole tree, '/' at its end).
+	all_beside, gives_way: as for _replace_files. Without all_beside the files that give more room than they take come first, then the others, those
+	first that give most: where they fit in any order, they do in this one. With neither, all goes in the place of the old, as before 10.09, and needs no more room
+	than that did: all deletions first, then the links that lead nowhere without them, so that a program finds a library again as soon as its new version is there.
+	removed: a list for what the removals took away, which has it also after a _NoRoom.
 	With metadata False (a FAT / exFAT / NTFS target) only content and file times are
 	written: no mode, owner, xattrs or directory metadata (new directories get the target's
 	default mode).
 	"""
 	root_norm = os.path.normpath(target_root)
-	forced_rows = set(forced_rows)
-	removed = []
+	forced_rows, places = set(forced_rows), dict(places)
+	forced = {row.path.rstrip('/') for row in forced_rows}
+	removed = [] if removed is None else removed
 
 	def guarded(row, removing=False):
-		"""Target path for row, or None (with an error) when it must not be touched."""
+		"""Target path for row, by the real path of its directory, or None (with an error) when it must not be touched."""
 		path = _key_path(target_root, row.path)
+		parent = _real_parent(path)
+		real = os.path.join(parent, os.path.basename(path))
 		if removing and os.path.normpath(path) == root_norm:
 			eprint(f'Patch format error: {row.path} would remove the target root; skipped')
 			return None
-		if row.path != './' and not _inside_root(target_root, path):
+		if row.path != './' and not _lies_in(target_root, parent):
 			eprint(f'Patch format error: {row.path} resolves outside {target_root}; skipped')
 			return None
-		return path
+		if not parent or parent != places.get(row, parent) and (row.op != 'D' or os.path.lexists(real)):  # (a name that is gone there too is done)
+			eprint(f'Patch verify error: {row.path}: {os.path.dirname(path)} is another directory than when it was checked; left as it is')
+			return None
+		return real
 
 	def is_real_dir(path):
 		return os.path.isdir(path) and not os.path.islink(path)
+
+	def take(call, path):
+		with _in_folder(path) as (above, name):
+			call(name, dir_fd=above)
 
 	def remove(row):
 		"""Unlink row's target, rmdir it, or (forced rows only) remove its whole tree, never entering a mount."""
 		path = guarded(row, removing=True)
 		if path is None:
 			return
-		directory = is_real_dir(path)
+		directory, identity = is_real_dir(path), _entry_identity(path)
 		try:
 			if directory and row in forced_rows:
 				# Recorded before the walk: one that stops partway may already have removed entries, so the
 				# repair step must still check the skipped rows.
-				removed.append(row.path)
-				kept, errors = _remove_tree_around_mounts(path, target_root=target_root)
+				removed.append(path + os.sep)
+				kept, errors = _remove_tree_around_mounts(path, target_root=os.path.dirname(path))  # (in the directory that was checked, or not at all)
 				for error in errors:
 					eprint(f'Remove directory failed: {row.path}: {error}')
 				if kept:
@@ -10838,10 +11031,27 @@ def _apply_rows(rows, volume_roots, target_root, max_workers=1, verbose=False, f
 						'is a mount point or another filesystem (a btrfs subvolume, say); left in place with the directories above it')
 				return
 			elif directory:
-				os.rmdir(path)
+				try:
+					take(os.rmdir, path)
+				except OSError as e:
+					if e.errno not in (errno.ENOTEMPTY, errno.EEXIST):
+						raise
+					# (No row names what goes: reached through no link, the runner's own aside, which are followed to the directory that was checked.)
+					way = _key_path(target_root, row.path)
+					held = _open_below(os.sep, os.path.relpath(way if _by_anothers_link(way) else path, os.sep), _BELOW_FLAGS)
+					try:
+						names = os.listdir(held)
+						if not all(_named_special(name, held) for name in names):
+							raise  # something else keeps the directory, and may use them
+						for name in names:
+							print(_printable_path(f'Note: {row.path}{name}, a FIFO, socket or device node that no patch names, goes with its directory'))
+							os.unlink(name, dir_fd=held)
+					finally:
+						os.close(held)
+					take(os.rmdir, path)
 			else:
-				os.unlink(path)
-			removed.append(row.path)
+				take(os.unlink, path)
+			removed.append(identity)
 		except FileNotFoundError:
 			pass
 		except OSError as e:
@@ -10855,44 +11065,104 @@ def _apply_rows(rows, volume_roots, target_root, max_workers=1, verbose=False, f
 		if path is not None and os.path.lexists(path) and row.new.startswith('d:') != is_real_dir(path):
 			remove(row)
 
-	def sync_dir(row):
-		"""Copy volume 1's directory metadata onto the target directory, with containment checks."""
-		path = guarded(row)
+	given, made_here = {}, {}  # {the row of a directory that is made here: its mode and times}; {...: which one it is, (st_dev, st_ino)}
+	def sync_dir(row, made=None, above=None, hidden=None):
+		"""Copy volume 1's directory metadata onto the target directory, with containment checks. made: the path of one that is not at its name yet, but at
+		hidden in the directory above (a descriptor): all but its times, which come after what goes in it."""
+		path = made or guarded(row)
 		if path is None:
 			return
-		if row.path != './' and not is_real_dir(path):
+		if row.path != './' and not made and not is_real_dir(path):
 			eprint(f'Patch format error: {row.path} is not a real directory on the target; metadata skipped')
 			return
 		source = _key_path(volume_roots[0], row.path)
 		if row.path != './' and (not is_real_dir(source) or not _inside_root(volume_roots[0], source)):
 			eprint(f'Patch format error: directory metadata source for {row.path} is not a real directory in volume 1; skipped')
 			return
-		# The directory is held: its parent's real path is taken once, and it is opened from / through no link, its own name
+		# The directory is held: its parent's real path is taken once (guarded), and it is opened from / through no link, its own name
 		# included; its owner, mode, xattrs and times go through that descriptor (this runs as root on trees other users may
 		# write to).
-		real = os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
-		if not _lies_in(target_root, real):
-			eprint(f'Patch format error: {row.path} resolves outside {target_root}; metadata skipped')
-			return
 		try:
-			held = _open_below(os.sep, os.path.relpath(real, os.sep), (_HOLD_PATH_FLAGS if _PATH_FDS else _HOLD_READ_FLAGS) | _O_NOFOLLOW)
+			flags = (_HOLD_PATH_FLAGS if _PATH_FDS else _HOLD_READ_FLAGS) | _O_NOFOLLOW
+			held = os.open(hidden, flags, dir_fd=above) if made else _open_below(os.sep, os.path.relpath(path, os.sep), flags)
 			try:
-				mode, atime_ns, mtime_ns = _start_directory(source, path, os.stat(source), held)[2:5]
-				directory = _held_directory(held, path)
-				os.chmod(directory, mode)  # the exact one: _start_directory leaves a non-root owner rwx
-				os.utime(directory, ns=(atime_ns, mtime_ns))
+				# An owner and a mode for the directory that is meant alone: the one that is made here, or one as a stopped run left it, or as the old or the new tree has it.
+				# Where nobody else may write it is the one that is meant, also with another owner or mode (a service that started meanwhile gave it that).
+				st, now = os.stat(source), os.fstat(held)
+				known = [(st.st_uid, st.st_mode)] + [(old['uid'], old['mode']) for old in ([decode_state(row.old)] if row.op == 'M' else ())]
+				if not (made_here.get(row) == (now.st_dev, now.st_ino) or (now.st_uid, now.st_mode) in known or now.st_mode & 0o5777 == _UNFILLED
+						or row.path.rstrip('/') in forced or os.geteuid() or not _others_reach(target_root, path)):
+					eprint(f'Patch verify error: {row.path}: another directory has its name by now, or its owner or mode has changed since it was checked; left as it is')
+					return
+				if row not in given:
+					given[row] = _start_directory(source, path, st, held)[2:5]
+				if not made:
+					mode, atime_ns, mtime_ns = given[row]
+					directory = _held_directory(held, path)
+					os.chmod(directory, mode)  # the exact one: _start_directory leaves a non-root owner rwx
+					os.utime(directory, ns=(atime_ns, mtime_ns))
 			finally:
 				os.close(held)
 		except OSError as e:
-			eprint(f'Copy failed: {row.path}: {e}')
+			if not made:  # (what stopped the one that is made stops it again in its place)
+				eprint(f'Copy failed: {row.path}: {e}')
 
-	deletes = [row for row in rows if row.op == 'D']
-	payload = [row for row in rows if row.op in ('A', 'M')]
-	# Non-directories first, then directories deepest first.
-	for row in sorted(deletes, key=lambda r: (r.path.endswith('/'), -_key_depth(r.path))):
-		remove(row)
-	for row in payload:
-		remove_other_type(row)
+	def make_dir(row, path):
+		hidden, shared = os.path.basename(_temp_sibling(path)), _others_may_write(_key_path(volume_roots[0], row.path))
+		with _in_folder(path) as (above, name):
+			os.mkdir(hidden, _UNFILLED if shared else 0o700, dir_fd=above)
+			try:
+				st = os.stat(hidden, dir_fd=above, follow_symlinks=False)
+				made_here[row] = st.st_dev, st.st_ino
+				if not shared:
+					sync_dir(row, path, above, hidden)
+				os.rename(hidden, name, src_dir_fd=above, dst_dir_fd=above)
+			except BaseException:
+				with contextlib.suppress(OSError):
+					os.rmdir(hidden, dir_fd=above)
+				raise
+
+	def remove_all(rows):
+		"""Non-directories first, then directories deepest first."""
+		for row in sorted(rows, key=lambda r: (r.path.endswith('/'), -_key_depth(r.path))):
+			remove(row)
+
+	def put_links(rows):
+		with _in_one_go():
+			for row in rows:
+				path = guarded(row, removing=True)
+				if path is not None:
+					remove_all(becomes_link.get(row.path + '/', ()))
+					remove_other_type(row)
+					_replace_with_symlink(row, decode_state(row.new)['target'], path, target_root, gives_way)
+
+	def leads_nowhere(row):
+		"""Whether row's directory is there (not still a link that a folder will replace), and nothing at its name but maybe a link to nothing (an absolute one leads
+		from the target's top, not from the host's)."""
+		path = to = _key_path(target_root, row.path)
+		with contextlib.suppress(OSError):
+			if os.path.isabs(os.readlink(path)):
+				to = _key_path(target_root, os.readlink(path))
+		above = _real_parent(path)
+		return places.get(row, above) == above and os.path.isdir(above) and not os.path.exists(to)
+
+	payload, in_place = [row for row in rows if row.op in ('A', 'M')], not (all_beside or gives_way)
+	becomes_link = {row.path + '/': [] for row in payload if row.new.startswith('l:') and not in_place}  # {a directory: the deletions at and below it}
+	renamed_over = {row.path for row in payload if not row.new.startswith('d:') and not in_place}
+	deletes = []
+	for row in rows:
+		if row.op == 'D' and (row.path not in renamed_over or is_real_dir(_key_path(target_root, row.path))):
+			link = next((key for key in _parent_keys(row.path) + [row.path] if key in becomes_link), None) if becomes_link else None
+			(deletes if link is None else becomes_link[link]).append(row)
+	emptied = {key for row in deletes for key in _parent_keys(row.path)}
+	with _in_one_go() if in_place else contextlib.suppress():
+		remove_all(deletes)
+		# (Not one whose name nothing had, nor a file: it could take the last inode, which each file needs beside the old one.)
+		ahead = dict.fromkeys(row for row in payload if in_place and row.new.startswith('l:') and (row.op == 'M' or row.path + '/' in emptied) and leads_nowhere(row))
+		put_links(ahead)
+	for row in sorted(payload, key=lambda r: (not r.new.startswith('d:'), _key_depth(r.path))):  # (a folder can take the place of a link on the way to others)
+		if not row.new.startswith('l:'):
+			remove_other_type(row)
 	restored = []
 	if removed:
 		restored = [row for row in skipped if row.op != 'D' and row.path != './'
@@ -10903,16 +11173,28 @@ def _apply_rows(rows, volume_roots, target_root, max_workers=1, verbose=False, f
 			print(f"Restoring {len(restored)} entr{'y' if len(restored) == 1 else 'ies'} skipped as already done that a removal "
 				f"took away, e.g. {_printable_path(restored[0].path)}")
 		payload = payload + restored
-	dir_rows = []
-	for row in sorted((r for r in payload if r.new.startswith('d:')), key=lambda r: _key_depth(r.path)):
+	dir_rows, directories = [], {row.path: row for row in payload if row.new.startswith('d:')}
+	needed = {key for row in payload for key in _parent_keys(row.path)}
+	for key in sorted(needed.union(key for row in skipped for key in _parent_keys(row.path)).difference(directories)):
+		path, row = _key_path(target_root, key), ChangeRow('A', key, '-', 'd:')
+		missing = key in needed and not os.path.lexists(path)
+		if missing or _unfilled(path) is not None:
+			places[row] = _real_parent(path)  # (before the look for a link: one that comes after it leads elsewhere)
+			if not _by_anothers_link(path):
+				print(_printable_path(f'Note: {key} is not on the target: made as the patch has it, for what comes into it' if missing else
+					f'Note: {key} has mode 1700, as a stopped apply leaves a new folder: it is given what the patch has'))
+				directories[key] = row
+	for row in sorted(directories.values(), key=lambda r: _key_depth(r.path)):
 		path = guarded(row)
 		if path is None:
 			continue
 		try:
-			# 0700 until sync_dir sets the payload's metadata; a content-only target keeps its default mode.
-			_makedirs(path, mode=0o700 if metadata else 0o777, exist_ok=True)
+			if not metadata:
+				_makedirs(path, exist_ok=True)
+			elif not os.path.isdir(path):
+				make_dir(row, path)
 		except OSError as e:
-			eprint(f'Copy failed: {row.path}: {e}')
+			_not_made(target_root, row, e, gives_way)
 			continue
 		dir_rows.append(row)
 	files = []
@@ -10927,13 +11209,16 @@ def _apply_rows(rows, volume_roots, target_root, max_workers=1, verbose=False, f
 			eprint(f'Incomplete patch: payload for {row.path} is missing or unsafe in every volume')
 			continue
 		files.append((row, source, path))
-	_replace_files(files, target_root, max_workers, verbose, full_hash, metadata)
-	for row in payload:
-		if not row.new.startswith('l:') or row.path == './':
-			continue
-		path = guarded(row, removing=True)
-		if path is not None:
-			_replace_with_symlink(row, decode_state(row.new)['target'], path, target_root)
+	def room_of(job):
+		# (By the blocks, as _room_on counts: a sparse file takes less than its size, and an old one that has other names gives none.)
+		new, old = os.lstat(job[1]).st_blocks, 0
+		with contextlib.suppress(OSError):
+			st = os.lstat(job[2])
+			old = st.st_blocks if st.st_nlink == 1 else 0
+		return (0, 0, new) if old >= new else (1, -old, new)
+	whole = _replace_files(files if all_beside else sorted(files, key=room_of), target_root, max_workers, verbose, metadata, all_beside, gives_way)
+	put_links(row for row in payload if row.new.startswith('l:') and row.path != './' and row not in ahead
+		and (whole or not os.path.lexists(_key_path(target_root, row.path))))
 	if metadata:
 		for row in sorted(dir_rows, key=lambda r: _key_depth(r.path), reverse=True):
 			sync_dir(row)
@@ -10987,8 +11272,8 @@ def _verify_rows(rows, target_root, compare_hash=True, full_hash=False, max_work
 # metadata False: a content-only section (see states_equal). case_insensitive: the target looks names
 # up case-insensitively (FAT, exFAT, HFS+ but not HFSX; see _has_case_insensitive_names). skipped_identities:
 # {row: _entry_identity} of the A / M rows planned as skipped, recorded while planning (see _apply_section).
-# tz_tolerant: a FAT section (see states_equal).
-SectionPlan = namedtuple('SectionPlan', 'name volume_roots target_root rows checks metadata case_insensitive skipped_identities tz_tolerant')
+# tz_tolerant: a FAT section (see states_equal). places: _places of the rows; it, all_beside and gives_way are for _apply_rows.
+SectionPlan = namedtuple('SectionPlan', 'name volume_roots target_root rows checks metadata case_insensitive skipped_identities tz_tolerant places all_beside gives_way')
 
 @contextlib.contextmanager
 def _patch_hash_settings(meta):
@@ -11013,11 +11298,12 @@ def _plan_section(name, rows, volume_roots, target_root, compare_hash, full_hash
 	"""Check one section's rows against target_root; nothing changes. The entries of the rows found already done are
 	recorded, so a later write that reaches one of them (through a symlinked directory, or a name differing only by
 	case) is seen."""
+	places = _places(rows, target_root)
 	checks = check_patch_target(rows, target_root, compare_hash, full_hash, max_workers, metadata, case_insensitive,
 		tz_tolerant=tz_tolerant)
 	skipped = [check.row for check in checks if check.action == 'skip' and check.row.op != 'D']
 	return SectionPlan(name, list(volume_roots), target_root, rows, checks, metadata, case_insensitive,
-		_identities(target_root, skipped), tz_tolerant)
+		_identities(target_root, skipped), tz_tolerant, places, False, False)
 
 def _section_conflicts(plan):
 	return [check for check in plan.checks if check.action == 'conflict']
@@ -11069,6 +11355,160 @@ def _preflight_section(plan):
 	if unsafe:
 		raise RuntimeError(f'Incomplete patch: payload missing or unsafe for {len(unsafe)} file(s), e.g. {unsafe[0].path}; nothing applied')
 
+_NONE = dict.fromkeys(('deleted', 'added', 'modified', 'skipped', 'restored', 'forced', 'failed'), 0)  # a section's summary of nothing done
+
+def _section_root(plan):
+	"""The directory that plan's filesystem is mounted at: apply_patch_tree names the plan of one below its target by it ('boot/')."""
+	return _key_path(plan.target_root, plan.name) if plan.name.endswith('/') else plan.target_root
+
+def _steps_of(plan):
+	"""plan as the plans of the three steps, with checks of their own: what is new to the target; what replaces something
+	there, with the deletions that make its room (and what is done already: it is looked at once those have run); the other deletions, and the
+	folders that stay and get another mode, owner or xattrs (last, as their times are).
+
+	A name is new when it is added and nothing had it, nor a name on the way to it that the patch removes or that is not the folder which the
+	patch expects. A deletion makes room when an A or M row has its name in another form (a file that becomes a link, or a directory), or
+	that of a directory it lies in; names are folded, whatever the filesystem is, so a new spelling comes right after the old one is gone."""
+	fold = functools.lru_cache(maxsize=None)(lambda key: _fold_name(key.rstrip('/')))
+	taken, changing = {}, set()
+	for check in plan.checks:
+		if check.row.op != 'D':
+			taken.setdefault(fold(check.row.path), set()).add(check.row.path)
+		if check.row.op == 'D' or check.action == 'conflict' and not (check.row.new.startswith('d:') and check.found.startswith('d:')):
+			changing.add(fold(check.row.path))
+	new, room, others = [], [], []
+	for check in plan.checks:
+		row, parents = check.row, _parent_keys(check.row.path)
+		if check.action == 'skip':
+			step = room
+		elif row.op == 'D':
+			step = room if fold(row.path) in taken or any(taken.get(fold(key), {key}) - {key} for key in parents) else others
+		elif row.new.startswith('d:') and check.found.startswith('d:') and (row.op == 'M' or fold(row.path) not in changing):
+			step = others
+		else:
+			step = new if row.op == 'A' and check.action == 'apply' and not any(fold(key) in changing for key in parents + [row.path]) else room
+		step.append(check)
+	return [plan._replace(checks=checks) for checks in (new, room, others)]
+
+def _room_on(plans):
+	"""Whether the filesystem that plans are on has room for all that comes beside what is there; whether it may hold what is there at the end (False:
+	plainly not); and what comes and is free, in words. A plain look: only the files count, by the blocks that they take in the patch and on the target
+	(/var/log/lastlog can have many times the size of its disk). A write that finds no room says the rest."""
+	def takes(paths):
+		total = 0
+		for path in paths:
+			with contextlib.suppress(OSError, TypeError):
+				total += os.lstat(path).st_blocks * 512
+		return total
+	todo = [(plan, check.row) for plan in plans for check in plan.checks if check.action != 'skip']
+	root = get_last_existing_parent(_section_root(plans[0]))
+	comes = takes(_payload_source(plan.volume_roots, row) for plan, row in todo if row.new.startswith('f:'))
+	free = get_free_space_bytes(root, os.geteuid() == 0)  # (as root also what is kept for root)
+	ends = comes <= free
+	if not ends:
+		# Denied only where this count holds: a name can take a block; what a tree holds that is removed by force is not known, nor what a filesystem
+		# that compresses makes of a file; and a link on the way can lead to another disk.
+		device, goes = os.stat(root).st_dev, takes(_key_path(plan.target_root, row.path) for plan, row in todo)
+		ends = (comes <= free + goes + _IMAGE_BLOCK * len(todo) or any(_section_conflicts(plan) for plan in plans) or _mount_type(device) not in _SPACE_TYPES
+			or any(os.stat(get_last_existing_parent(os.path.dirname(_key_path(plan.target_root, row.path)))).st_dev != device for plan, row in todo))
+	return comes <= free, ends, f'the patch brings {format_bytes(comes)}B to {root}, where {format_bytes(free)}B are free'
+
+def _not_written(plan, rows, erred, full_hash, compare_hash):
+	"""Whether what any of rows (A / M rows that failed their verify) is to hold could not be written: it is not there, and its section said an
+	error (erred), or what is there has the size and time of it and other content (a patch that was damaged on its way). What another program has
+	taken up or written on since (a job, a log) could be: on a machine that runs, that can be so in every run. Nothing hangs on what lies behind
+	another user's link (_by_anothers_link) or where others may write (_others_reach), nor on an owner or an xattr that the target does not take."""
+	paths = {row: path for row, path in ((row, _key_path(plan.target_root, row.path)) for row in rows)
+		if not (_by_anothers_link(path) or _others_reach(plan.target_root, path))}
+	marked = {path for row, path in paths.items() if _full_marked(row.new)} if compare_hash else ()
+	states = _states_for_paths(set(paths.values()), full_hash=full_hash, read_xattrs=False, marked=marked)
+	same = functools.partial(states_equal, metadata=False, full_hash=full_hash, tz_tolerant=plan.tz_tolerant)
+	return any(not same(states[path], row.new, compare_hash) and (erred or same(states[path], row.new, False)) for row, path in paths.items())
+
+def _apply_sections(plans, max_workers, verbose, full_hash, compare_hash):
+	"""Apply checked plans, so that at any moment, and where a run is stopped or a write fails, what the target had is there until what
+	comes in its place is: a library whose name holds its version, the kernel that a boot loader's file names, that kernel's modules.
+	On every filesystem what is new comes first, then what replaces something, and only then the deletions that make no room (_steps_of);
+	nothing of a step begins where the one before could not write all that it brings, read back (_not_written; where a filesystem has no room, what is left on
+	it comes as one second step, after that of the filesystems before it). Then the repair and the verify across all of them. Returns
+	({plan name: summary}, the name of the first that failed or None).
+
+	What replaces something is copied beside the old, all of it, and then renamed; where a look (_room_on) says that its filesystem has no room for that,
+	each file is renamed as it is copied, one at a time. And where a write says that there is no room (_NoRoom), all that is left there goes in
+	one step, the deletions first, as all did before 10.09: so what 10.08 applied is applied. Until its last link a program that needs a library which goes may not
+	start; hpcp makes the copies itself (_copy_payload), and starts no process there. Where the disk plainly cannot hold the end, the
+	deletions that make no room do not go first.
+
+	Each filesystem is synced at the end, also of a run that is stopped: what somebody else mounted is written to the page cache only,
+	and no unmount follows."""
+	with contextlib.suppress(ImportError):
+		import ctypes  # noqa: F401  (for _syncfs, at the end: its files may be among what goes)
+	mounted = {entry['mount_point']: entry['devnum'] for entry in _mountinfo_entries()}  # (one for all subvolumes of a btrfs)
+	disks, mates, todo, ran, synced = {}, [], {}, [], len(plans) < 2  # mates: for each plan the indexes of those on its filesystem; todo: {(step, index): part}
+	for index, plan in enumerate(plans):
+		root = get_last_existing_parent(_section_root(plan))
+		device = os.stat(root).st_dev
+		mates.append(disks.setdefault(mounted.get(root, (os.major(device), os.minor(device))), []))
+		mates[-1].append(index)
+	def sync():
+		for plan in plans:
+			_syncfs(_section_root(plan))
+	try:
+		for indexes in disks.values():
+			fits, ends, why = _room_on([plans[index] for index in indexes])
+			if ends and not fits:
+				print(f'Note: {why}: each file takes its place as soon as it is copied')
+			todo.update({(step, index): part._replace(all_beside=step == 1 and (fits or not ends), gives_way=ends)
+				for index in indexes for step, part in enumerate(_steps_of(plans[index])) if part.checks or step == 1})
+		while todo:
+			at = min(todo)
+			part, outcome = todo.pop(at), {'removed': []}
+			one_by_one = at[0] == 1 and not part.all_beside
+			if at[0] == 2 or one_by_one and not part.gives_way:
+				max_workers = 1  # (hpcp alone from here on: what a process, or a thread that ends, loads may be among what goes)
+			if at[0] == 2 and not synced:
+				# (Each puts its names on disk when it likes: /boot must have the new kernel before / loses the old one's modules.)
+				synced = True
+				sync()
+			try:
+				ran.append((part, _apply_section(part, 1 if one_by_one else max_workers, verbose, full_hash, compare_hash, outcome), outcome))
+			except _NoRoom as e:
+				print(f'Note: the patch finds no room for {e} on {_section_root(part)}: what it deletes there goes first now')
+				# What has come stays, and what has gone is not looked for again, as another thing can have its name by now: both count as done from here on (as for
+				# the next run). A folder comes last (its times), so it stays among what is left.
+				found = check_patch_target([check.row for check in part.checks], part.target_root, compare_hash, full_hash, 1, part.metadata,
+					part.case_insensitive, tz_tolerant=part.tz_tolerant)
+				done = {check: check._replace(action='skip') for check, now in zip(part.checks, found)
+					if now.action == 'skip' != check.action and not check.row.new.startswith('d:')}
+				ops = [check.row.op for check in done]
+				ran.append((part, dict(_NONE, deleted=ops.count('D'), added=ops.count('A'), modified=ops.count('M'), skipped=-len(ops),
+					forced=sum(check.action == 'conflict' for check in done)), dict(outcome, deletes=[check.row for check in done if check.row.op == 'D'],
+					identities=_identities(part.target_root, [check.row for check in done]))))
+				todo[at] = part._replace(checks=[done.get(check, check) for check in part.checks])
+				for index in mates[at[1]]:
+					left = {check.row: check for step in range(3) if (step, index) in todo for check in todo.pop((step, index)).checks}
+					todo[1, index] = plans[index]._replace(checks=[left[check.row] for check in plans[index].checks if check.row in left])
+				continue
+			if _not_written(part, outcome['failures'], outcome['erred'], full_hash, compare_hash):
+				break
+		waiting = list(todo.values())
+		left = sum(len(_section_todo(part)) for part in waiting)
+		if left:
+			_line(f'{left} path(s) wait for a re-run, as something that goes before them could not be written\n')
+		_restore_across_sections(ran, max_workers, verbose, full_hash, compare_hash)
+		_verify_across_sections(ran, max_workers, full_hash, compare_hash)
+	finally:
+		sync()
+	summaries = {}
+	for part, summary, _ in ran:
+		whole = summaries.setdefault(part.name, dict(_NONE))
+		for key, value in summary.items():
+			whole[key] += value
+	for part in waiting:
+		if part.name in summaries:
+			summaries[part.name]['skipped'] += len(part.checks) - len(_section_todo(part))
+	return summaries, next((part.name for part, summary, _ in ran if summary['failed']), None)
+
 def _apply_section(plan, max_workers, verbose, full_hash, compare_hash, outcome=None):
 	"""Apply a checked section and verify it (with the rows the repair step restored); returns its summary.
 
@@ -11079,8 +11519,9 @@ def _apply_section(plan, max_workers, verbose, full_hash, compare_hash, outcome=
 	patch then fails loudly. What an earlier section did to a skipped row (all sections are planned before any runs) is
 	not this section's failure: the row keeps planning's entry (plan.skipped_identities), and _restore_across_sections
 	and _verify_across_sections deal with it once every section ran, as on a single section.
-	outcome: a dict that receives, for _restore_across_sections and _verify_across_sections: 'removed' (True when a
-	removal took anything away), 'restored' (the rows the repair step wrote again), 'verified' (the rows verified),
+	outcome: a dict that receives, for _apply_sections: 'erred' (whether a write or a removal said an error); for
+	_restore_across_sections and _verify_across_sections: 'removed' (what its
+	removals took away, as _apply_rows returns it), 'restored' (the rows the repair step wrote again),
 	'failures' (the A / M rows that failed the verify), 'deletes' (the D rows that passed) and 'identities' (each A / M
 	row that passed: its entry's _entry_identity right after the verify; each skipped row not verified: planning's).
 	"""
@@ -11089,8 +11530,11 @@ def _apply_section(plan, max_workers, verbose, full_hash, compare_hash, outcome=
 	skipped = [check.row for check in plan.checks if check.action == 'skip' and check.row.op != 'D']
 	# Taken right before the writes: a section's verify sees only what its own writes did.
 	before = _entry_snapshots(plan.target_root, skipped, plan.metadata, max_workers) if todo else {}
-	restored, removed = _apply_rows(todo, plan.volume_roots, plan.target_root, max_workers, verbose, full_hash,
-		forced_rows=[check.row for check in conflicts], metadata=plan.metadata, skipped=skipped)
+	errors = len(ERRORS)
+	restored, removed = _apply_rows(todo, plan.volume_roots, plan.target_root, max_workers, verbose,
+		forced_rows=[check.row for check in conflicts], metadata=plan.metadata, skipped=skipped, all_beside=plan.all_beside, places=plan.places,
+		gives_way=plan.gives_way, removed=None if outcome is None else outcome.setdefault('removed', []))
+	erred = len(ERRORS) > errors
 	restored_rows = set(restored)
 	changed = []
 	if todo:
@@ -11106,7 +11550,7 @@ def _apply_section(plan, max_workers, verbose, full_hash, compare_hash, outcome=
 		verified_rows, passed_rows = set(verified), set(passed)
 		identities = {row: plan.skipped_identities.get(row) for row in skipped if row not in verified_rows}
 		identities.update(_identities(plan.target_root, passed))
-		outcome.update(removed=bool(removed), restored=restored, verified=verified, deletes=[row for row in passed if row.op == 'D'],
+		outcome.update(erred=erred, removed=removed, restored=restored, deletes=[row for row in passed if row.op == 'D'],
 			identities=identities, failures={row for row in verified if row.op != 'D' and row not in passed_rows})
 	return {
 		'deleted': sum(1 for row in todo if row.op == 'D'),
@@ -11122,30 +11566,31 @@ def _restore_across_sections(ran, max_workers, verbose, full_hash, compare_hash)
 	"""The repair step across sections, once every section ran (or the loop stopped after a failed one).
 
 	A section's own repair step (_apply_rows) sees only its own removals, but a delete in one section can reach,
-	through a symlinked directory, an entry another section skipped as already done (a mount below the target, a
+	through a symlinked directory, an entry another section wrote (the deletions come last) or skipped as already done (a mount below the target, a
 	partition shown inside another). ran: [(plan, summary, outcome)] for the sections applied, outcome as
-	_apply_section fills it. When any of them removed anything, every one's skipped A / M rows are lstat'ed again; a
+	_apply_section fills it. Each A / M row whose entry (outcome 'identities') is one that a removal took (outcome 'removed') is lstat'ed again; a
 	missing one is written again with its own section's root, payload and metadata setting, through the guarded
 	writes _apply_rows uses (the directories of every section first), and verified. Nothing is removed: an entry of
-	another type in a skipped row's place was put there by another row, so it is left and fails that row's verify. A
-	row that failed its section's verify (outcome 'failures': already counted, a restore of its own among them) is not
-	tried again. The summaries are updated ('restored', 'skipped', 'failed'), and the outcomes ('verified',
-	'identities') for _verify_across_sections.
+	another type in such a row's place was put there by another row, so it is left and fails that row's verify. A
+	row that failed its section's verify (not among them: already counted, a restore of its own too) is not
+	tried again. The summaries are updated ('restored', 'skipped', 'failed'), and the outcomes' 'identities'
+	for _verify_across_sections.
 	"""
-	if not any(outcome.get('removed') for _, _, outcome in ran):
-		return
+	removed = {entry for _, _, outcome in ran for entry in outcome.get('removed', ()) if entry}
+	trees = tuple(entry for entry in removed if isinstance(entry, str))
 	lost = []
-	for plan, summary, outcome in ran:
-		tried = outcome.get('failures', set())
-		rows = [check.row for check in plan.checks if check.action == 'skip' and check.row.op != 'D' and check.row.path != './'
-			and check.row not in tried and not _holds_type(_key_path(plan.target_root, check.row.path), check.row.new)]
+	for plan, summary, outcome in ran if removed else ():
+		# (What another program took since, a job that was written, is not written again.)
+		rows = [row for row, identity in outcome.get('identities', {}).items() if row.path != './'
+			and (identity in removed or trees and (_real_name(_key_path(plan.target_root, row.path)) + os.sep).startswith(trees))
+			and not _holds_type(_key_path(plan.target_root, row.path), row.new)]
 		if rows:
 			lost.append((plan, summary, outcome, rows, []))
 	missing = [(plan, row) for plan, _, _, rows, _ in lost for row in rows if not os.path.lexists(_key_path(plan.target_root, row.path))]
 	if missing:
 		plan, row = missing[0]
 		example = row.path if plan.name == 'root' else f'[{plan.name}] {row.path}'
-		print(f"Restoring {len(missing)} entr{'y' if len(missing) == 1 else 'ies'} skipped as already done that a removal "
+		print(f"Restoring {len(missing)} entr{'y' if len(missing) == 1 else 'ies'} written or already done that a removal "
 			f"elsewhere in the patch took away, e.g. {_printable_path(example)}")
 	for directories in (True, False):
 		for plan, _, _, rows, written in lost:
@@ -11153,15 +11598,15 @@ def _restore_across_sections(ran, max_workers, verbose, full_hash, compare_hash)
 			batch = [row for row in rows if row.new.startswith('d:') == directories
 				and not os.path.lexists(_key_path(plan.target_root, row.path))]
 			if batch:
-				_apply_rows(batch, plan.volume_roots, plan.target_root, max_workers, verbose, full_hash, metadata=plan.metadata)
+				_apply_rows(batch, plan.volume_roots, plan.target_root, max_workers, verbose, metadata=plan.metadata, places=plan.places)
 				written.extend(batch)
 	for plan, summary, outcome, rows, written in lost:
+		skipped = {check.row for check in plan.checks if check.action == 'skip'}
 		summary['restored'] = summary.get('restored', 0) + len(written)
-		summary['skipped'] -= len(written)
+		summary['skipped'] -= sum(row in skipped for row in written)
 		passed = []
 		summary['failed'] += _verify_rows(rows, plan.target_root, compare_hash, full_hash, max_workers, plan.metadata, passed=passed,
 		tz_tolerant=plan.tz_tolerant)
-		outcome['verified'] = list(outcome.get('verified', ())) + rows
 		# A row that passed its section's verify and fails here must not be checked (and counted) again at the end.
 		identities = outcome.setdefault('identities', {})
 		for row in rows:
@@ -11175,7 +11620,7 @@ def _verify_across_sections(ran, max_workers, full_hash, compare_hash):
 	entries through a symlinked directory would go unseen; nor does a section's verify cover what an earlier section
 	did to a row it skipped (see _apply_section). On a single section the same contradictory patch fails at verify.
 	ran as for _restore_across_sections. Every D row that passed its verify is verified again (an lstat; the
-	case-only rename exception of _verify_rows still applies, with the section's verified A / M rows). Every
+	case-only rename exception of _verify_rows still applies, with all rows of the plan the section is a part of). Every
 	directory row that passed, or that its section skipped without verifying, is verified again (no hashing): a
 	directory is written in place, keeping its inode. Every other A / M row that passed, or that its section skipped
 	without verifying, is lstat'ed and verified again only when its entry (_entry_identity, recorded right after its
@@ -11185,12 +11630,13 @@ def _verify_across_sections(ran, max_workers, full_hash, compare_hash):
 	if len(ran) < 2:
 		return
 	for plan, summary, outcome in ran:
-		rows = list(outcome.get('deletes', ()))
+		brought = {row.path.rstrip('/') for row in plan.rows if row.op != 'D'}  # (what a deletion that made room made it for)
+		rows = [row for row in outcome.get('deletes', ()) if row.path.rstrip('/') not in brought]
 		rows += [row for row, identity in outcome.get('identities', {}).items()
 			if row.new.startswith('d:') or _entry_identity(_key_path(plan.target_root, row.path)) != identity]
 		if rows:
 			summary['failed'] += _verify_rows(rows, plan.target_root, compare_hash, full_hash, max_workers, plan.metadata,
-				written_rows=outcome.get('verified', ()), tz_tolerant=plan.tz_tolerant)
+				written_rows=plan.rows, tz_tolerant=plan.tz_tolerant)
 
 def _trigger_automount(mount_point):
 	"""Enter mount_point so that its automount (autofs) mounts what it stands for: a lookup through it (mount_point/.),
@@ -11241,9 +11687,8 @@ def apply_patch_tree(volume_roots, target_root, force=False, max_workers=1, verb
 	deletions and writes alike; a patch that would delete or write through a symlink leading
 	outside it is refused before anything changes, even when forced (and before any conflict prompt).
 	Only conflicts the user forced may have a whole directory tree removed.
-	An interrupted apply leaves new directories 0700 and root-owned.
-	A hard kill mid-apply can leave new directories with default metadata (it is applied
-	only after every write); the re-run then reports those A rows as conflicts and needs -fa.
+	What is new comes first, then what replaces something, then the deletions (_apply_sections), so an apply that is
+	stopped, or cannot write everything, leaves what the target had, and a re-run goes on from there.
 	Rows are planned per mount (the target's own, and each filesystem mounted below it, from
 	/proc/self/mountinfo): on FAT, exFAT or NTFS by content only (on FAT with the timezone tolerance, see states_equal), on FAT, exFAT or HFS+ (not HFSX) with
 	names matched case-insensitively (see check_patch_target). A write skipped as already done that a
@@ -11284,21 +11729,12 @@ def apply_patch_tree(volume_roots, target_root, force=False, max_workers=1, verb
 		for plan in plans:
 			_preflight_section(plan)
 		_resolve_section_conflicts(plans, force)
-		ran, stopped = [], None
-		for plan in plans:
-			outcome = {}
-			ran.append((plan, _apply_section(plan, max_workers, verbose, full_hash, compare_hash, outcome), outcome))
-			if ran[-1][1]['failed']:
-				stopped = plan.name
-				break
-		_restore_across_sections(ran, max_workers, verbose, full_hash, compare_hash)
-		_verify_across_sections(ran, max_workers, full_hash, compare_hash)
-	summaries = [summary for _, summary, _ in ran]
-	summary = {key: sum(part[key] for part in summaries) for key in summaries[0]}
+		summaries, stopped = _apply_sections(plans, max_workers, verbose, full_hash, compare_hash)
+	summary = {key: sum(part[key] for part in summaries.values()) for key in next(iter(summaries.values()))}
 	print('Patch summary: ' + ', '.join(f'{key} {value}' for key, value in summary.items()))
-	if stopped is not None and len(summaries) < len(plans):
-		eprint(f'Patch verify error: stopping: scope {stopped} failed; the filesystems mounted below were not patched; '
-			'fix the cause and re-run')
+	waiting = [plan.name for plan in plans if plan.name not in summaries and _section_todo(plan)]
+	if stopped is not None and waiting:
+		eprint(f"Patch verify error: stopping: scope {stopped} failed; not patched yet: {', '.join(waiting)}; fix the cause and re-run")
 	return summary
 
 def _probe_fs_type(device, *limits):
@@ -11578,12 +12014,8 @@ def process_load_diff_image(load_diff_image, src_paths, dest_paths, dest_image, 
 			raise RuntimeError(f'Invalid arguments: -siff needs exactly one existing target directory, got {dest_paths or src_paths}')
 		target_root = os.path.abspath(targets[0])
 		store_note = target_root != os.path.abspath(os.sep)
-	try:
-		return apply_patch_tree(volume_roots, target_root, force=force, max_workers=max_workers, verbose=verbose,
-			volume_names=volume_names, store_note=store_note)
-	finally:
-		# A directory on a filesystem someone else mounted is written to the page cache only (see apply_disk_patch).
-		_syncfs(target_root)
+	return apply_patch_tree(volume_roots, target_root, force=force, max_workers=max_workers, verbose=verbose,
+		volume_names=volume_names, store_note=store_note)
 
 def _validate_diff_args(get_diff_image, load_diff_image, force_apply, src_path, src_image, dest_paths, dest_image,
 		dd=False, remove=False, remove_extra=False, target_file_list=None, compare_file_list=False,
@@ -13132,8 +13564,9 @@ def apply_disk_patch(volume_roots, target, mount_points, loop_devices, force=Fal
 	partition to itself) stops the raw areas, boot code and identity changes not yet done, like a failed section.
 	Filesystem sections are
 	applied first (partition order, ESP last), then raw partition areas, the MBR boot code
-	and identity changes; then everything is verified. A section that fails stops the apply
-	there: later sections, raw areas, boot code and identity changes are left for a re-run.
+	and identity changes; then everything is verified. The sections come in the steps of _apply_sections.
+	One that fails stops the apply: raw areas, boot code and identity changes are left for a re-run, and
+	the next steps of all sections where something could not be written.
 	So does a raw area that cannot be written, or that does not hold the new content when read back
 	right after its write: later raw areas, the boot code and identity changes.
 	After the sections, a write one section skipped as already done that a delete in another took away
@@ -13233,31 +13666,14 @@ def apply_disk_patch(volume_roots, target, mount_points, loop_devices, force=Fal
 		for plan in plans:
 			_preflight_section(plan)
 		_resolve_section_conflicts(plans, force, extra)
-		summaries = {}
-		ran = []
-		stopped = None
 		order = sorted(plans, key=lambda plan: (layout['parts'][int(plan.name[len('part'):])]['type_guid'].upper() == _ESP_TYPE_GUID,
 			int(plan.name[len('part'):])))
-		for plan in order:
-			# A failed section (ENOSPC on the root, say) stops everything after it: the ESP, raw areas,
-			# boot code and identity changes could otherwise leave the node unbootable.
-			if stopped is None:
-				outcome = {}
-				summaries[plan.name] = _apply_section(plan, max_workers, verbose, full_hash, compare_hash, outcome)
-				ran.append((plan, summaries[plan.name], outcome))
-				if summaries[plan.name]['failed']:
-					stopped = plan.name
-		# While every section is still mounted, before any raw area is written. A restore or a final verify that
-		# fails stops the raw areas, boot code and identity changes like a failed section.
-		_restore_across_sections(ran, max_workers, verbose, full_hash, compare_hash)
-		_verify_across_sections(ran, max_workers, full_hash, compare_hash)
-		if stopped is None:
-			stopped = next((plan.name for plan, summary, _ in ran if summary['failed']), None)
+		# While every section is still mounted, before any raw area is written. A failure in one stops the raw areas, boot code and
+		# identity changes too: they could otherwise leave the node unbootable.
+		summaries, stopped = _apply_sections(order, max_workers, verbose, full_hash, compare_hash)
 		# Last mount first (see clean_up): order is the order they were applied in, plans the order they were mounted in.
+		# (A target that is live, mounted by someone else, is only bound here, and taking the bind off writes nothing: _apply_sections did.)
 		for plan in reversed(plans):
-			# A target that is live (mounted by someone else) is only bound here, and taking the bind off writes nothing; one hpcp
-			# mounted itself is written by its unmount.
-			_syncfs(plan.target_root)
 			_release_mount(plan.target_root, mount_points)
 	failed = sum(summary['failed'] for summary in summaries.values())
 	pending = [entry for entry in raw_plan if entry['action'] != 'skip'] if stopped is None else []
@@ -13338,7 +13754,7 @@ def apply_disk_patch(volume_roots, target, mount_points, loop_devices, force=Fal
 		f"identity changed {changed}, forced {summary['forced']}, failed {failed}")
 	if stopped is not None:
 		# Same category as the section's own failures (_verify_rows); a re-run skips what is done.
-		later = 'later sections, raw areas' if len(summaries) < len(plans) else 'raw areas'
+		later = 'other sections, raw areas' if len(summaries) < len(plans) else 'raw areas'
 		eprint(f'Patch verify error: stopping: section {stopped} failed; {later}, boot code and identity changes '
 			f'were not applied; fix the cause and re-run')
 	elif raw_stopped is not None:

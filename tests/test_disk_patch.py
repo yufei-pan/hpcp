@@ -917,7 +917,7 @@ def test_permissionless_filesystems_are_content_only(hpcp_mod):
 	assert not eq('d:40755:0:0:-', base, metadata=False) and not eq('?', '?', metadata=False)
 
 
-def test_content_only_section_round_trip(tmp_path, hpcp_mod, reset_hpcp_globals):
+def test_content_only_section_round_trip(tmp_path, usual_umask, hpcp_mod, reset_hpcp_globals):
 	"""Mode-only differences make no rows; apply writes content and times but no mode; verify ignores modes."""
 	hpcp_mod.HASH_SIZE = 65536
 	new, base, volume, target = (tmp_path / name for name in ('new', 'base', 'vol', 'target'))
@@ -2103,19 +2103,22 @@ def test_hand_made_case_only_rename_with_new_content_applies_on_the_esp(tmp_path
 @pytest.mark.root
 @pytest.mark.loop
 def test_failed_section_stops_before_esp_raw_boot_code_and_identity(tmp_path, hpcp_mod, reset_hpcp_globals, monkeypatch, capsys):
-	"""A root section that fails (ENOSPC, say) must not be followed by the ESP, raw areas, boot code or identity changes."""
+	"""A root section that fails (an I/O error, say) must not be followed by the ESP, raw areas, boot code or identity changes."""
 	old, new, patch = _make_patch(hpcp_mod, tmp_path)
 	target = tmp_path / 'node.img'
 	shutil.copyfile(str(old), str(target))
-	real_apply_section = hpcp_mod._apply_section
+	real_apply_section, real_copy = hpcp_mod._apply_section, hpcp_mod._copy_payload
 	applied = []
-	def failing(plan, *args):
+	def recorded(plan, *args):
 		applied.append(plan.name)
-		if plan.name == 'part3':
-			hpcp_mod.eprint('Patch verify error: M etc/os-release: simulated failure')
-			return {'deleted': 0, 'added': 0, 'modified': 1, 'skipped': 0, 'forced': 0, 'failed': 1}
 		return real_apply_section(plan, *args)
-	monkeypatch.setattr(hpcp_mod, '_apply_section', failing)
+	def failing(src, *args):
+		# (A real failure since 10.09: a step waits for what is not there, not for a count.)
+		if src.endswith('/usr/bin/tool'):
+			raise OSError(errno.EIO, os.strerror(errno.EIO))
+		real_copy(src, *args)
+	monkeypatch.setattr(hpcp_mod, '_apply_section', recorded)
+	monkeypatch.setattr(hpcp_mod, '_copy_payload', failing)
 	capsys.readouterr()
 	summary = _apply(hpcp_mod, patch, target)
 	assert applied == ['part3']
@@ -2125,7 +2128,7 @@ def test_failed_section_stops_before_esp_raw_boot_code_and_identity(tmp_path, hp
 	assert 'Section part3:' in captured.out and 'Section part1:' not in captured.out and 'Disk patch summary:' in captured.out
 	stop = [error for error in hpcp_mod.ERRORS if 'section part3 failed' in error]
 	assert len(stop) == 1 and stop[0].startswith('Patch verify error: ') and stop[0] in captured.err
-	assert 'later sections, raw areas, boot code and identity changes were not applied' in stop[0]
+	assert 'other sections, raw areas, boot code and identity changes were not applied' in stop[0]
 	with open(str(target), 'rb') as f:
 		assert f.read(14) == b'\xeb\x63OLD-BOOTCODE'
 	with _attached(target, read_only=True) as loop:
@@ -2137,7 +2140,7 @@ def test_failed_section_stops_before_esp_raw_boot_code_and_identity(tmp_path, hp
 			with open(os.path.join(esp, 'EFI', 'BOOT', 'grubx64.efi'), 'rb') as f:
 				assert f.read() == b'old-efi'
 	# Once the cause is fixed, a re-run completes the patch.
-	monkeypatch.setattr(hpcp_mod, '_apply_section', real_apply_section)
+	monkeypatch.setattr(hpcp_mod, '_copy_payload', real_copy)
 	hpcp_mod.ERRORS.clear()
 	again = _apply(hpcp_mod, patch, target)
 	assert again['failed'] == 0 and again['raw_written'] == 2 and again['identity_changed'] == 2 and hpcp_mod.ERRORS == []

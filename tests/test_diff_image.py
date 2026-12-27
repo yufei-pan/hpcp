@@ -346,7 +346,7 @@ def test_store_maps_for_a_symlinked_source_keep_the_stored_subtree(tmp_path, hpc
 	assert [row for row in rows if row.op != 'M'] == []
 
 
-def test_patch_from_a_symlinked_new_root_round_trips(trees, hpcp_mod, tmp_path):
+def test_patch_from_a_symlinked_new_root_round_trips(usual_umask, trees, hpcp_mod, tmp_path):
 	"""F2: the root directory's metadata comes from the symlink's target, not the symlink."""
 	_, base = trees
 	real = tmp_path / 'real'
@@ -624,7 +624,7 @@ def test_build_patch_tree_refuses_incomplete_payload(trees, hpcp_mod, tmp_path, 
 	assert not (vol / '.hpcp_diff' / 'manifest').exists()
 
 
-_CHANGED_WHILE_BUILT = (r'^Diff image error: 1 file\(s\) changed while the patch was built \(e\.g\. live\.log\); exclude them \(-e\) '
+_CHANGED_WHILE_BUILT = (r'^Diff image error: 1 path\(s\) changed while the patch was built \(e\.g\. live\.log\); exclude them \(-e\) '
 	r'or generate from an offline copy; patch metadata not written$')
 
 
@@ -677,7 +677,7 @@ def test_payload_check_names_every_changed_file_at_once(trees, hpcp_mod, tmp_pat
 	def change():
 		_write(new / 'b.log', 'version 2')
 		os.utime(str(new / 'a.log'), (T0 + 60, T0 + 60))
-	with pytest.raises(RuntimeError, match=r'^Diff image error: 2 file\(s\) changed while the patch was built \(e\.g\. a\.log, b\.log\); '
+	with pytest.raises(RuntimeError, match=r'^Diff image error: 2 path\(s\) changed while the patch was built \(e\.g\. a\.log, b\.log\); '
 			r'exclude them \(-e\) or generate from an offline copy; patch metadata not written$'):
 		_scan_then(hpcp_mod, new, base, tmp_path, change)
 	assert not (tmp_path / 'vol' / '.hpcp_diff').exists()
@@ -691,7 +691,7 @@ def test_payload_check_lists_ten_changed_files_and_counts_the_rest(trees, hpcp_m
 		for index in range(13):
 			_write(new / f'f{index:02}.log', 'version 2')
 	shown = ', '.join(f'f{index:02}\\.log' for index in range(10))
-	with pytest.raises(RuntimeError, match=rf'^Diff image error: 13 file\(s\) changed while the patch was built \(e\.g\. {shown} and 3 more\); '):
+	with pytest.raises(RuntimeError, match=rf'^Diff image error: 13 path\(s\) changed while the patch was built \(e\.g\. {shown} and 3 more\); '):
 		_scan_then(hpcp_mod, new, base, tmp_path, change)
 
 
@@ -715,7 +715,7 @@ def test_payload_check_reports_incomplete_and_changed_files_together(trees, hpcp
 		_write(new / 'live.log', 'version 2')
 		_write(new / 'more.log', 'version 10')
 	with pytest.raises(RuntimeError, match=r'^Diff image error: payload incomplete for 1 file\(s\), e\.g\. big\.bin; '
-			r'2 file\(s\) changed while the patch was built \(e\.g\. live\.log, more\.log\); '
+			r'2 path\(s\) changed while the patch was built \(e\.g\. live\.log, more\.log\); '
 			r'exclude them \(-e\) or generate from an offline copy; patch metadata not written$'):
 		_scan_then(hpcp_mod, new, base, tmp_path, change, monkeypatch, lambda: os.truncate(str(tmp_path / 'vol' / 'big.bin'), 1000))
 	assert not (tmp_path / 'vol' / '.hpcp_diff').exists()
@@ -757,7 +757,7 @@ def test_payload_check_runs_in_parallel_for_many_files(trees, hpcp_mod, tmp_path
 	assert not (vol / '.hpcp_diff').exists()
 
 
-def test_build_patch_tree_root_row_and_nested_symlink(trees, hpcp_mod, tmp_path):
+def test_build_patch_tree_root_row_and_nested_symlink(usual_umask, trees, hpcp_mod, tmp_path):
 	new, base = trees
 	os.chmod(new, 0o700)
 	_write(new / 'x.txt', 'x')
@@ -909,7 +909,7 @@ def test_apply_replaces_files_atomically(trees, hpcp_mod, tmp_path):
 
 @pytest.mark.parametrize('failure', ['raises', 'short'])
 def test_failed_copy_keeps_destination_and_leaves_no_temp(trees, hpcp_mod, tmp_path, monkeypatch, failure):
-	"""F1: a cp that dies mid-write (or writes the wrong size) never touches the live file."""
+	"""F1: a copy that ends mid-write (or has the wrong size) never touches the live file."""
 	new, base = trees
 	_write(new / 'mod.txt', 'new content')
 	_write(base / 'mod.txt', 'old')
@@ -917,18 +917,14 @@ def test_failed_copy_keeps_destination_and_leaves_no_temp(trees, hpcp_mod, tmp_p
 	_patch_from(hpcp_mod, new, base, [vol])
 	target = tmp_path / 'target'
 	_clone(base, target)
-	real_run = hpcp_mod.run_command_in_multicmd_with_path_check
 
-	def broken_cp(command, *args, **kwargs):
-		if command and os.path.basename(str(command[0])) == 'cp':
-			with open(command[-1], 'wb') as f:
-				f.write(b'partial')
-			if failure == 'raises':
-				raise RuntimeError('simulated cp failure')
-			return []
-		return real_run(command, *args, **kwargs)
+	def broken_copy(src_path, dest, *args):
+		with open(dest, 'wb') as f:
+			f.write(b'partial')
+		if failure == 'raises':
+			raise OSError(errno.EIO, 'simulated copy failure')
 
-	monkeypatch.setattr(hpcp_mod, 'run_command_in_multicmd_with_path_check', broken_cp)
+	monkeypatch.setattr(hpcp_mod, '_copy_payload', broken_copy)
 	summary = hpcp_mod.apply_patch_tree([str(vol)], str(target), max_workers=1)
 	assert summary['failed'] == 1
 	assert (target / 'mod.txt').read_text() == 'old'
@@ -1592,15 +1588,17 @@ def test_apply_strips_inherited_default_acl(trees, hpcp_mod, tmp_path, workers):
 	assert _temp_leftovers(target) == []
 
 
-def _break_copies(hpcp_mod, monkeypatch):
-	"""Make every apply-side copy_file call raise (max_workers=1 copies in-process); returns restore()."""
-	real = hpcp_mod.copy_file
+def _break_copies(hpcp_mod, monkeypatch, of=''):
+	"""Make every copy of an apply raise whose source ends in of; returns restore()."""
+	real = hpcp_mod._copy_payload
 
-	def broken(*args, **kwargs):
-		raise RuntimeError('simulated copy failure')
+	def broken(src_path, *args):
+		if src_path.endswith(of):
+			raise OSError(errno.EIO, 'simulated copy failure')
+		real(src_path, *args)
 
-	monkeypatch.setattr(hpcp_mod, 'copy_file', broken)
-	return lambda: monkeypatch.setattr(hpcp_mod, 'copy_file', real)
+	monkeypatch.setattr(hpcp_mod, '_copy_payload', broken)
+	return lambda: monkeypatch.setattr(hpcp_mod, '_copy_payload', real)
 
 
 def test_interrupted_copy_keeps_old_xattrs(trees, hpcp_mod, tmp_path, monkeypatch):
@@ -1623,7 +1621,7 @@ def test_interrupted_copy_keeps_old_xattrs(trees, hpcp_mod, tmp_path, monkeypatc
 	assert (target / 'm.txt').read_text() == 'new content'
 
 
-def test_directory_metadata_applied_after_files(trees, hpcp_mod, tmp_path, monkeypatch):
+def test_directory_has_its_mode_before_its_files(trees, hpcp_mod, tmp_path, monkeypatch):
 	new, base = trees
 	_write(new / 'secret' / 'f.txt', 'inside')
 	os.chmod(new / 'secret', 0o755)
@@ -1631,17 +1629,18 @@ def test_directory_metadata_applied_after_files(trees, hpcp_mod, tmp_path, monke
 	_patch_from(hpcp_mod, new, base, [vol])
 	target = tmp_path / 'target'
 	_clone(base, target)
-	real = hpcp_mod.copy_file
+	real = hpcp_mod._copy_payload
 	modes = []
 
 	def recording(*args, **kwargs):
 		modes.append(stat.S_IMODE(os.stat(target / 'secret').st_mode))
 		return real(*args, **kwargs)
 
-	monkeypatch.setattr(hpcp_mod, 'copy_file', recording)
+	monkeypatch.setattr(hpcp_mod, '_copy_payload', recording)
 	summary = hpcp_mod.apply_patch_tree([str(vol)], str(target), max_workers=1)
 	assert summary['failed'] == 0
-	assert modes and all(mode == 0o700 for mode in modes)
+	# (0700 until the end of the run before 10.09: nobody but root could enter it on a machine that runs, or after a stop.)
+	assert modes and all(mode == 0o755 for mode in modes)
 	assert stat.S_IMODE(os.stat(target / 'secret').st_mode) == 0o755
 
 
@@ -2171,7 +2170,7 @@ def test_restore_across_sections_does_not_retry_a_failed_sections_own_restore(tm
 	plan = hpcp_mod._plan_section('root', rows, [str(vol)], str(target), True, False, 1)
 	outcome = {}
 	summary = hpcp_mod._apply_section(plan, 1, False, False, True, outcome)
-	assert (outcome['removed'], outcome['restored']) == (True, [rows[1]])
+	assert (bool(outcome['removed']), outcome['restored']) == (True, [rows[1]])
 	hpcp_mod._restore_across_sections([(plan, summary, outcome)], 1, False, False, True)
 	assert (summary['restored'], summary['failed']) == (1, 1)
 	assert len([error for error in hpcp_mod.ERRORS if error.startswith('Incomplete patch')]) == 1
@@ -2435,21 +2434,21 @@ def test_apply_stops_after_a_scope_that_failed(trees, hpcp_mod, tmp_path, reset_
 	real_apply_section = hpcp_mod._apply_section
 	def apply_section(plan, *args):
 		applied.append(plan.name)
-		summary = real_apply_section(plan, *args)
-		if plan.name == 'root':
-			summary['failed'] = 1
-		return summary
+		return real_apply_section(plan, *args)
 	monkeypatch.setattr(hpcp_mod, '_apply_section', apply_section)
+	# (A real failure since 10.09: a step waits for what is not there, not for a count.)
+	_break_copies(hpcp_mod, monkeypatch, 'etc/conf')
 	summary = hpcp_mod.apply_patch_tree([str(vol)], str(target), max_workers=1)
 	assert applied == ['root'] and summary['failed'] == 1
 	assert (target / 'boot' / 'efi' / 'grub.cfg').read_text() == 'old cfg'
-	assert any(error.startswith('Patch verify error: stopping: scope root failed') for error in hpcp_mod.ERRORS)
+	assert any(error.startswith('Patch verify error: stopping: scope root failed; not patched yet: boot/efi/;') for error in hpcp_mod.ERRORS)
 
 
-def _cross_scope_move(hpcp_mod, tmp_path, new, base, into_mount):
+def _cross_scope_move(hpcp_mod, tmp_path, new, base, into_mount, more=False):
 	"""The golden moves y/f to m/x/f (into_mount) or back. Returns (volume, the deleted key, make_target):
 	make_target(name) clones the node, where y -> m/x makes both names one file. With m mounted below the target,
-	the delete applies in one scope and the add is skipped as already present in the other."""
+	the delete applies in one scope and the add is skipped as already present in the other. more: it also adds m/other,
+	and changes n/conf."""
 	moved, kept = ('m/x/f', 'y/f') if into_mount else ('y/f', 'm/x/f')
 	(new / 'y').mkdir()
 	(new / 'm' / 'x').mkdir(parents=True)
@@ -2457,9 +2456,13 @@ def _cross_scope_move(hpcp_mod, tmp_path, new, base, into_mount):
 	(base / 'm' / 'x').mkdir(parents=True)
 	_write(new / moved, 'moved')
 	_write(base / kept, 'moved')
+	if more:
+		_write(new / 'm' / 'other', 'other')
+		_write(new / 'n' / 'conf', 'new')
+		_write(base / 'n' / 'conf', 'old')
 	vol = tmp_path / 'vol'
 	rows, _ = _patch_from(hpcp_mod, new, base, [vol])
-	assert _ops(rows) == {('D', kept), ('A', moved)}
+	assert _ops(rows) == {('D', kept), ('A', moved)} | ({('A', 'm/other'), ('M', 'n/conf')} if more else set())
 
 	def make_target(name):
 		target = tmp_path / name
@@ -2500,14 +2503,14 @@ def test_skipped_write_a_delete_in_another_scope_took_away_is_restored(trees, hp
 
 
 def test_cross_scope_restore_runs_after_a_scope_that_failed(trees, hpcp_mod, tmp_path, reset_hpcp_globals, monkeypatch):
-	"""Scope m/ deletes m/x/f, which the target's own scope skipped as y/f, and then fails: the loop stops, but the
-	skipped write is still restored and the delete verified again."""
+	"""Scope m/ deletes m/x/f, which the target's own scope skipped as y/f, and then fails: the skipped write is still
+	restored and the delete verified again."""
 	new, base = trees
 	vol, _, make_target = _cross_scope_move(hpcp_mod, tmp_path, new, base, into_mount=False)
 	real_apply_section = hpcp_mod._apply_section
 	def apply_section(plan, *args):
 		summary = real_apply_section(plan, *args)
-		if plan.name == 'm/':
+		if plan.name == 'm/' and hpcp_mod._section_todo(plan):  # (its deletions: since 10.09 a section of their own)
 			hpcp_mod.eprint('Patch verify error: simulated failure')
 			summary['failed'] = 1
 		return summary
@@ -2518,6 +2521,26 @@ def test_cross_scope_restore_runs_after_a_scope_that_failed(trees, hpcp_mod, tmp
 	assert (target / 'm' / 'x' / 'f').read_text() == 'moved'
 	assert hpcp_mod.ERRORS[0] == 'Patch verify error: simulated failure'
 	assert hpcp_mod.ERRORS[1].startswith('Patch verify error: D m/x/f: expected -') and len(hpcp_mod.ERRORS) == 2
+
+
+def test_cross_scope_restore_runs_after_a_scope_that_stopped_the_run(trees, hpcp_mod, tmp_path, reset_hpcp_globals, monkeypatch,
+		capsys):
+	"""Scope m/ has room for its new file only where m/x/f stands, which the target's own scope skipped as y/f: it deletes
+	that first, and then the new file fails, which stops the run: n/conf waits. The skipped write is restored all the same."""
+	new, base = trees
+	vol, _, make_target = _cross_scope_move(hpcp_mod, tmp_path, new, base, into_mount=False, more=True)
+	monkeypatch.setattr(hpcp_mod, 'get_free_space_bytes', lambda path, *_: 0 if os.path.basename(path) == 'm' else 1 << 40)
+	real_copy = hpcp_mod._copy_payload
+	def copy(src_path, *args):
+		if src_path.endswith('other'):
+			raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+		real_copy(src_path, *args)
+	monkeypatch.setattr(hpcp_mod, '_copy_payload', copy)
+	target = make_target('target')
+	summary = _apply_on_scopes(hpcp_mod, monkeypatch, vol, target, ['m', 'n'])
+	assert (summary['deleted'], summary['restored'], summary['failed']) == (1, 1, 2)
+	assert (target / 'm' / 'x' / 'f').read_text() == 'moved' and not (target / 'm' / 'other').exists()
+	assert (target / 'n' / 'conf').read_text() == 'old' and 'wait for a re-run' in capsys.readouterr().err
 
 
 def test_writes_in_two_scopes_that_reach_one_entry_fail_at_verify(trees, hpcp_mod, tmp_path, reset_hpcp_globals, monkeypatch):
@@ -3081,7 +3104,8 @@ def test_a_skipped_row_a_forced_write_replaced_is_counted_once(trees, hpcp_mod, 
 	assert _ops(rows) == {('A', 'y/f'), ('A', 'm/x/f'), ('D', 'z'), ('A', 'm/other'), ('A', 'n/late')}
 	summary, errors = _apply_on_one_and_three_scopes(hpcp_mod, monkeypatch, vol,
 		_alias_node(tmp_path, base, lambda target: _write(target / 'm' / 'x' / 'f', 'data')), force=True)
-	assert (summary['forced'], summary['skipped'], summary['failed']) == (1, 1, 1)
+	# (z goes on both: what stands in the place of m/x/f was written without an error, so nothing waits for it.)
+	assert (summary['deleted'], summary['forced'], summary['skipped'], summary['failed']) == (1, 1, 1, 1)
 	assert len(errors) == 1 and errors[0].startswith('Patch verify error: A m/x/f: expected ') and errors[0].endswith('found l:elsewhere')
 
 
@@ -3765,7 +3789,7 @@ def _scan_and_build(hpcp_mod, new, base, tmp_path, monkeypatch, change=lambda: N
 	real = hpcp_mod._states_for_paths
 	def spy(paths, *args, **kwargs):
 		paths = list(paths)
-		hashed.extend(paths)
+		hashed.extend(path for path in paths if not os.path.isdir(path))  # (files: by root folders are read too)
 		return real(paths, *args, **kwargs)
 	monkeypatch.setattr(hpcp_mod, '_states_for_paths', spy)
 	vol = tmp_path / volume
@@ -3934,7 +3958,9 @@ def test_payload_recheck_hashes_a_metadata_change_and_keeps_the_copy(trees, hpcp
 	_write(new / 'a.txt', 'a')
 	_one_mount(hpcp_mod, monkeypatch)
 	monkeypatch.setattr(hpcp_mod, '_racy_window_ns', lambda: 0)
-	assert _scan_and_build(hpcp_mod, new, base, tmp_path, monkeypatch, lambda: os.chmod(str(new / 'a.txt'), 0o600)) == ['a.txt']
+	def chmod():  # (to the mode it has: by root another mode would stop the patch)
+		os.chmod(str(new / 'a.txt'), stat.S_IMODE(os.stat(str(new / 'a.txt')).st_mode))
+	assert _scan_and_build(hpcp_mod, new, base, tmp_path, monkeypatch, chmod) == ['a.txt']
 	assert (tmp_path / 'vol' / '.hpcp_diff' / 'manifest').exists()
 
 
@@ -3960,7 +3986,7 @@ def test_payload_recheck_uses_scan_stats_from_worker_processes(trees, hpcp_mod, 
 	_one_mount(hpcp_mod, monkeypatch)
 	monkeypatch.setattr(hpcp_mod, '_racy_window_ns', lambda: 0)
 	assert _scan_and_build(hpcp_mod, new, base, tmp_path, monkeypatch, max_workers=2) == []
-	with pytest.raises(RuntimeError, match=r'^Diff image error: 1 file\(s\) changed while the patch was built \(e\.g\. many/f007\.txt\)'):
+	with pytest.raises(RuntimeError, match=r'^Diff image error: 1 path\(s\) changed while the patch was built \(e\.g\. many/f007\.txt\)'):
 		_scan_and_build(hpcp_mod, new, base, tmp_path, monkeypatch, lambda: _write(new / 'many' / 'f007.txt', 'FILE 007'),
 			max_workers=2, volume='vol2')
 
@@ -3978,6 +4004,26 @@ def test_payload_recheck_through_a_symlinked_new_root(trees, hpcp_mod, tmp_path,
 		_scan_and_build(hpcp_mod, link, base, tmp_path, monkeypatch, lambda: _write(new / 'live.log', 'version 2'), volume='vol2')
 
 
+def _read_again(hpcp_mod, monkeypatch):
+	"""The list that receives the payload's copies of files as _check_payload reads them again (by root it reads those of folders too)."""
+	read, checking = [], []
+	real_states, real_check = hpcp_mod._states_for_paths, hpcp_mod._check_payload
+	def states(paths, *args, **kwargs):
+		paths = list(paths)
+		if checking:
+			read.extend(path for path in paths if not os.path.isdir(path))
+		return real_states(paths, *args, **kwargs)
+	def check(*args, **kwargs):
+		checking.append(True)
+		try:
+			return real_check(*args, **kwargs)
+		finally:
+			checking.pop()
+	monkeypatch.setattr(hpcp_mod, '_states_for_paths', states)
+	monkeypatch.setattr(hpcp_mod, '_check_payload', check)
+	return read
+
+
 def test_directory_source_generation_passes_the_scan_to_the_payload_check(trees, hpcp_mod, tmp_path, monkeypatch):
 	"""process_get_diff_image hands compute_changes' scan to build_patch_tree (without it every copy is read again)."""
 	new, base = trees
@@ -3989,14 +4035,7 @@ def test_directory_source_generation_passes_the_scan_to_the_payload_check(trees,
 	monkeypatch.setattr(hpcp_mod, 'create_image', lambda *args, **kwargs: [str(vol)])
 	_one_mount(hpcp_mod, monkeypatch)
 	monkeypatch.setattr(hpcp_mod, '_racy_window_ns', lambda: 0)
-	rechecked = []
-	real = hpcp_mod._states_for_paths
-	def spy(paths, *args, **kwargs):
-		paths = list(paths)
-		if kwargs.get('read_xattrs', True) is False:
-			rechecked.extend(paths)
-		return real(paths, *args, **kwargs)
-	monkeypatch.setattr(hpcp_mod, '_states_for_paths', spy)
+	rechecked = _read_again(hpcp_mod, monkeypatch)
 	out = str(tmp_path / 'p.img')
 	assert hpcp_mod.process_get_diff_image([str(new)], None, [str(base)], None, out, [], [], max_workers=1) == out
 	assert rechecked == [] and (vol / '.hpcp_diff' / 'manifest').exists()
@@ -4013,14 +4052,7 @@ def test_image_source_payload_is_not_read_again(trees, hpcp_mod, tmp_path, monke
 	image = str(tmp_path / 'new.img')
 	rc = hpcp_mod.hpcp([str(new)], dest_image=image, single_thread=True, max_workers=1, batch=True, do_not_remove_files_while_listing=True)
 	assert rc in (None, 0)
-	rechecked = []
-	real = hpcp_mod._states_for_paths
-	def spy(paths, *args, **kwargs):
-		paths = list(paths)
-		if kwargs.get('read_xattrs', True) is False:
-			rechecked.extend(paths)
-		return real(paths, *args, **kwargs)
-	monkeypatch.setattr(hpcp_mod, '_states_for_paths', spy)
+	rechecked = _read_again(hpcp_mod, monkeypatch)
 	out = str(tmp_path / 'patch.img')
 	with _mount_session(hpcp_mod) as (mount_points, loop_devices):
 		assert hpcp_mod.process_get_diff_image([], [image], [str(base)], None, out, mount_points, loop_devices, max_workers=1) == out
@@ -4418,7 +4450,7 @@ def test_full_hash_patches_hash_every_payload_copy_again(trees, hpcp_mod, tmp_pa
 	real = hpcp_mod._states_for_paths
 	def spy(paths, *args, **kwargs):
 		paths = list(paths)
-		hashed.extend(paths)
+		hashed.extend(path for path in paths if not os.path.isdir(path))  # (files: by root folders are read too)
 		return real(paths, *args, **kwargs)
 	monkeypatch.setattr(hpcp_mod, '_states_for_paths', spy)
 	hpcp_mod.build_patch_tree(rows, str(new), [str(vol)], hpcp_mod.make_patch_meta(rows, 'n', 'b', 'root', full_hash=True),
@@ -4446,7 +4478,7 @@ def test_full_hash_patches_catch_a_copy_damaged_after_the_copy(trees, hpcp_mod, 
 		os.utime(str(vol / 'a.txt'), ns=(st.st_atime_ns, st.st_mtime_ns))
 		return result
 	monkeypatch.setattr(hpcp_mod, 'copy_file_list_parallel', damaging_copy)
-	with pytest.raises(RuntimeError, match=r'^Diff image error: 1 file\(s\) changed while the patch was built \(e\.g\. a\.txt\)'):
+	with pytest.raises(RuntimeError, match=r'^Diff image error: 1 path\(s\) changed while the patch was built \(e\.g\. a\.txt\)'):
 		hpcp_mod.build_patch_tree(rows, str(new), [str(vol)], hpcp_mod.make_patch_meta(rows, 'n', 'b', 'root', full_hash=True),
 			max_workers=1, scan=scan)
 	assert not (vol / '.hpcp_diff' / 'manifest').exists()
@@ -4495,7 +4527,7 @@ def test_full_marked_copies_are_hashed_again_without_fh(trees, hpcp_mod, tmp_pat
 	real = hpcp_mod._states_for_paths
 	def spy(paths, *args, **kwargs):
 		paths = list(paths)
-		hashed.extend(paths)
+		hashed.extend(path for path in paths if not os.path.isdir(path))  # (files: by root folders are read too)
 		return real(paths, *args, **kwargs)
 	monkeypatch.setattr(hpcp_mod, '_states_for_paths', spy)
 	hpcp_mod.build_patch_tree(rows, str(new), [str(vol)], hpcp_mod.make_patch_meta(rows, 'n', 'b', 'root'), max_workers=1, scan=scan)
@@ -4580,7 +4612,7 @@ def test_payload_source_deleted_before_the_copy_is_diagnosed(trees, hpcp_mod, tm
 	vol.mkdir()
 	rows = _changes(hpcp_mod, new, base)
 	os.unlink(str(new / 'rotated.log'))
-	with pytest.raises(RuntimeError, match=r'^Diff image error: 1 file\(s\) changed while the patch was built \(e\.g\. rotated\.log\)'):
+	with pytest.raises(RuntimeError, match=r'^Diff image error: 1 path\(s\) changed while the patch was built \(e\.g\. rotated\.log\)'):
 		hpcp_mod.build_patch_tree(rows, str(new), [str(vol)], hpcp_mod.make_patch_meta(rows, 'n', 'b', 'root'), max_workers=2)
 	assert (vol / 'stays.txt').read_text() == 'stays'
 	assert not (vol / '.hpcp_diff').exists()

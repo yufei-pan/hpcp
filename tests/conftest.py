@@ -230,6 +230,14 @@ def scan_mode(request, monkeypatch):
 
 
 @pytest.fixture
+def usual_umask():
+	"""For a test that reads the modes of what it makes. Named before trees in the arguments: trees makes folders too."""
+	mask = os.umask(0o022)
+	yield
+	os.umask(mask)
+
+
+@pytest.fixture
 def hpcp_mod():
 	return hpcp
 

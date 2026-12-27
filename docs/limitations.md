@@ -53,14 +53,14 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 ### What SIGKILL, Ctrl-\ (SIGQUIT) or a power cut leaves behind
 - **Kind:** known limitation.
 - **What the operator sees:** hidden names of hpcp's own, which can be deleted; no data is affected:
-  - `.hpcp_tmp_` and 16 hex digits, beside the file it was to replace, which keeps its old copy whole: a rewrite on the beside route (every one with `-wb`; by default a file with other names, one that cannot be opened for writing, or a FIFO, socket, device node or link at the landing; in a root run the copy of a set-ID or capability source, and on an NFS export with `root_squash` a changed file of another user's) and a `-siff` apply's files. `-fl LIST` leaves its unfinished list beside `LIST`, as `.hpcp_tmp_` and 32 hexadecimal digits. A default rewrite in place leaves no such file (see "What a rewrite in place costs, as with plain `cp`").
+  - `.hpcp_tmp_` and 16 hex digits, beside the file it was to replace, which keeps its old copy whole: a rewrite on the beside route (every one with `-wb`; by default a file with other names, one that cannot be opened for writing, or a FIFO, socket, device node or link at the landing; in a root run the copy of a set-ID or capability source, and on an NFS export with `root_squash` a changed file of another user's) and a `-siff` apply's files and new folders: a killed apply can leave a hidden new version of every file that it was replacing, set-ID programs with their bits among them, which no later update replaces, up to a copy of each (890 copies, 220 MB, on one machine; delete them: `find DIR -name '.hpcp_tmp_*' -delete`), and an empty hidden folder where it was making one, which take room until they are deleted, from the next run too: on a full disk they can keep the next runs from fitting until then. `find DIR -name '.hpcp_tmp_*'` finds them (DIR: where the patch was applied). `-fl LIST` leaves its unfinished list beside `LIST`, as `.hpcp_tmp_` and 32 hexadecimal digits. A default rewrite in place leaves no such file (see "What a rewrite in place costs, as with plain `cp`").
   - `.hpcp-case-probe-PID-uuid`, a directory that is empty or holds empty directories (sometimes two such), in a destination directory that it was asking about two names, or, for a move that renames a file within one directory (`hpcp out/ONE -d out/OTHER -rf`), in that source directory.
   - `.hpcp-owner-probe-`, an empty file of a root run, in a destination directory.
 
   A rerun leaves them there; `-rme` with a directory source removes one in the destination as an extra. SIGINT, SIGTERM and SIGHUP leave none of them, but on Windows, which cannot hold a signal back, a Ctrl-C at that moment can leave the probe.
 - **Why:** SIGKILL cannot be handled. A rewrite that keeps the old copy whole needs the new one under another name until it is, and the only way to ask a directory about two names is to make them. Ctrl-\ is left without a handler on purpose: it is the way out of a run that is stuck (see "A stopped run waits for a worker whose file operation never returns"), so it must not wait for a cleanup.
 - **Revisit when:** an operator reports finding one.
-- **Approved:** the probe 2026-11-06, the user chose "Known limitation (Recommended)", widened 2026-11-13: the user chose "Add the Windows clause (Recommended)", and 2026-12-25 by chief's decision C1357 (not the user's words; the user may reverse it with "a killed run must leave no owner probe behind"); the temporary file 2026-11-08, the user chose "Approve (Recommended)", widened to Ctrl-\ (SIGQUIT) 2026-11-09, the user chose "Approve (Recommended)" ("Ctrl-\ stays an instant exit"), narrowed that day (9.86) to the beside route, which is no longer every rewrite, and widened 2026-12-25 by chief's decision C1357 (not the user's words; the user may reverse it with "a killed run must leave no temporary file"). Joined from two entries on 2026-12-25.
+- **Approved:** the probe 2026-11-06, the user chose "Known limitation (Recommended)", widened 2026-11-13: the user chose "Add the Windows clause (Recommended)", and 2026-12-25 by chief's decision C1357 (not the user's words; the user may reverse it with "a killed run must leave no owner probe behind"); the temporary file 2026-11-08, the user chose "Approve (Recommended)", widened to Ctrl-\ (SIGQUIT) 2026-11-09, the user chose "Approve (Recommended)" ("Ctrl-\ stays an instant exit"), narrowed that day (9.86) to the beside route, which is no longer every rewrite, and widened 2026-12-25 by chief's decision C1357 (not the user's words; the user may reverse it with "a killed run must leave no temporary file"). Joined from two entries on 2026-12-25. Widened 2026-12-26 to a patch's new folders and to a new version of every file that it was replacing, by chief's decisions C1556 and C1564 (not the user's words; the user may reverse them with "Q23 again"); that set-ID programs are among them, for 10.09 alone, by C1621, 2026-12-27 (not the user's words; to undo: "hold 10.09 until such copies get their bits at the rename").
 
 ### Windows: nothing is fsynced
 - **Kind:** known limitation.
@@ -124,14 +124,15 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Revisit when:** an operator needs that mount option.
 - **Approved:** 2026-11-10, the user chose "Approve both as KLs (Recommended)". The user did not ask for it explicitly; the 9.84 review found it.
 
-### An early stop can print a traceback that means nothing (seen on Python 3.6 and 3.7)
+### An early stop can print a traceback that means nothing
 - **Kind:** known limitation.
-- **What the operator sees:** a Ctrl-C, SIGTERM or SIGHUP soon after the start now and then prints a traceback, while the run stops as it should: 130 for Ctrl-C, its cleanup done, nothing lost. Two blocks:
+- **What the operator sees:** a Ctrl-C, SIGTERM or SIGHUP soon after the start now and then prints a traceback, while the run stops as it should: 130 for Ctrl-C, its cleanup done, nothing lost. Three blocks:
   - `Exception ignored in: <...>`, ending in hpcp's `_stop` at `raise KeyboardInterrupt`: Python 3.6 and 3.7 only (EL7's and EL8's own is 3.6), about 1 early stop in 2,000 (9.86: 1 in 100);
-  - a worker's `Process Process-2:`, ending in `EOFError: Ran out of input`, under the forkserver or spawn start method: seen on 3.6 only (hpcp's default there is fork, so only where a program sets another), 4 times in 10,800 early stops of 9.87 and 9.88, and rarer since 9.90, by an amount not measured. Its cause does not end with 3.7: the pool reads its jobs the same way in every later Python, and Python 3.14 starts workers by forkserver on Linux. The early-stop test has not seen it there, and fails if it does; on 3.6 and 3.7 it accepts these two blocks and no other.
-- **Why:** the first: Python before 3.8 has no `sys.unraisablehook`, and prints a raise in code it runs as an object goes (a weakref callback, a `__del__`, a generator the collector closes) itself. hpcp only records a stop that lands in the ones it can tell, but a generator the collector closes looks like one being iterated, and filtering stderr would be a part that can fail in new ways. The second: a stop handled in the instant after a read returns, before Python stores its bytes, cannot be told from one that consumed nothing (an aimed probe of 9.90 still lost a job's length there in 184 of 200 trials on 3.14 and 145 of 200 on 3.6), and the next worker reads the job's first bytes as its length. A full close would wrap the pool's queue read: more monkeypatching of multiprocessing.
-- **Revisit when:** either is seen on Python 3.8 or later, an operator reports one, or hpcp drops Python 3.6 and 3.7.
-- **Approved:** the first 2026-11-10, the user chose "KL below Python 3.8 (Recommended)"; the second 2026-11-12, the user chose "Known limitation below 3.8 (Recommended)". The user did not ask for them explicitly; reviews of 9.87 and 9.88 found them.
+  - a worker's `Process Process-2:`, ending in `EOFError: Ran out of input`, on any Python: on 3.6 under the forkserver or spawn start method (hpcp's default there is fork, so only where a program sets another), 4 times in 10,800 early stops of 9.87 and 9.88, and rarer since 9.90, by an amount not measured; and once in 40 early stops on 3.14 under fork (2026-12-26). The pool reads its jobs the same way in every Python. The early-stop test accepts the first block on 3.6 and 3.7, this one and the third on every Python, and no other.
+  - `Exception ignored in: <Finalize object, dead>` (3.14: `Exception ignored while calling weakref callback ...`), ending in `AttributeError: 'Finalize' object has no attribute '_key'`, with a warning on a leaked semaphore: on any Python where workers are not forked (spawn or forkserver: macOS, and Linux from 3.14 on), seen once in 40 early stops on macOS with 3.9.6.
+- **Why:** the first: Python before 3.8 has no `sys.unraisablehook`, and prints a raise in code it runs as an object goes (a weakref callback, a `__del__`, a generator the collector closes) itself. hpcp only records a stop that lands in the ones it can tell, but a generator the collector closes looks like one being iterated, and filtering stderr would be a part that can fail in new ways. The second: a stop handled in the instant after a read returns, before Python stores its bytes, cannot be told from one that consumed nothing (an aimed probe of 9.90 still lost a job's length there in 184 of 200 trials on 3.14 and 145 of 200 on 3.6), and the next worker reads the job's first bytes as its length. A full close would wrap the pool's queue read: more monkeypatching of multiprocessing. The third: the stop lands between two lines of Python's own `multiprocessing`, after `Finalize.__init__` has made its weak reference and before it has its key, as the run makes a lock; to end it hpcp would hold stops back around every start that module makes.
+- **Revisit when:** an operator reports one, the first is seen on Python 3.8 or later, or hpcp drops Python 3.6 and 3.7. For the third: an operator reports one.
+- **Approved:** the first 2026-11-10, the user chose "KL below Python 3.8 (Recommended)"; the second 2026-11-12, the user chose "Known limitation below 3.8 (Recommended)". The user did not ask for them explicitly; reviews of 9.87 and 9.88 found them. The second on every Python: chief's decision C1564, 2026-12-26 (not the user's words; the user may reverse it with "wrap the pool's read"). The third: chief's decision C1583, 2026-12-27 (not the user's words; the user may reverse it with "hold stops back while the pool starts").
 
 ### A stopped run waits for a worker whose file operation never returns
 - **Kind:** known limitation.
@@ -226,12 +227,12 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Revisit when:** an operator runs hpcp as root, with /proc unmounted, into trees other users write. The route then, on kernel 6.6 and later: an `O_PATH` descriptor and the `AT_EMPTY_PATH` calls (never an open for reading of a FIFO); a device node's and a socket's xattrs have no descriptor there.
 - **Approved:** the node's mode 2026-11-10, the user chose "Approve as KL (Recommended)"; the rest 2026-11-24, chief's decision C227, "(a) known limitation, folded into the no-/proc entries" (not the user's words; the user may reverse it). The user asked for none of them; the 9.88 plan and a review of 9.88 found them. Joined from two entries on 2026-12-24.
 
-### `-siff`'s patch apply writes below its target by path
+### `-siff`'s patch apply follows a link that is there before its check
 - **Kind:** known limitation.
-- **What the operator sees:** a root `-siff` apply whose patch has rows below a directory another user may write: if that user swaps the directory for a link between hpcp's look (`_unsafe_parent`) and the write, a file the patch names is written (with the patch's content, never the other user's), or a file or an empty directory that a `D` row names is removed, where the link leads (verify reports it, 246). The target itself, the trees `-fa` removes and a directory's owner, mode, xattrs and times go by descriptors since 10.06. With `-d /`, a link that user put there before the run is followed wherever it leads inside the system, by the apply's own rule: it follows a link that resolves inside the target, on purpose. Regular copies are not affected: they go through the directories hpcp holds (9.88).
-- **Why:** the user set the race fixes' scope on 2026-10-12 (the 9.72 spec, "Decisions (made with the user)", item 2: "Race fix scope. Forced removals only. Ordinary writes keep the documented race."). The door the 9.88 plan asked for (one that follows such a link once and holds what it reached) would not close the `-d /` case, and golden-image patches write where users cannot.
-- **Revisit when:** an operator applies patches as root to trees with rows below directories other users write. The route then: every write of the apply through the copy's door from the pinned target root, refusing a link met on the way (about ten call sites and the pool's workers; `-d /` still follows a link put there before the run).
-- **Approved:** chief's decision C225, 2026-11-24 (the user made the chief session their desk on 2026-11-14 and let it decide where it judges they would pick the option nine times in ten; not the user's words, and the user may reverse it; the question as asked is in docs/progress.md's history): "(a) known limitation, as you picked on 2026-10-12". The user did not ask for it; the 9.88 plan reopened it as a deferral, and the 9.97 design check asked. Widened: chief's decision C1357, 2026-12-25 (not the user's words; the user may reverse it with "a patch must not remove anything outside its target").
+- **What the operator sees:** a root `-siff` apply follows a link that another user put on the way before the run, wherever it leads inside the target (with `-d /`: inside the system), on purpose: what the patch adds lands there, with the patch's content, owner and mode, and what it deletes goes there. A link put there once the check is done is not followed: that path is left, with an error (246). Another real folder that the user moves to such a name meanwhile is taken for the one that was checked: files are written and deleted in it, and it gets an owner and a mode only where it has ones that the patch knows for that name, or the path was applied by force. A hidden copy can stay in a folder that is moved during the run. Regular copies are not affected: they go through the directories hpcp holds (9.88).
+- **Why:** the apply follows a link that resolves inside the target on purpose, and golden-image patches write where users cannot. The user set the race fixes' scope on 2026-10-12 (the 9.72 spec, "Decisions (made with the user)", item 2: "Race fix scope. Forced removals only. Ordinary writes keep the documented race.").
+- **Revisit when:** an operator applies patches as root to trees with rows below directories other users write, and is hit by it.
+- **Approved:** chief's decision C225, 2026-11-24 (the user made the chief session their desk on 2026-11-14 and let it decide where it judges they would pick the option nine times in ten; not the user's words, and the user may reverse it; the question as asked is in docs/progress.md's history): "(a) known limitation, as you picked on 2026-10-12". The user did not ask for it; the 9.88 plan reopened it as a deferral, and the 9.97 design check asked. Widened: chief's decision C1357, 2026-12-25 (not the user's words; the user may reverse it with "a patch must not remove anything outside its target"). Narrowed in 10.09, where the writes and deletions go by the directory that is held: chief's decisions C1618 and C1622, 2026-12-27 (not the user's words).
 
 ### A move's directory fsyncs go by path
 - **Kind:** known limitation.
@@ -319,13 +320,13 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Kind:** deferred.
 - **What the operator sees:** `-cfl`, `-dfl` and `-diff` say nothing of a file above 64 KiB that was written again a second or two later with the same size and the same last 64 KiB, where times are whole seconds; a patch made so lacks the change. With `-fh` it is there. A copy reads such files to their end, and so does a move before it removes the source, but not onto a FAT that is mounted here. 10.05 does the same.
 - **Why:** each side is noted by itself (size, time, the hash of its end) before the two are compared.
-- **Revisit when:** 10.09.
+- **Revisit when:** 10.10.
 
 ### A root run can fail in a read-only folder that belongs to the user a server maps root to
 - **Kind:** deferred.
 - **What the operator sees:** on an NFS export with `root_squash`, a root run that copies what a root run put there before (the folders belong to that user, `nobody` say, at both ends) can fail with `Permission denied` for the files of a folder of mode 0555 (190 or 193; a move removes nothing). Way out: give the source's folders owner write first (`chmod -R u+w`), or copy from the original. 10.05 does the same.
 - **Why:** what a server makes of root is asked where an owner cannot be given, and here there is none to give.
-- **Revisit when:** 10.09.
+- **Revisit when:** 10.10.
 
 ### An exclude with a `*` that fits a folder above the source leaves everything out
 - **Kind:** known limitation.
@@ -341,17 +342,31 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Revisit when:** somebody loses a backup by it.
 - **Approved:** 2026-12-26, chief's decision C1500 (not the user's words). The user did not ask for it. To undo: "match patterns from the source's own root on".
 
+### An exclude with a `..` behind a link and a `*`
+- **Kind:** known limitation.
+- **What the operator sees:** `-e "/x/l/../*.tmp"` (`l` a link) leaves files out by both readings of the `..`, so a copy can lack some. Write the path without `..`.
+- **Why:** a source and a destination read such a `..` differently, and the pattern does not say which it means.
+- **Revisit when:** somebody loses a copy by it.
+- **Approved:** 2026-12-26, chief's decision C1556 (not the user's words). The user did not ask for it. To undo: "Q21 again".
+
+### A mirror keeps an extra FIFO, socket or device node
+- **Kind:** known limitation.
+- **What the operator sees:** it stays, with its folder, a line names it, and the exit code is 0. `rm` it.
+- **Why:** hpcp copies none that it meets in a tree, so it cannot tell an extra one without listing them on both sides.
+- **Revisit when:** somebody needs it.
+- **Approved:** 2026-12-26, chief's decision C1556 (not the user's words). The user did not ask for it. To undo: "Q22 again".
+
 ### `-si` with a pattern with a `*` that fits `/tmp`
 - **Kind:** deferred.
 - **What the operator sees:** `-e 'tmp*'` or `-e '/tmp/*'` with `-si` leaves everything out, with exit code 0, as the image is mounted below `/tmp` for the run: leave such a pattern out there. 10.05 does the same.
 - **Why:** patterns are matched against the path that hpcp reads from.
-- **Revisit when:** 10.09, for what hpcp mounts itself.
+- **Revisit when:** 10.10, for what hpcp mounts itself.
 
 ### Some rare ways to write a source or an exclude are not read as the copy reads them
 - **Kind:** deferred.
-- **What the operator sees:** a relative source that ends in `/.` or `/..` (`hpcp x/src/. -d base/ -cfl`) shows everything as added and as deleted; write `x/src/`. `hpcp /x/src -fl LIST -e /x/src/` writes an empty list and exits 0, where the copy leaves the folder out of others, not out of itself; leave that exclude out. A pattern with both a `..` and a `*` (`/x/l/../*.tmp`, `l` a link) is held against the place that `..` leads to as well, so it can leave out more. In 10.05 the first is the same; the second needed the pattern without its slash.
+- **What the operator sees:** a relative source that ends in `/.` or `/..` (`hpcp x/src/. -d base/ -cfl`) shows everything as added and as deleted; write `x/src/`. `hpcp /x/src -fl LIST -e /x/src/` writes an empty list and exits 0, where the copy leaves the folder out of others, not out of itself; leave that exclude out. In 10.05 the first is the same; the second needed the pattern without its slash.
 - **Why:** a source keeps its spelling in the lists it gives, and each of these needs a rule of its own.
-- **Revisit when:** 10.09.
+- **Revisit when:** 10.10.
 
 ### An exclude that is a path to a link keeps the link, not what it leads to
 - **Kind:** known limitation.
@@ -392,10 +407,55 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Kind:** deferred.
 - **What the operator sees:** `hpcp -si IMG -d out/` of a btrfs image whose default subvolume is not the top one (openSUSE) copies what a plain mount shows: the other subvolumes (`/home` and `/var` among them) are missing, with exit code 0. `-dd -diff` says when it compares one subvolume only. 10.06 does the same. Way out: mount the image from its top and copy that: `mount -o ro,subvolid=5 IMG DIR`, or for an image with a partition table `losetup -rfP --show IMG`, then `mount -o ro,subvolid=5 /dev/loopNpM DIR` on its btrfs partition.
 - **Why:** `-si` mounts the image as a plain mount shows it, so its files land by their paths there.
-- **Revisit when:** 10.09: the run says so.
+- **Revisit when:** 10.10: the run says so.
 
 ### `-di` and `-siff` onto an image that is there, in a folder that others can write in
 - **Kind:** deferred.
 - **What the operator sees:** a root run that writes into an image that is there (`-di`, `-siff`) goes by its name until the image is attached, so in a folder where another user may write it is not safe from that user. The same holds for a link that has an image's name when a run begins: it is followed. 10.06 does the same. Way out: keep images in a folder that only you can write in.
 - **Why:** a new image, and one that `-dd` writes, are written by the file that the run holds; an image that is there still needs that on its own route.
-- **Revisit when:** 10.09.
+- **Revisit when:** 10.10.
+
+### A patch stopped between a changed folder's owner and its mode is a conflict on the next run
+- **Kind:** deferred.
+- **What the operator sees:** a `-siff` apply that changes a folder that stays (its owner first, then its mode and xattrs) and is stopped or killed in between, or cannot set one of them, leaves it between the two: the next run lists that folder as a conflict, and `-fa` applies the patch. 10.07 does the same.
+- **Why:** the check takes a folder as the patch's old state or its new one, nothing between.
+- **Revisit when:** 10.10.
+
+### A folder that becomes a file is gone where that file cannot be written
+- **Kind:** deferred.
+- **What the operator sees:** a patch that turns a folder into a file removes the folder before it writes the file: where that write fails (no room, an I/O error), the run ends 246 and nothing is at the name until a run that can write it. 10.07 does the same.
+- **Why:** a rename cannot put a file where a folder is, and the folder goes before the copies are made.
+- **Revisit when:** 10.10.
+
+### A patch onto a nearly full filesystem that is mounted twice
+- **Kind:** known limitation.
+- **What the operator sees:** where a filesystem is mounted twice at or below the target (btrfs subvolumes, say `/` and `/home`) and is nearly full, the patch can end with an error (246), what it would delete there is gone or stays, and each re-run ends the same: where only a file that it makes smaller frees the room for the rest, or where the new files of `/home` take the room that a file of `/` needs and only what it deletes in `/home` would give it back. 10.08 applied both. Way out: free some room by hand, and run it again.
+- **Why:** what is new comes first on every filesystem of the patch, before anything is replaced, and the two mounts are two of them.
+- **Revisit when:** somebody meets it.
+- **Approved:** 2026-12-27, chief's decision C1597 (not the user's words); the second case by C1619, the same day. The user did not ask for it. To undo: "hpcp: 10.08's order on a filesystem mounted twice".
+
+### A patch made on a machine without SELinux, applied to one that enforces it
+- **Kind:** known limitation.
+- **What the operator sees:** such a patch carries no labels, so what it brings lacks the ones that the policy names: a login by an `authorized_keys` that it brought can be refused, as in every version. A new folder has the type of the folder above it (`/root/.ssh`: `admin_home_t`), where 10.08 gave it its own (`ssh_home_t`), so a key that is written there later is refused too. A patch made on a machine with SELinux gives every file and folder the label of its source. Way out: `restorecon -R` on what the patch brought.
+- **Why:** a new folder is made under a hidden name, with its owner and mode, and renamed when it is right, and the policy goes by the name at the making.
+- **Revisit when:** somebody patches such machines from one without SELinux.
+- **Approved:** 2026-12-27, chief's decision C1609 (not the user's words). The user did not ask for it. To undo: "give each new folder the label by its final name".
+
+### A killed patch leaves hidden copies of set-ID programs with their bits
+- **Kind:** deferred.
+- **What the operator sees:** after a SIGKILL or a power cut in the middle of a `-siff` apply, the hidden new versions that it leaves (`.hpcp_tmp_...`) have the set-ID bits of the programs that they were to replace; 10.08 left fewer such copies. Delete them: `find DIR -name '.hpcp_tmp_*' -delete`. A run that is stopped (Ctrl-C, SIGTERM) leaves none.
+- **Why:** all that a patch replaces is copied beside the old files first, each with its whole mode, and then renamed.
+- **Revisit when:** 10.10: a copy notes the mode that it ended with, waits without the bits, and its rename gives back exactly that.
+
+### A copy that fails prints a line for every file that waits for it
+- **Kind:** deferred.
+- **What the operator sees:** where a file that a patch replaces cannot be copied beside the old one, none that it replaces is renamed, and the verify prints an error for each of them (one I/O error among 300 files: 299 lines more). The cause stands before them, and in the last line of the run.
+- **Why:** the verify reads every path of the step, whether it was written or held back.
+- **Revisit when:** 10.10: one line with their number.
+
+### A patch that is stopped or killed while there is too little room can leave a machine that does not start
+- **Kind:** known limitation.
+- **What the operator sees:** where what a patch brings does not fit beside the old, its files take their places one at a time, or, where a write finds no room, the deletions go first (a `Note` says so). If the run then is stopped or killed, loses power or cannot write a file, no program may start on that machine, for example where the patch brings another C library. Left alone it ended whole on running systems with 5 MB free, and with 2 MB in all runs but one, which 10.08 fails too; other programs failed for some milliseconds meanwhile. 10.08 could leave such a machine without any kill, and with room enough. Way out: start it from another system and run the patch again on its disk. To avoid it, make room before you apply.
+- **Why:** a disk that cannot hold old and new at once has a moment with neither, and a refusal would turn away patches that 10.08 applies.
+- **Revisit when:** somebody meets it.
+- **Approved:** 2026-12-27, chief's decision C1616 (not the user's words); that a stop does it too by C1622, the same day. The user did not ask for it. To undo: "refuse a patch that brings another C library where there is too little room".

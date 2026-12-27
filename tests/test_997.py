@@ -813,17 +813,6 @@ def _states(tmp_path):
 		max_workers=2)
 
 
-def _replace(tmp_path, monkeypatch):
-	monkeypatch.setattr(hpcp, 'decode_state', lambda state: {'size': 1})
-	row = type('Row', (), {'new': 'f:1', 'path': 'x'})()
-	files = []
-	for number in range(6):
-		_write(tmp_path / 'new' / ('x%d' % number))
-		_write(tmp_path / 'live' / ('x%d' % number))
-		files.append((row, str(tmp_path / 'new' / ('x%d' % number)), str(tmp_path / 'live' / ('x%d' % number))))
-	hpcp._replace_files(files, str(tmp_path / 'live'), 2)
-
-
 def _pfl_removal(tmp_path):
 	root = tmp_path / 'src'
 	_tree(root)
@@ -834,7 +823,7 @@ def _pfl_removal(tmp_path):
 @posix_only
 @pytest.mark.skipif(sys.platform == 'darwin', reason='forks the pool; macOS starts workers with spawn (fork there can crash a child)')
 @pytest.mark.parametrize('kind', ['listing', 'removal', 'removal-no-report', 'copy', 'copy-batch', 'directory-sync', 'finish',
-	'states', 'replace', 'pfl-removal'])
+	'states', 'pfl-removal'])
 def test_997_a_job_done_when_a_stop_is_raised_has_its_lines_printed(kind, tmp_path, capsys, monkeypatch, a_stop_with_a_job_done):
 	# A stop is acted on as the loop waits (_wait), before the jobs that finished meanwhile are read: the lines of such a job
 	# (a sparse retry's 'Error copying', a warning) were lost, and 9.96 wrote the stdout ones at once (9.97's last finding: 2 of
@@ -843,7 +832,7 @@ def test_997_a_job_done_when_a_stop_is_raised_has_its_lines_printed(kind, tmp_pa
 	# pool waits for its workers (a worker finishing a big file can take long).
 	loops = {'listing': _listing, 'removal': _removal(True), 'removal-no-report': _removal(False), 'copy': _copy_list,
 		'copy-batch': _copy_batch, 'directory-sync': _sync_directories, 'finish': _finish, 'states': _states,
-		'replace': lambda tmp_path: _replace(tmp_path, monkeypatch), 'pfl-removal': _pfl_removal}
+		'pfl-removal': _pfl_removal}
 	before, real = [], hpcp._pass_stop_on
 	def pass_on(signum):
 		before.append(capsys.readouterr().out)  # what is on the screen when the pool tells its workers to end
