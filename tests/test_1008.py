@@ -45,7 +45,8 @@ def test_a_mirror_onto_a_bind_mount_of_the_root_directory_is_refused(tmp_path, m
 	monkeypatch.setattr(hpcp.os, 'lstat', lambda path, *args, **kwargs: look(os.sep if str(path).rstrip(os.sep) == str(tmp_path / 'bound') else path, *args, **kwargs))
 	_nothing_runs(monkeypatch)
 	assert hpcp.hpcp([str(tmp_path / 'src') + os.sep], [str(tmp_path / 'bound')], remove_extra=True, remove_force=True) == 241
-	assert 'will not clean the filesystem root (' + str(tmp_path / 'bound') in capsys.readouterr().err
+	said = capsys.readouterr().err
+	assert 'will not clean the filesystem root (' + str(tmp_path / 'bound') in said and 'hpcp opt/ -d /opt/ -rme' in said
 
 
 def test_a_copy_onto_the_root_directory_and_a_mirror_into_it_are_not_refused(tmp_path, monkeypatch, reset_hpcp_globals):
