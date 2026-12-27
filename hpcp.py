@@ -14624,6 +14624,7 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 		# Not with a source from a list: the stored names keep the list's tree, and this comparison would take them all for
 		# extra.
 		if len(src_paths) == 1 and not _has_listed(src_paths):
+			_refuse_to_clean_root(src_paths)
 			# file_list_file already holds trimmed (relative) paths, so we don't
 			# pass src_paths -- entries are used as-is for the comparison.
 			remove_extra_files(file_list_file, [src_paths[0]], max_workers, verbose, files_per_job, single_thread, exclude=exclude, parallel_file_listing=parallel_file_listing,
@@ -14677,11 +14678,19 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 
 def _is_filesystem_root(path):
 	"""True when path is / itself, by device and inode (a bind mount of / too), as rm's --preserve-root checks; a
-	symlink to / is just a link."""
+	symlink to / is just a link (with a slash after it, /)."""
 	try:
-		return not os.path.islink(path) and os.path.samestat(os.stat(path), os.stat(os.sep))
+		return os.path.samestat(os.lstat(path), os.stat(os.sep))
 	except OSError:
 		return False
+
+def _refuse_to_clean_root(trees):
+	"""Refuse a -rme that would clean /, by any name (_is_filesystem_root): what a run's sources, or a stored list, do not hold is nearly
+	all of the system. trees: its destinations, or the tree that -fl's list is held against."""
+	for tree in trees:
+		if _is_filesystem_root(tree):
+			raise RuntimeError(f'Invalid arguments: -rme will not clean the filesystem root ({tree}), as rm --preserve-root; nothing is copied or '
+				'removed (a variable that is not set? To clean folders in it, name them: /opt/app/)')
 
 def process_remove(src_paths: list,single_thread = False, max_workers = multiprocessing.cpu_count(),verbose = False,
 				  files_per_job = 1, remove_force = False,exclude=None,batch = False,parallel_file_listing=False,count_bytes=False):
@@ -18119,6 +18128,9 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 		except FileNotFoundError:
 			os.chdir(os.sep)
 		dests = [_where_open(dest) for dest in dests]
+		if remove_extra:
+			# (Before a destination that is not there is made. One that is there ends in a slash here, get_dest_from_path: a link to / is /.)
+			_refuse_to_clean_root(dests)
 		# A move: the top directory of each -d path the run will make (the loop below makes one ending in a separator; the copy
 		# makes the rest), looked for before anything is made. Its parent holds the new name, which only that parent's fsync
 		# commits on vfat: _sync_moved_directories fsyncs it and every directory from the top down to the destination.
