@@ -355,7 +355,7 @@ finally:
 	if _IMPORT_MASK is not None and _signal.SIGINT not in _IMPORT_MASK:
 		_signal.pthread_sigmask(_signal.SIG_UNBLOCK, (_signal.SIGINT,))
 
-version = '10.07'
+version = '10.08'
 __version__ = version
 COMMIT_DATE = '2026-12-26'
 
