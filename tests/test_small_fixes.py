@@ -311,7 +311,7 @@ def test_rme_removes_an_extra_directory_named_like_one_beside_a_source(tmp_path,
 		(tmp_path / path).mkdir(parents=True)
 	(tmp_path / 'a' / 'sub' / 'f').write_text('f')
 	(tmp_path / 'b' / 'inner' / 'g').write_text('g')
-	rc, output = run(['a/', 'b', '-d', 'out/', '-rme'] + flags, tmp_path)
+	rc, output = run(['a/', 'b', '-d', 'out/', '-rme', '-rf'] + flags, tmp_path)  # (from 10.08 -rme alone asks, for folders too)
 	assert rc == 0, output[-3000:]
 	assert not (tmp_path / 'out' / 'zzz').exists() and not (tmp_path / 'out' / 'b' / 'gone').exists(), output[-3000:]
 	assert (tmp_path / 'out' / 'sub' / 'f').read_text() == 'f' and (tmp_path / 'out' / 'b' / 'inner' / 'g').read_text() == 'g'
@@ -525,7 +525,7 @@ def test_rme_lists_each_source_once(tmp_path):
 		(tmp_path / path).parent.mkdir(parents=True)
 		(tmp_path / path).write_text('x')
 	(tmp_path / 'out' / 's1' / 'extra').mkdir(parents=True)
-	rc, output = run(['a/', 'b', '-d', 'out/', '-rme'], tmp_path)
+	rc, output = run(['a/', 'b', '-d', 'out/', '-rme', '-rf'], tmp_path)  # (from 10.08 -rme alone asks, for folders too)
 	assert rc == 0, output[-2000:]
 	assert output.count('Getting file list for') == 3, output[-3000:]
 	assert not (tmp_path / 'out' / 's1' / 'extra').exists()

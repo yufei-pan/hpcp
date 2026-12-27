@@ -64,10 +64,10 @@ def test_directory_times_follow_the_source_after_a_first_copy(tmp_path, workers)
 	# 9.86 set a directory's times before its files went in: 3 to 5 of 7 directories ended with the copy's time
 	src = tmp_path / 'src'
 	_tree(src)
-	# an empty extra directory: -rme removes it without asking, and its parent's time moves
+	# an empty extra directory: -rme -rf removes it without asking (from 10.08 -rme alone asks), and its parent's time moves
 	(tmp_path / 'out' / 'd2' / 'extra').mkdir(parents=True)
 	_set_times(src, 30 * DAY)
-	rc, output = run(['src/', '-d', 'out/', '-rme'] + workers, tmp_path)
+	rc, output = run(['src/', '-d', 'out/', '-rme', '-rf'] + workers, tmp_path)
 	assert rc == 0, output[-3000:]
 	assert not (tmp_path / 'out' / 'd2' / 'extra').exists()
 	assert _dir_times(tmp_path / 'out') == _dir_times(src), output[-2000:]
