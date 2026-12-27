@@ -54,6 +54,7 @@ def test_a_copy_onto_the_root_directory_and_a_mirror_into_it_are_not_refused(tmp
 	def settle(sources, dests, *args, **kwargs):
 		reached.append(dests)
 		raise RuntimeError('User requested stop: far enough')
+	_nothing_runs(monkeypatch)
 	monkeypatch.setattr(hpcp, '_settle_destinations', settle)
 	write(tmp_path / 'src' / 'a')
 	source = str(tmp_path / 'src') + os.sep
@@ -162,6 +163,27 @@ def test_a_folder_goes_where_only_one_beside_it_stays(tmp_path):
 	assert rc == 0 and names(tmp_path / 'out') == ['a', 'old/kept/x.log'], output
 	assert sorted(line for line in output.decode().splitlines() if line.startswith('Deleting')) == ['Deleting extra directory: out/old/empty',
 		'Deleting extra directory: out/old/filled'] and b'Keeping' not in output
+
+
+def test_a_mirror_does_not_ask_about_the_folder_of_a_tracked_link_target(tmp_path):
+	# (-lt puts a target that is a folder in one that no source has: out/shared.)
+	write(tmp_path / 'src' / 'a')
+	write(tmp_path / 'shared' / 't' / 'f')
+	(tmp_path / 'b').mkdir()
+	os.symlink('../shared/t', str(tmp_path / 'b' / 'l'))
+	for _ in range(2):
+		rc, output = run(['src/', 'b', '-d', 'out/', '-rme', '-lt'], tmp_path)
+		assert rc == 0 and b'Deleting' not in output and names(tmp_path / 'out') == ['a', 'b/l', 'shared/t/f'], output
+
+
+def test_a_folder_made_while_the_question_waits_stays(tmp_path, monkeypatch, reset_hpcp_globals, capsys):
+	# (It was not named. 10.07 looked for the folders after the answer, and took it.)
+	_mirrored(tmp_path)
+	monkeypatch.chdir(tmp_path)
+	_asked(monkeypatch, capsys)
+	monkeypatch.setattr('builtins.input', lambda *args: (tmp_path / 'out' / 'late').mkdir() or 'y')
+	assert hpcp.hpcp(['src/'], ['out/'], remove_extra=True, single_thread=True) == 0
+	assert names(tmp_path / 'out') == ['d/a', 'late/']
 
 
 @pytest.mark.skipif(not sys.platform.startswith('linux'), reason='images are Linux')
