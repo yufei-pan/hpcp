@@ -319,13 +319,13 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Kind:** deferred.
 - **What the operator sees:** `-cfl`, `-dfl` and `-diff` say nothing of a file above 64 KiB that was written again a second or two later with the same size and the same last 64 KiB, where times are whole seconds; a patch made so lacks the change. With `-fh` it is there. A copy reads such files to their end, and so does a move before it removes the source, but not onto a FAT that is mounted here. 10.05 does the same.
 - **Why:** each side is noted by itself (size, time, the hash of its end) before the two are compared.
-- **Revisit when:** the next version (10.08).
+- **Revisit when:** 10.09.
 
 ### A root run can fail in a read-only folder that belongs to the user a server maps root to
 - **Kind:** deferred.
 - **What the operator sees:** on an NFS export with `root_squash`, a root run that copies what a root run put there before (the folders belong to that user, `nobody` say, at both ends) can fail with `Permission denied` for the files of a folder of mode 0555 (190 or 193; a move removes nothing). Way out: give the source's folders owner write first (`chmod -R u+w`), or copy from the original. 10.05 does the same.
 - **Why:** what a server makes of root is asked where an owner cannot be given, and here there is none to give.
-- **Revisit when:** the next version (10.08).
+- **Revisit when:** 10.09.
 
 ### An exclude with a `*` that fits a folder above the source leaves everything out
 - **Kind:** known limitation.
@@ -345,13 +345,13 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Kind:** deferred.
 - **What the operator sees:** `-e 'tmp*'` or `-e '/tmp/*'` with `-si` leaves everything out, with exit code 0, as the image is mounted below `/tmp` for the run: leave such a pattern out there. 10.05 does the same.
 - **Why:** patterns are matched against the path that hpcp reads from.
-- **Revisit when:** the next version (10.08), for what hpcp mounts itself.
+- **Revisit when:** 10.09, for what hpcp mounts itself.
 
 ### Some rare ways to write a source or an exclude are not read as the copy reads them
 - **Kind:** deferred.
 - **What the operator sees:** a relative source that ends in `/.` or `/..` (`hpcp x/src/. -d base/ -cfl`) shows everything as added and as deleted; write `x/src/`. `hpcp /x/src -fl LIST -e /x/src/` writes an empty list and exits 0, where the copy leaves the folder out of others, not out of itself; leave that exclude out. A pattern with both a `..` and a `*` (`/x/l/../*.tmp`, `l` a link) is held against the place that `..` leads to as well, so it can leave out more. In 10.05 the first is the same; the second needed the pattern without its slash.
 - **Why:** a source keeps its spelling in the lists it gives, and each of these needs a rule of its own.
-- **Revisit when:** the next version (10.08).
+- **Revisit when:** 10.09.
 
 ### An exclude that is a path to a link keeps the link, not what it leads to
 - **Kind:** known limitation.
@@ -392,10 +392,10 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Kind:** deferred.
 - **What the operator sees:** `hpcp -si IMG -d out/` of a btrfs image whose default subvolume is not the top one (openSUSE) copies what a plain mount shows: the other subvolumes (`/home` and `/var` among them) are missing, with exit code 0. `-dd -diff` says when it compares one subvolume only. 10.06 does the same. Way out: mount the image from its top and copy that: `mount -o ro,subvolid=5 IMG DIR`, or for an image with a partition table `losetup -rfP --show IMG`, then `mount -o ro,subvolid=5 /dev/loopNpM DIR` on its btrfs partition.
 - **Why:** `-si` mounts the image as a plain mount shows it, so its files land by their paths there.
-- **Revisit when:** the next version (10.08): the run says so.
+- **Revisit when:** 10.09: the run says so.
 
 ### `-di` and `-siff` onto an image that is there, in a folder that others can write in
 - **Kind:** deferred.
 - **What the operator sees:** a root run that writes into an image that is there (`-di`, `-siff`) goes by its name until the image is attached, so in a folder where another user may write it is not safe from that user. The same holds for a link that has an image's name when a run begins: it is followed. 10.06 does the same. Way out: keep images in a folder that only you can write in.
 - **Why:** a new image, and one that `-dd` writes, are written by the file that the run holds; an image that is there still needs that on its own route.
-- **Revisit when:** the next version (10.08).
+- **Revisit when:** 10.09.

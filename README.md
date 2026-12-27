@@ -17,6 +17,17 @@ Block-image functionality is in **beta**. Only available on Linux. Possible use 
 
 hpcp.bat available on github: simple old tk based GUI intended for basic windows functionality.
 
+## Upgrading to 10.08 from 10.07
+
+**A mirror without `-rf` can end with 147 where it ended with 0:** `-rme` asks before it removes folders too, not only before files. Where only folders were extra it removed them without a question, also from cron; now a run with no terminal copies, removes nothing and ends with 147. `-rf` answers the question: `hpcp src/ -d out/ -rme -rf`.
+
+Upgrade if hpcp:
+- **mirrors (`-rme`) into a folder that a variable names** (`-d "$DEST/"`): where the variable is not set that is `/`, and the empty folders of the whole system went, without a question and with exit code 0. With a destination that is a link to `/`, or a bind mount of it, the files went too (after a yes, or with `-rf`). Until you have 10.08, write `-d "${DEST:?}/"`.
+
+Check your scripts:
+- **`-rme` refuses to clean `/`** by any name, also as one of several `-d` (241, nothing is copied), and with a stored list (`hpcp / -fl LIST -rme`). Name the folders in it: `hpcp image/etc/ -d /etc/ -rme`.
+- **The one question of `-rme` names the folders that go,** after the files; until now they went with the files' yes and were not named. A folder that keeps something (an excluded file, a FIFO, a mount) is no longer announced with `Deleting extra directory`.
+
 ## Upgrading to 10.07 from 10.06
 
 **A copy is as sparse as its source now,** in every mode (`-dd` and `-di` too): until now every long run of zeros became a hole. A file that was written full of zeros takes its whole size, so look at the room where you copy many; `-S` (`--sparse`) makes holes as before, for archives. A file that takes less room than its size has its runs of zeros made holes too, as its filesystem may not show where its holes are.
@@ -627,7 +638,7 @@ Several `-d` are spill-over, not copies: each file goes to one destination, the 
 ## Remove Extra Feature Note
 
 `-rme --remove_extra`: Especially when combined with `-rf`, **PLEASE PAY CLOSE ATTENTION TO YOUR TARGET DIRECTORY!**  
-`--remove_extra` removes the files that the sources do not copy, below where each directory source lands: all of the destination for `src/` (it lands in `out/` itself), only `out/b` for `b` with `-d out/`, all of `out` for one directory `b` with `-d out` (without a slash it is copied as `b/`), and what a list's directories cover for a list (see [Copying from a list](#copying-from-a-list)). A named file or a link judges nothing, so when every source is one (`hpcp a/x -d out/ -rme`), or a source is or holds the destination (`hpcp . -d out/ -rme`), it checks nothing, says so, and removes nothing. Answered no, or with no terminal to ask at, it removes nothing and the copy is finished as any other (exit code 147). Check what is in a mirrored destination before you confirm (with `-rf` there is nothing to confirm: `hpcp src/ -d out/ -rme -rf` removes the extras without asking and leaves `src/`; `-rm -rme` removes `src/` after the copy). Give the destination its slash where a pattern names the sources: with `hpcp /scratch/job_* -d /archive -rme` a single match is copied as its contents into `/archive` itself, and all else there is extra; with `-d /archive/` each lands in `/archive/job_...`, and only that is cleaned. A script checks the variable that names its destination, as in `-d "${DEST:?}/"`: `"$DEST/"` with `DEST` unset is `/`, which is mirrored like any other. Nothing that is a source, lies in one, or holds one is removed, whatever the destination calls it: a source inside the destination (`hpcp out/sub/ b/ -d out/ -rme` keeps `out/sub/x`) stays, with a note. A link is judged as a link, not by where it leads: `out/d -> ../src/d` is an extra like any other, and goes.
+`--remove_extra` removes the files and folders that the sources do not copy, below where each directory source lands: all of the destination for `src/` (it lands in `out/` itself), only `out/b` for `b` with `-d out/`, all of `out` for one directory `b` with `-d out` (without a slash it is copied as `b/`), and what a list's directories cover for a list (see [Copying from a list](#copying-from-a-list)). A named file or a link judges nothing, so when every source is one (`hpcp a/x -d out/ -rme`), or a source is or holds the destination (`hpcp . -d out/ -rme`), it checks nothing, says so, and removes nothing. It names all that is to go, files and folders, and asks once. Answered no, or with no terminal to ask at, it removes nothing and the copy is finished as any other (exit code 147). Check what is in a mirrored destination before you confirm (with `-rf` there is nothing to confirm: `hpcp src/ -d out/ -rme -rf` removes the extras without asking and leaves `src/`; `-rm -rme` removes `src/` after the copy). Give the destination its slash where a pattern names the sources: with `hpcp /scratch/job_* -d /archive -rme` a single match is copied as its contents into `/archive` itself, and all else there is extra; with `-d /archive/` each lands in `/archive/job_...`, and only that is cleaned. `/` is not cleaned, whatever its name in the command (`"$DEST/"` with `DEST` unset, a link to it, a bind mount), and nothing is copied then (`Invalid arguments`, 241); for any other folder a script checks its variable itself, as in `-d "/data/${JOB:?}/"`. Nothing that is a source, lies in one, or holds one is removed, whatever the destination calls it: a source inside the destination (`hpcp out/sub/ b/ -d out/ -rme` keeps `out/sub/x`) stays, with a note. A link is judged as a link, not by where it leads: `out/d -> ../src/d` is an extra like any other, and goes.
 
 It runs only after a copy that reported no errors: if a source path could not be listed, its copy in the destination would look extra. Otherwise hpcp leaves the destination as it is and exits with `Remove skipped` (212). With `-di` the image holds each source at its absolute path, and `-rme` compares against that layout: it mirrors the **whole image** to this run's sources, so another source copied into the same image on an earlier run is removed too. The destination's copy of an excluded path (`-e`, `-x`, absolute or not, a link's excluded target and a source that is not there included) is never removed, and a directory that still holds one is kept. A destination that an exclude only names (`/mnt/backup`), or that lies in a folder it names, is cleaned all the same: such a line keeps a backup out of itself. One that is named from `/` and that an exclude fits as it is written, with a slash at its end or a `*` (`/mnt/backup/` or `/mnt/*` for `-d /mnt/backup/`), is not cleaned at all (`Destination path excluded`). With `-lt`, link targets that link tracking placed in the destination are kept too; without it they are not part of the copy and are removed like any other extra file, unless excluded. A filesystem mounted below the destination (a mount or a bind mount, or another device such as a btrfs subvolume, as with `rsync -x`) is left alone with everything in it: its files are not listed as extra and its directories are not removed. That includes one mounted only when its directory is entered (an automount, an NFSv4 submount): each directory is checked once open, before anything in it is read. A destination, or a moved source, that is itself such a mount is taken as mounted. The destination's own filesystem is cleaned even when the destination is a mount point itself (a `-di` image, a disk). A filesystem's own `lost+found` (directly at its root, as in a `-di` image or an ext4 destination) and what fsck put in it are never removed.
 
@@ -731,11 +742,13 @@ options:
                         With -rme only its question is skipped and the sources
                         stay; add -rm to remove them too
   -rme, --remove_extra  Remove the files and folders the sources do not copy,
-                        below where each directory source lands (all of out/
-                        for src/, out/b for b with -d out/; one directory b
-                        with -d out, no slash, is copied as b/ into out/, so
-                        all of out); never a source, or what lies in or holds
-                        one
+                        once they are named and you say yes (with no terminal
+                        nothing is removed, exit code 147; -rf skips the
+                        question), below where each directory source lands
+                        (all of out/ for src/, out/b for b with -d out/; one
+                        directory b with -d out, no slash, is copied as b/
+                        into out/, so all of out); never a source, or what
+                        lies in or holds one. / is refused as a destination
   -rwloff, --do_not_remove_files_while_listing
                         With -rm and no destination: list the trees first,
                         then remove the listed files in parallel jobs
