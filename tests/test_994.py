@@ -430,7 +430,7 @@ def test_994_tfs_takes_a_destination_of_its_type_made_or_there(tmp_path):
 	# The type hpcp reads for tmp_path, given to -tfs: a missing destination is made and copied into, and so is one that is
 	# there (it guards what 9.93 gets right on Linux; on macOS 9.93 read no type and skipped the check).
 	_tfs_tree(tmp_path)
-	kind = hpcp.get_fs_type_from_path(str(tmp_path))
+	kind = hpcp._fs_type(str(tmp_path))[0]
 	assert kind, 'no type read for %s' % tmp_path
 	os.makedirs(str(tmp_path / 'there'))
 	for dest in ('new/', 'there/'):
@@ -462,7 +462,7 @@ def test_994_macos_reads_a_destination_s_type(tmp_path):
 	# macOS's df takes -T as a list of types to show and printed nothing, so 9.93's -tfs read '' and checked nothing. statfs's
 	# f_fstypename is what mount(8) prints for the same filesystem.
 	import subprocess
-	kind = hpcp.get_fs_type_from_path(str(tmp_path))
+	kind = hpcp._fs_type(str(tmp_path))[0]
 	mounts = subprocess.run(['mount'], stdout=subprocess.PIPE, check=True).stdout.decode('utf-8', 'replace')
 	assert kind and ('(%s,' % kind in mounts or '(%s)' % kind in mounts), (kind, mounts)
 

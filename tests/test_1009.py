@@ -181,13 +181,13 @@ def test_a_file_that_cannot_be_written_costs_nothing_that_was_there(tmp_path, tr
 	summary = _patched(tmp_path / 'vol', target)
 	added = fails != 'etc/passwd'
 	# (One that would replace an old file keeps every other old file and link in its place too.)
-	assert summary['failed'] == (1 if added else 8) and summary['deleted'] == (0 if added else summary['deleted']) and _missing(target) == set()
+	assert summary['failed'] == (1 if added else 10) and summary['deleted'] == (0 if added else summary['deleted']) and _missing(target) == set()
 	left = {(row.op, row.path) for row in _changes(hpcp_mod, new, target)}
 	# All that was there is there, and as it was where the file that fails was to be a new one.
 	assert {('D', 'boot/kernel-1'), ('D', 'usr/lib/liba.so.1.1'), ('D', 'opt/gone/d/f'), ('M', 'boot/grub.cfg'), ('M', 'usr/lib/liba.so.1')} <= left
 	assert (('A', 'boot/kernel-2') in left) == (fails == 'boot/kernel-2')
 	shown = capsys.readouterr().err
-	assert re.search(r'^\d+ path\(s\) wait for a re-run, as something that goes before them could not be written$', shown, re.M), shown
+	assert re.search(r'^\d+ path\(s\) wait for a re-run, as something that goes with or before them could not be written$', shown, re.M), shown
 	monkeypatch.setattr(hpcp_mod, '_copy_payload', COPY)
 	hpcp_mod.ERRORS.clear()
 	assert _patched(tmp_path / 'vol', target)['failed'] == 0 and _changes(hpcp_mod, new, target) == []
@@ -1381,7 +1381,7 @@ def test_a_boot_with_little_room_is_changed_only_once_the_filesystem_before_it_i
 			raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
 		COPY(src_path, *args)
 	monkeypatch.setattr(hpcp_mod, '_copy_payload', copy)
-	assert _patched(tmp_path / 'vol', target)['failed'] == 7  # (it, and what waits with it)
+	assert _patched(tmp_path / 'vol', target)['failed'] == 9  # (it, and what waits with it)
 	assert names(target / 'boot') == ['grub.cfg', 'kernel-1'] and _missing(target) == set()
 	monkeypatch.setattr(hpcp_mod, '_copy_payload', COPY)
 	hpcp_mod.ERRORS.clear()
@@ -1597,7 +1597,7 @@ def test_copies_that_wait_for_their_rename_leave_nothing_behind(tmp_path, trees,
 	assert [(target / name).read_text() for name in 'abc'] == (['new', 'new', 'old'] if one_by_one else ['old'] * 3)
 	assert os.readlink(str(target / 'link')) == ('b' if one_by_one else 'a')
 	if ends == 'fails':
-		assert ('2 copied file(s) do not take the place of the old ones yet, as 1 could not be copied\n' in capsys.readouterr().err) == (not one_by_one)
+		assert ('3 path(s) wait for a re-run, as something that goes with or before them could not be written\n' in capsys.readouterr().err) == (not one_by_one)
 		monkeypatch.setattr(hpcp_mod, '_copy_payload', COPY)
 		assert _patched(tmp_path / 'vol', target)['failed'] == 0 and _changes(hpcp_mod, new, target) == []
 
@@ -1881,14 +1881,14 @@ def test_a_stop_ends_the_copies_that_threads_are_making(tmp_path, trees, hpcp_mo
 	_patch_from(hpcp_mod, new, base, [tmp_path / 'vol'])
 	target, said = tmp_path / 'target', []
 	_clone(base, target)
-	def copy(src_path, dest, metadata, ended):
+	def copy(src_path, dest, metadata, ended, *more):
 		if src_path.endswith('/a'):
 			hpcp_mod._stop(signal.SIGINT, None)
 		until = time.monotonic() + 30
 		while not ended and time.monotonic() < until:
 			time.sleep(0.01)
 		try:
-			COPY(src_path, dest, metadata, ended)
+			COPY(src_path, dest, metadata, ended, *more)
 		except RuntimeError as e:
 			said.append(str(e))
 			raise

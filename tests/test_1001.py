@@ -420,8 +420,8 @@ def test_1001_main_points_each_closed_standard_descriptor_at_devnull_that_a_chil
 	# take numbers above 2 and a stop's line (descriptor 2) lands in os.devnull, in no file (10.00: the files took the free
 	# numbers, and the line went into the one that took 2). Inheritable, so a child that execs with its parent's descriptors (a
 	# forkserver or spawn pool worker, the resource tracker) finds each of the closed ones open as os.devnull (10.01's first
-	# build held them non-inheritable: closed in the child, where multiprocessing's start-up took the numbers); sys.stdin,
-	# sys.stdout and sys.stderr, which Python made None for the closed ones, stay None. [out+err] and [in+err] are the shapes where
+	# build held them non-inheritable: closed in the child, where multiprocessing's start-up took the numbers);
+	# sys.stdout and sys.stderr, which Python made None for the closed ones, stay None (sys.stdin reads os.devnull). [out+err] and [in+err] are the shapes where
 	# descriptor 2 was free for a file (the kept os.devnull, opened as the streams are wrapped, is not opened at all in the first,
 	# and took descriptor 0 in the second); [all] has all three closed; [out] one closed descriptor.
 	closed = CLOSED[shape]
@@ -431,7 +431,7 @@ def test_1001_main_points_each_closed_standard_descriptor_at_devnull_that_a_chil
 		report = json.load(handle)
 	assert report['standard'] == [0, 1, 2], report
 	assert min(report['files']) > 2 and report['held'] == ['', ''], report
-	assert report['streams_none'] == [fd in closed for fd in (0, 1, 2)], report
+	assert report['streams_none'] == [False] + [fd in closed for fd in (1, 2)], report
 	# Each closed number is os.devnull, or the interpreter's own /dev/urandom, which a Python without getrandom or getentropy
 	# (macOS before 3.11) keeps open from its first `import random` (hpcp's own imports make it, before main() or hpcp() runs),
 	# at the lowest free number: read-only, and not for a file to take either. Every os.devnull one is inheritable, and a child

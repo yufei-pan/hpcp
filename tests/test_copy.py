@@ -21,9 +21,8 @@ def test_copy_files_serial_smoke(tmp_tree, hpcp_mod, reset_hpcp_globals, require
 	tmp_tree.add_file('a.txt', 'A')
 	tmp_tree.add_file('b.txt', 'B')
 	hpcp_mod.CONTENT_ONLY = False
-	# copy_files_serial(src_path, dest_paths, full_hash=False, verbose=False, exclude=None)
 	# places files at dest/<relpath> when src is a directory
-	hpcp_mod.copy_files_serial(str(tmp_tree.src), [str(tmp_tree.dst)], full_hash=False, verbose=False, exclude=None)
+	hpcp_mod.copy_files_serial_batch([(str(tmp_tree.src), [str(tmp_tree.dst)])])
 	assert (tmp_tree.dst / 'a.txt').read_text() == 'A'
 	assert (tmp_tree.dst / 'b.txt').read_text() == 'B'
 
@@ -74,12 +73,7 @@ def test_hpcp_no_create_dir_skips_missing_dest(tmp_tree, hpcp_mod, reset_hpcp_gl
 def test_copy_files_parallel_smoke(tmp_tree, hpcp_mod, reset_hpcp_globals, require_linux):
 	tmp_tree.add_file('a.txt', 'A')
 	tmp_tree.add_file('nested/b.txt', 'B')
-	hpcp_mod.copy_files_parallel(
-		str(tmp_tree.src),
-		[str(tmp_tree.dst)],
-		max_workers=2,
-		parallel_file_listing=False,
-	)
+	hpcp_mod.copy_files_parallel_batch([(str(tmp_tree.src), [str(tmp_tree.dst)])], max_workers=2)
 	assert (tmp_tree.dst / 'a.txt').read_text() == 'A'
 	assert (tmp_tree.dst / 'nested' / 'b.txt').read_text() == 'B'
 
@@ -355,7 +349,7 @@ def test_parallel_copy_keeps_going_after_a_failed_file(tmp_tree, hpcp_mod, reset
 	_tree_with_one_unwritable_dest(tmp_tree)
 	hpcp_mod.NO_CREATE_DIR = True
 	files, links, size, _ = hpcp_mod.get_file_list(str(tmp_tree.src), parallel_file_listing=False, drop_cache=True)
-	hpcp_mod.copy_file_list_parallel(sorted(files), links, str(tmp_tree.src), [str(tmp_tree.dst)], max_workers=2, files_per_job=1)
+	hpcp_mod.copy_file_list_parallel_batch([(str(tmp_tree.src), [str(tmp_tree.dst)], files)], max_workers=2, total_item_count=len(files))
 	assert sorted(os.listdir(tmp_tree.dst / 'ok')) == sorted(f'f{index}.txt' for index in range(12))
 	assert any(error.startswith('Copy failed') for error in hpcp_mod.ERRORS)
 
@@ -395,7 +389,7 @@ def test_dir_sync_job_keeps_going_after_a_failed_directory(tmp_tree, hpcp_mod, r
 	_tree_with_one_blocked_dir(tmp_tree, count=2)
 	src = str(tmp_tree.src)
 	folders = [os.path.join(src, 'blocked', 'inner'), os.path.join(src, 'd0', 'sub'), os.path.join(src, 'd1', 'sub')]
-	hpcp_mod.sync_directory_metadata_bulk(folders, [str(tmp_tree.dst)], src)
+	hpcp_mod.sync_directory_metadata_bulk_batch([(src, folder, [str(tmp_tree.dst)]) for folder in folders])
 	assert (tmp_tree.dst / 'd0' / 'sub').is_dir() and (tmp_tree.dst / 'd1' / 'sub').is_dir()
 	assert [error.partition(':')[0] for error in hpcp_mod.ERRORS] == ['Directory sync error']
 
@@ -444,7 +438,7 @@ def test_spawned_workers_get_the_run_settings(tmp_tree, hpcp_mod, reset_hpcp_glo
 	hpcp_mod.CONTENT_ONLY = True
 	hpcp_mod.NO_CREATE_DIR = True
 	files, links, _, _ = hpcp_mod.get_file_list(str(tmp_tree.src), parallel_file_listing=False, drop_cache=True)
-	hpcp_mod.copy_file_list_parallel(sorted(files), links, str(tmp_tree.src), [str(tmp_tree.dst)], max_workers=2)
+	hpcp_mod.copy_file_list_parallel_batch([(str(tmp_tree.src), [str(tmp_tree.dst)], files)], max_workers=2, total_item_count=len(files))
 	# -co: cp -f, so the copies get fresh mtimes; -ncd: the missing nodir/ is not created.
 	assert all(os.stat(tmp_tree.dst / name).st_mtime > old + 86400 for name in ('a.txt', 'b.txt'))
 	assert not (tmp_tree.dst / 'nodir').exists()
@@ -521,7 +515,7 @@ def test_dir_sync_records_a_source_directory_that_went_away(tmp_tree, hpcp_mod, 
 	tmp_tree.add_dir('d0')
 	folders = [os.path.join(src, 'vanished'), os.path.join(src, 'd0')]
 	tmp_tree.add_dir('vanished', under='dst')  # synced on an earlier run
-	hpcp_mod.sync_directory_metadata_bulk(folders, [str(tmp_tree.dst)], src)
+	hpcp_mod.sync_directory_metadata_bulk_batch([(src, folder, [str(tmp_tree.dst)]) for folder in folders])
 	assert (tmp_tree.dst / 'd0').is_dir() and (tmp_tree.dst / 'vanished').is_dir()
 	assert [error.partition(':')[0] for error in hpcp_mod.ERRORS] == ['Directory sync error']
 

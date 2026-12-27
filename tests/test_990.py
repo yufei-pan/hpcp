@@ -228,7 +228,7 @@ def test_990_a_serial_copy_draws_a_frame_at_most_each_refresh_and_the_last_at_th
 		frames.append((time.monotonic(), args[:2]))
 	monkeypatch.setattr(hpcp.multiCMD, 'print_progress_bar', frame)
 	with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-		hpcp.copy_files_serial(str(tmp_path / 'src'), [str(tmp_path / 'out')])
+		hpcp.copy_files_serial_batch([(str(tmp_path / 'src'), [str(tmp_path / 'out')])])
 	assert len(os.listdir(str(tmp_path / 'out'))) == count
 	assert frames and frames[-1][1] == (count, count), frames[-3:]
 	# Every frame but the last is about a refresh after the one before it (0.1 s: half allowed, for the clock's

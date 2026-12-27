@@ -53,14 +53,14 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 ### What SIGKILL, Ctrl-\ (SIGQUIT) or a power cut leaves behind
 - **Kind:** known limitation.
 - **What the operator sees:** hidden names of hpcp's own, which can be deleted; no data is affected:
-  - `.hpcp_tmp_` and 16 hex digits, beside the file it was to replace, which keeps its old copy whole: a rewrite on the beside route (every one with `-wb`; by default a file with other names, one that cannot be opened for writing, or a FIFO, socket, device node or link at the landing; in a root run the copy of a set-ID or capability source, and on an NFS export with `root_squash` a changed file of another user's) and a `-siff` apply's files and new folders: a killed apply can leave a hidden new version of every file that it was replacing, set-ID programs with their bits among them, which no later update replaces, up to a copy of each (890 copies, 220 MB, on one machine; delete them: `find DIR -name '.hpcp_tmp_*' -delete`), and an empty hidden folder where it was making one, which take room until they are deleted, from the next run too: on a full disk they can keep the next runs from fitting until then. `find DIR -name '.hpcp_tmp_*'` finds them (DIR: where the patch was applied). `-fl LIST` leaves its unfinished list beside `LIST`, as `.hpcp_tmp_` and 32 hexadecimal digits. A default rewrite in place leaves no such file (see "What a rewrite in place costs, as with plain `cp`").
+  - `.hpcp_tmp_` and 16 hex digits, beside the file it was to replace, which keeps its old copy whole: a rewrite on the beside route (every one with `-wb`; by default a file with other names, one that cannot be opened for writing, or a FIFO, socket, device node or link at the landing; in a root run the copy of a set-ID or capability source, and on an NFS export with `root_squash` a changed file of another user's) and a `-siff` apply's files and new folders: a killed apply can leave a hidden new version of every file that it was replacing (that of a set-ID program, or of a file with a capability, at mode 0600 and without its rights, but for one at most that the kill catches in the instant of its rename), up to a copy of each (890 copies, 220 MB, on one machine; delete them: `find DIR -name '.hpcp_tmp_*' -delete`), and an empty hidden folder where it was making one, which take room until they are deleted, from the next run too: on a full disk they can keep the next runs from fitting until then. `find DIR -name '.hpcp_tmp_*'` finds them (DIR: where the patch was applied). `-fl LIST` leaves its unfinished list beside `LIST`, as `.hpcp_tmp_` and 32 hexadecimal digits. A default rewrite in place leaves no such file (see "What a rewrite in place costs, as with plain `cp`").
   - `.hpcp-case-probe-PID-uuid`, a directory that is empty or holds empty directories (sometimes two such), in a destination directory that it was asking about two names, or, for a move that renames a file within one directory (`hpcp out/ONE -d out/OTHER -rf`), in that source directory.
   - `.hpcp-owner-probe-`, an empty file of a root run, in a destination directory.
 
   A rerun leaves them there; `-rme` with a directory source removes one in the destination as an extra. SIGINT, SIGTERM and SIGHUP leave none of them, but on Windows, which cannot hold a signal back, a Ctrl-C at that moment can leave the probe.
 - **Why:** SIGKILL cannot be handled. A rewrite that keeps the old copy whole needs the new one under another name until it is, and the only way to ask a directory about two names is to make them. Ctrl-\ is left without a handler on purpose: it is the way out of a run that is stuck (see "A stopped run waits for a worker whose file operation never returns"), so it must not wait for a cleanup.
 - **Revisit when:** an operator reports finding one.
-- **Approved:** the probe 2026-11-06, the user chose "Known limitation (Recommended)", widened 2026-11-13: the user chose "Add the Windows clause (Recommended)", and 2026-12-25 by chief's decision C1357 (not the user's words; the user may reverse it with "a killed run must leave no owner probe behind"); the temporary file 2026-11-08, the user chose "Approve (Recommended)", widened to Ctrl-\ (SIGQUIT) 2026-11-09, the user chose "Approve (Recommended)" ("Ctrl-\ stays an instant exit"), narrowed that day (9.86) to the beside route, which is no longer every rewrite, and widened 2026-12-25 by chief's decision C1357 (not the user's words; the user may reverse it with "a killed run must leave no temporary file"). Joined from two entries on 2026-12-25. Widened 2026-12-26 to a patch's new folders and to a new version of every file that it was replacing, by chief's decisions C1556 and C1564 (not the user's words; the user may reverse them with "Q23 again"); that set-ID programs are among them, for 10.09 alone, by C1621, 2026-12-27 (not the user's words; to undo: "hold 10.09 until such copies get their bits at the rename").
+- **Approved:** the probe 2026-11-06, the user chose "Known limitation (Recommended)", widened 2026-11-13: the user chose "Add the Windows clause (Recommended)", and 2026-12-25 by chief's decision C1357 (not the user's words; the user may reverse it with "a killed run must leave no owner probe behind"); the temporary file 2026-11-08, the user chose "Approve (Recommended)", widened to Ctrl-\ (SIGQUIT) 2026-11-09, the user chose "Approve (Recommended)" ("Ctrl-\ stays an instant exit"), narrowed that day (9.86) to the beside route, which is no longer every rewrite, and widened 2026-12-25 by chief's decision C1357 (not the user's words; the user may reverse it with "a killed run must leave no temporary file"). Joined from two entries on 2026-12-25. Widened 2026-12-26 to a patch's new folders and to a new version of every file that it was replacing, by chief's decisions C1556 and C1564 (not the user's words; the user may reverse them with "Q23 again"); that set-ID programs are among them with their bits, for 10.09 alone, by C1621, 2026-12-27 (not the user's words; ended in 10.10), and that one at most can still be, by C1632, the same day (not the user's words; to undo: "give the rights after the rename").
 
 ### Windows: nothing is fsynced
 - **Kind:** known limitation.
@@ -316,21 +316,22 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Revisit when:** somebody meets it.
 - **Approved:** 2026-12-25, chief's decision C1422 (not the user's words). The user did not ask for it; a review of 10.06 found it.
 
-### A comparison and a patch take whole-second times a second or two apart for one
+### A comparison against a stored list misses a file that was written again within its second
 - **Kind:** deferred.
-- **What the operator sees:** `-cfl`, `-dfl` and `-diff` say nothing of a file above 64 KiB that was written again a second or two later with the same size and the same last 64 KiB, where times are whole seconds; a patch made so lacks the change. With `-fh` it is there. A copy reads such files to their end, and so does a move before it removes the source, but not onto a FAT that is mounted here. 10.05 does the same.
-- **Why:** each side is noted by itself (size, time, the hash of its end) before the two are compared.
-- **Revisit when:** 10.10.
+- **What the operator sees:** `-cfl` or `-dfl` with a list (`-fl LIST`) says nothing of a file above 64 KiB that was written again a second or two after the list was made, with the same size and the same last 64 KiB, where times are whole seconds. Way out: make the list with `-fh`, and compare with `-fh`. Between two trees 10.10 ended it. 10.09 does the same.
+- **Why:** a list holds the time and the hash of the end that a file had, and there is nothing left to read the rest from.
+- **Revisit when:** 10.11: a list that notes that a time is a whole second, and the hash of the whole file for a young one.
 
-### A root run can fail in a read-only folder that belongs to the user a server maps root to
-- **Kind:** deferred.
-- **What the operator sees:** on an NFS export with `root_squash`, a root run that copies what a root run put there before (the folders belong to that user, `nobody` say, at both ends) can fail with `Permission denied` for the files of a folder of mode 0555 (190 or 193; a move removes nothing). Way out: give the source's folders owner write first (`chmod -R u+w`), or copy from the original. 10.05 does the same.
-- **Why:** what a server makes of root is asked where an owner cannot be given, and here there is none to give.
-- **Revisit when:** 10.10.
+### On a FAT a file that is written again within two seconds is taken for the same
+- **Kind:** known limitation.
+- **What the operator sees:** `-cfl` and `-dfl` say nothing of a file above 64 KiB on a FAT that is mounted here, which was written again less than two seconds later with the same size and the same last 64 KiB, and a copy onto that FAT skips it; a move (`-rm`) then removes the source, with what was written. With `-fh` it is seen. `-diff` reads files on a FAT whole. 10.05 does the same.
+- **Why:** a FAT keeps every other second, so about half of all files there have a time a second off, and each rerun would read those to their end.
+- **Revisit when:** somebody loses a change so.
+- **Approved:** 2026-12-27, chief's decision C1631 (not the user's words). The user did not ask for it. To undo: "read files on a FAT whole when their time is within two seconds".
 
 ### An exclude with a `*` that fits a folder above the source leaves everything out
 - **Kind:** known limitation.
-- **What the operator sees:** `hpcp /scratch/logs/job/ -d out/ -e 'log*'` copies nothing and exits 0, and `hpcp -rf` there removes nothing: a `*` stands for slashes too, and the pattern is tried on the whole path, so `logs/job/...` fits it. Way out: write the pattern with the source's own folder, once for what lies in it and once for what lies below (`-e 'job/log*' -e 'job/*/log*'`). 10.05 does the same.
+- **What the operator sees:** `hpcp /scratch/logs/job/ -d out/ -e 'log*'` copies nothing and exits 0, with a `Note` on stderr, and `hpcp -rf` there removes nothing: a `*` stands for slashes too, and the pattern is tried on the whole path, so `logs/job/...` fits it. Way out: write the pattern with the source's own folder, once for what lies in it and once for what lies below (`-e 'job/log*' -e 'job/*/log*'`). 10.05 does the same.
 - **Why:** patterns are matched against the path that hpcp reads from. To match every pattern from the source's root on was designed for 10.07 and not built: a removal would take what it keeps today (`hpcp -rf keep/run -e '*/keep/*'`, a form that these notes advise).
 - **Revisit when:** somebody loses a backup by it.
 - **Approved:** 2026-12-26, chief's decision C1500 (not the user's words). The user did not ask for it. To undo: "match patterns from the source's own root on".
@@ -356,17 +357,42 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Revisit when:** somebody needs it.
 - **Approved:** 2026-12-26, chief's decision C1556 (not the user's words). The user did not ask for it. To undo: "Q22 again".
 
-### `-si` with a pattern with a `*` that fits `/tmp`
-- **Kind:** deferred.
-- **What the operator sees:** `-e 'tmp*'` or `-e '/tmp/*'` with `-si` leaves everything out, with exit code 0, as the image is mounted below `/tmp` for the run: leave such a pattern out there. 10.05 does the same.
-- **Why:** patterns are matched against the path that hpcp reads from.
-- **Revisit when:** 10.10, for what hpcp mounts itself.
+### `-si` beside other sources, with a pattern with a `*` that fits `/tmp`
+- **Kind:** known limitation.
+- **What the operator sees:** `hpcp /data -si IMG -d out -e 'tmp*'` (or `'/tmp/*'`) leaves all of the image out, with exit code 0, as it is mounted below `/tmp` for the run. Way out: copy the image in a run of its own, where a pattern is a path in it. 10.05 does the same, there too.
+- **Why:** the run has one set of patterns for all of its sources, and one that is a path on this host for `/data` says something else in the image.
+- **Revisit when:** somebody needs both in one run.
+- **Approved:** 2026-12-27, chief's decision C1631 (not the user's words). The user did not ask for it. To undo: "keep patterns for each source".
 
-### Some rare ways to write a source or an exclude are not read as the copy reads them
+### A stored list of a relative source that ends in `/..`
 - **Kind:** deferred.
-- **What the operator sees:** a relative source that ends in `/.` or `/..` (`hpcp x/src/. -d base/ -cfl`) shows everything as added and as deleted; write `x/src/`. `hpcp /x/src -fl LIST -e /x/src/` writes an empty list and exits 0, where the copy leaves the folder out of others, not out of itself; leave that exclude out. In 10.05 the first is the same; the second needed the pattern without its slash.
-- **Why:** a source keeps its spelling in the lists it gives, and each of these needs a rule of its own.
-- **Revisit when:** 10.10.
+- **What the operator sees:** `hpcp x/src/s/.. -fl LIST` names its entries `../...`, and `-cfl` or `-dfl` with that list shows all as added and as deleted. Write the source without `..`. As in every version.
+- **Why:** a source keeps its spelling in the lists that it gives; other names could make `-rme -rf` with an old list take files for extra.
+- **Revisit when:** 10.11.
+
+### Links of a source that lies in another source of the same run
+- **Kind:** deferred.
+- **What the operator sees:** `hpcp src/a src -d out/` makes `out/a` without its links, with exit code 0; its files are there, and `out/src/a` is whole. Way out: a run for each. 10.09 does the same.
+- **Why:** a run notes where each link goes once, by its path at the source, and the second source takes the place of the first.
+- **Revisit when:** 10.11.
+
+### `-lt` with a link inside a linked tree that another link leads through
+- **Kind:** deferred.
+- **What the operator sees:** `b -> ../../sw/lib64/f` and `a -> ../../sw` in the source, where `lib64` in `sw` is a link to `lib`: the first run ends 162 (`.../sw/lib64 is a directory in the destination`), and a move removes nothing; a rerun goes through and leaves `lib64` a folder. So too with `l -> ../../sw/lib64` beside a link to a file in `sw/lib64`. Way out: copy `sw` first, in a run of its own. 10.09 did so in some runs and left files out in others.
+- **Why:** the links inside a linked tree are made after the source's own, which make the folders on the way to their files.
+- **Revisit when:** 10.11.
+
+### `-lt` where something is missing behind a link that is copied too
+- **Kind:** deferred.
+- **What the operator sees:** `conf -> current/new` and `current -> ../shared` in the source, and a `shared` at the destination without `new`: the run says `Failed to bring what a link leads to` and ends with 162 (212 where it is to move or to clean), and `conf` leads nowhere. Where `conf` lies in a tree that another link brought along, only the first run says so. Way out: copy `shared` as well, or, where `-e` leaves it out, leave `conf` out too. With `-rds` a file can go to another destination than the link on its way: then each run ends so. Where `conf` leads to a folder and another link of the run brings a part of it, nothing is said, and the rest of that folder is missing there (a copy of `shared` brings it). 10.09 put a folder with this one file in the place of `current`.
+- **Why:** the file belongs where `current` leads. Following the links to it was built three times for 10.10 and taken out again: each review found a tree that it got wrong.
+- **Revisit when:** 10.11.
+
+### `-lt` where a link that is at the destination already is on the way
+- **Kind:** deferred.
+- **What the operator sees:** `etc/vi -> ../bin/vi`, with `bin -> usr/bin` beside `etc` and at the destination, whose `usr/bin` has no `vi`: `hpcp etc -d out/ -lt` puts a folder with `vi` alone in the place of `out/bin`, with a `Note` and exit code 0, and a link such as `etc/sh -> ../bin/sh` leads nowhere until the next run. Way out: copy `usr/bin` first. As in 10.09.
+- **Why:** `bin` is no link of this run, so it is taken for what the destination has at the place of a folder.
+- **Revisit when:** 10.11.
 
 ### An exclude that is a path to a link keeps the link, not what it leads to
 - **Kind:** known limitation.
@@ -403,29 +429,19 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Revisit when:** somebody loses a file so.
 - **Approved:** 2026-12-26, chief's decision C1501 (not the user's words). The user did not ask for it. To undo: "note each source's times for a -co move".
 
-### `-si` of a btrfs image copies its default subvolume alone, without a word
-- **Kind:** deferred.
-- **What the operator sees:** `hpcp -si IMG -d out/` of a btrfs image whose default subvolume is not the top one (openSUSE) copies what a plain mount shows: the other subvolumes (`/home` and `/var` among them) are missing, with exit code 0. `-dd -diff` says when it compares one subvolume only. 10.06 does the same. Way out: mount the image from its top and copy that: `mount -o ro,subvolid=5 IMG DIR`, or for an image with a partition table `losetup -rfP --show IMG`, then `mount -o ro,subvolid=5 /dev/loopNpM DIR` on its btrfs partition.
-- **Why:** `-si` mounts the image as a plain mount shows it, so its files land by their paths there.
-- **Revisit when:** 10.10: the run says so.
-
-### `-di` and `-siff` onto an image that is there, in a folder that others can write in
-- **Kind:** deferred.
-- **What the operator sees:** a root run that writes into an image that is there (`-di`, `-siff`) goes by its name until the image is attached, so in a folder where another user may write it is not safe from that user. The same holds for a link that has an image's name when a run begins: it is followed. 10.06 does the same. Way out: keep images in a folder that only you can write in.
-- **Why:** a new image, and one that `-dd` writes, are written by the file that the run holds; an image that is there still needs that on its own route.
-- **Revisit when:** 10.10.
-
 ### A patch stopped between a changed folder's owner and its mode is a conflict on the next run
-- **Kind:** deferred.
+- **Kind:** known limitation.
 - **What the operator sees:** a `-siff` apply that changes a folder that stays (its owner first, then its mode and xattrs) and is stopped or killed in between, or cannot set one of them, leaves it between the two: the next run lists that folder as a conflict, and `-fa` applies the patch. 10.07 does the same.
-- **Why:** the check takes a folder as the patch's old state or its new one, nothing between.
-- **Revisit when:** 10.10.
+- **Why:** the check takes a folder as the patch's old state or its new one, nothing between. To take what lies between for the run's own was built for 10.10 and taken out again: where others may write it needs a second rule, for a moment that few runs are stopped in (5 of 750, each stopped at a random change).
+- **Revisit when:** somebody meets it.
+- **Approved:** 2026-12-27, chief's decision C1637 (not the user's words). The user did not ask for it. To undo: "hpcp: the run notes what it is about to change".
 
-### A folder that becomes a file is gone where that file cannot be written
-- **Kind:** deferred.
-- **What the operator sees:** a patch that turns a folder into a file removes the folder before it writes the file: where that write fails (no room, an I/O error), the run ends 246 and nothing is at the name until a run that can write it. 10.07 does the same.
-- **Why:** a rename cannot put a file where a folder is, and the folder goes before the copies are made.
-- **Revisit when:** 10.10.
+### A link that has an image's name when a root run begins is followed
+- **Kind:** known limitation.
+- **What the operator sees:** in a folder that others can write in, a root run with `-di`, or `-siff` onto an image, writes what the image's name leads to when the run begins, through a link that another user put there. As in every version; a link or another file that comes there while the run attaches the image gets nothing from 10.10 on (221). Way out: keep images in a folder that only you can write in.
+- **Why:** a link that you put there yourself looks the same, and `-d /dev/disk/by-id/...` is one.
+- **Revisit when:** somebody needs images in such a folder.
+- **Approved:** 2026-12-27, chief's decision C1632 (not the user's words). The user did not ask for it. To undo: "as root, refuse a link of another user's at an image's name".
 
 ### A patch onto a nearly full filesystem that is mounted twice
 - **Kind:** known limitation.
@@ -441,21 +457,9 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Revisit when:** somebody patches such machines from one without SELinux.
 - **Approved:** 2026-12-27, chief's decision C1609 (not the user's words). The user did not ask for it. To undo: "give each new folder the label by its final name".
 
-### A killed patch leaves hidden copies of set-ID programs with their bits
-- **Kind:** deferred.
-- **What the operator sees:** after a SIGKILL or a power cut in the middle of a `-siff` apply, the hidden new versions that it leaves (`.hpcp_tmp_...`) have the set-ID bits of the programs that they were to replace; 10.08 left fewer such copies. Delete them: `find DIR -name '.hpcp_tmp_*' -delete`. A run that is stopped (Ctrl-C, SIGTERM) leaves none.
-- **Why:** all that a patch replaces is copied beside the old files first, each with its whole mode, and then renamed.
-- **Revisit when:** 10.10: a copy notes the mode that it ended with, waits without the bits, and its rename gives back exactly that.
-
-### A copy that fails prints a line for every file that waits for it
-- **Kind:** deferred.
-- **What the operator sees:** where a file that a patch replaces cannot be copied beside the old one, none that it replaces is renamed, and the verify prints an error for each of them (one I/O error among 300 files: 299 lines more). The cause stands before them, and in the last line of the run.
-- **Why:** the verify reads every path of the step, whether it was written or held back.
-- **Revisit when:** 10.10: one line with their number.
-
 ### A patch that is stopped or killed while there is too little room can leave a machine that does not start
 - **Kind:** known limitation.
-- **What the operator sees:** where what a patch brings does not fit beside the old, its files take their places one at a time, or, where a write finds no room, the deletions go first (a `Note` says so). If the run then is stopped or killed, loses power or cannot write a file, no program may start on that machine, for example where the patch brings another C library. Left alone it ended whole where each file fits beside its old one once the deletions have gone: running systems that got another C library with 5 MB free, and with 2 MB in all runs but one, which 10.08 fails too; other programs failed for some milliseconds meanwhile. A CentOS 7 whose patch also replaces two files of about 100 MB ended 246 with 5 MB free: it ran on, but `/boot` still had the old kernel, whose modules were gone, so it did not start again. 10.08 ended so with 140 MB free, where 10.09 gets through, and could leave such a machine without any kill, and with room enough. Way out: after a 246 make room and run the patch again before you reboot; else start the machine from another system and run the patch again on its disk. To avoid it, make room before you apply.
+- **What the operator sees:** where what a patch brings does not fit beside the old, its files take their places one at a time, or, where a write finds no room, the deletions go first (a `Note` says so). If the run then is stopped or killed, loses power or cannot write a file, no program may start on that machine, for example where the patch brings another C library. Left alone it ended whole where each file fits beside its old one once the deletions have gone: running systems that got another C library with 5 MB free, and with 2 MB in all runs but one, which 10.08 fails too; other programs failed for some milliseconds meanwhile. A CentOS 7 whose patch also replaces two files of about 100 MB ended 246 with 5 MB free: it ran on, but in 10.09 `/boot` still had the old kernel, whose modules were gone, so it did not start again (10.10 writes what the patch has for `/boot` there; not where a new file finds no room). 10.08 ended so with 140 MB free, where 10.09 gets through, and could leave such a machine without any kill, and with room enough. Way out: after a 246 make room and run the patch again before you reboot; else start the machine from another system and run the patch again on its disk. To avoid it, make room before you apply.
 - **Why:** a disk that cannot hold old and new at once has a moment with neither, and a refusal would turn away patches that 10.08 applies.
-- **Revisit when:** 10.10, in which `/boot` is to get what the patch has for it also where a file of `/` finds no room; the rest when somebody meets it.
+- **Revisit when:** somebody meets it.
 - **Approved:** 2026-12-27, chief's decision C1616 (not the user's words); that a stop does it too by C1622, the same day. The user did not ask for it. To undo: "refuse a patch that brings another C library where there is too little room".

@@ -67,7 +67,7 @@ def test_max_workers_negative_is_cpu_multiple(tmp_tree, hpcp_mod, reset_hpcp_glo
 
 def test_target_fs_mismatch_skips_dest(tmp_tree, hpcp_mod, reset_hpcp_globals, copy_args, require_linux):
 	tmp_tree.add_file('a.txt', 'x')
-	real = hpcp_mod.get_fs_type_from_path(str(tmp_tree.dst))
+	real = hpcp_mod._fs_type(str(tmp_tree.dst))[0]
 	if not real:
 		pytest.skip('could not detect dest filesystem type')
 	srcs, opts = copy_args(target_file_system='no_such_fs')
@@ -88,7 +88,7 @@ def test_check_path_finds_cp(hpcp_mod, reset_hpcp_globals, require_linux):
 	assert hpcp_mod.check_path('cp') is True
 
 
-def test_get_fs_type_from_path_nonzero(tmp_path, hpcp_mod, reset_hpcp_globals, require_linux):
-	fs = hpcp_mod.get_fs_type_from_path(str(tmp_path))
+def test_the_type_of_a_path_is_read(tmp_path, hpcp_mod, reset_hpcp_globals, require_linux):
+	fs = hpcp_mod._fs_type(str(tmp_path))[0]
 	assert isinstance(fs, str)
 	assert len(fs) > 0

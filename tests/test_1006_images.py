@@ -369,7 +369,9 @@ def test_1006_an_image_that_was_detached_just_now_is_written(tmp_path, tools, cl
 	# reads it.
 	fake = tools(answers={'losetup': _attached_as('/dev/loop3', times=3)})
 	mounts = []
-	_mount_destination(_file(tmp_path / 'image.img'), mounts, [])
+	image = _file(tmp_path / 'image.img')
+	fake.files['/dev/fakeloop9'] = os.stat(image)
+	_mount_destination(image, mounts, [])
 	assert len(fake.of('mount')) == 1
 	hpcp.clean_up(mounts, [])
 

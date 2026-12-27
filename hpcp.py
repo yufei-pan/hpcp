@@ -364,7 +364,7 @@ finally:
 	if _IMPORT_MASK is not None and _signal.SIGINT not in _IMPORT_MASK:
 		_signal.pthread_sigmask(_signal.SIG_UNBLOCK, (_signal.SIGINT,))
 
-version = '10.09'
+version = '10.10'
 __version__ = version
 COMMIT_DATE = '2026-12-27'
 
@@ -410,6 +410,7 @@ ERROR_TO_RETURNCODE_TABLE = {
 	'Create symlink os error': 160,
 	'Create symlink general error': 161,
 	'Failed to create symbolic link': 162,
+	'Failed to bring what a link leads to': 162,
 	'Exclude file read error': 170,
 	'Exclude file not exist': 171,
 	'Partition not found error': 180,
@@ -492,9 +493,6 @@ ERROR_TO_RETURNCODE_TABLE = {
 RETURNCODE_TO_ERROR_TABLE = {v: k for k, v in ERROR_TO_RETURNCODE_TABLE.items()}
 
 REMOVE_FILES_WHILE_LISTING = True
-
-# set limit to 1m files
-SINGLE_PASS_FILE_LIMIT = 1_000_000
 
 #%% ---- Helper Functions ----
 class _Finished(RuntimeError):
@@ -779,7 +777,6 @@ class Adaptive_Progress_Bar:
 			prefix = self.custom_prefix
 		else:
 			prefix = f'{format_bytes(self.item_counter,use_1024_bytes=False,to_str=True)}F ({format_bytes(self.size_counter)}B) {self.process_word} |'
-			#if self.scheduled_jobs:
 			prefix += f' {self.scheduled_jobs} Scheduled'
 			if job_count > 0:
 				prefix += f' {files_per_job:0>3.1f} F/Job '
@@ -1084,19 +1081,6 @@ def get_last_existing_parent(path):
 			return ''
 		current_path = parent_path
 	return current_path
-
-def get_fs_type_from_path(path):
-	"""
-	Get the filesystem type of the given path.
-
-	Args:
-		path (str): The path to check.
-
-	Returns:
-		str: The filesystem type of the path (its nearest existing parent's where it does not exist), '' where it cannot be
-		read (_fs_type says why).
-	"""
-	return _fs_type(path)[0]
 
 def _fs_type(path):
 	"""(the filesystem type of path, or of its nearest existing parent where it does not exist yet, None), or ('', why) where
@@ -2150,6 +2134,10 @@ def _wait(futures, pool, timeout=1):
 	return done
 
 #%% -- Exclude --
+# How an exclude and a path are held against each other. macOS takes both of Unicode's forms of a name ('é' as one character, or as 'e'
+# and an accent) for one, and a keyboard gives the one where a disk may hold the other.
+_one_form = functools.partial(unicodedata.normalize, 'NFC') if sys.platform == 'darwin' else os.path.normcase
+
 def is_excluded(path, exclude=None, directory=False):
 	"""
 	Check if a given path is excluded based on a list of patterns.
@@ -2176,7 +2164,7 @@ def is_excluded(path, exclude=None, directory=False):
 	if not exclude:
 		return False
 	fits, fits_directory, _, paths = _exclude_tests(frozenset(exclude))
-	if fits(os.path.normcase(path)) or directory and fits_directory and fits_directory(os.path.normcase(path + '/')):
+	if fits(_one_form(path)) or directory and fits_directory and fits_directory(_one_form(path + '/')):
 		return True
 	if not paths or path.startswith(os.sep) or os.path.isabs(path):
 		return False
@@ -2188,7 +2176,7 @@ def _exclude_tests(exclude):
 	"""exclude (a frozenset of patterns) for is_excluded: the match of one expression that joins them all, so that twenty cost a listing
 	little more than one; that of those with a slash at their end (None where there is none); those from '/'; and the paths among these."""
 	def joined(patterns):
-		return re.compile('|'.join(fnmatch.translate(os.path.normcase(pattern)) for pattern in patterns)).match
+		return re.compile('|'.join(fnmatch.translate(_one_form(pattern)) for pattern in patterns)).match
 	directories = [pattern for pattern in exclude if pattern.endswith('/')]
 	return joined(exclude), joined(directories) if directories else None, frozenset(_absolute_patterns(exclude)), frozenset(_paths(exclude))
 
@@ -2249,8 +2237,8 @@ def _as_the_kernel_finds(pattern):
 def _by_name(patterns, real, name):
 	"""What patterns, all from '/', say of single things in the directory real, as patterns that call that directory name. One that is about
 	all of it ('/data/*' for /data, or for /data/x) says nothing here, nor does real itself: name can be a link, an entry like any other."""
-	way = glob.escape(real.rstrip('/')) + '/'
-	return {glob.escape(name) + '/' + pattern[len(way):] for pattern in patterns if pattern.startswith(way) and pattern[len(way):].strip('*')}
+	way = _one_form(glob.escape(real.rstrip('/')) + '/')
+	return {glob.escape(name) + '/' + pattern[len(way):] for pattern in map(_one_form, patterns) if pattern.startswith(way) and pattern[len(way):].strip('*')}
 
 def _by_every_name(exclude, roots):
 	"""exclude, with each path in it (_paths) also as the listings of roots, the sources and destinations of this run, spell the place it
@@ -3217,7 +3205,7 @@ def create_loop_device(image_path,read_only=False,held=None):
 	Args:
 		image_path (str): The path to the image file.
 		read_only (bool, optional): Whether to create the loop device in read-only mode. Defaults to False.
-		held (int, optional): A descriptor of the file that the run makes there. losetup goes by the name, and whoever may write in
+		held (int, optional): A descriptor of the file that the run means. losetup goes by the name, and whoever may write in
 			that folder can have put another file at it: the device is then given back, and nothing is written.
 
 	Returns:
@@ -3232,8 +3220,7 @@ def create_loop_device(image_path,read_only=False,held=None):
 		loop_device_dest = run_command_in_multicmd_with_path_check(["losetup", '--partscan', '--find', '--show', image_path],strict=True)[0].strip()
 	if held is not None and not _loop_holds(loop_device_dest, held):
 		detach_loop_device(loop_device_dest)
-		raise RuntimeError(f'Destination image broken: another file was put in the place of {image_path} as it was made; nothing is written to that')
-	#run_command_in_multicmd_with_path_check(f'partprobe {loop_device_dest}')
+		raise RuntimeError(f'Destination image broken: another file was put in the place of {image_path} as it was attached; nothing is written to that')
 	print(f"Loop device {loop_device_dest} created.")
 	return loop_device_dest
 
@@ -3328,12 +3315,6 @@ def get_partition_details(device, partition,sector_size=512, identity=True):
 			rtnDic['first_sector'] = int(line.split(':')[1].split()[0])
 		elif field.startswith('partition size:'):
 			rtnDic['size'] = int(line.split(':')[1].split()[0].strip()) * int(sector_size)
-	# Also get the fs type, use parted
-	# result = run_command_in_multicmd_with_path_check(f"parted --machine --script {device} print")
-	# for line in result:
-	# 	if line.startswith(partition):
-	# 		rtnDic['fs_type'] = line.split(':')[4].strip()
-	# 		return rtnDic
 	if not identity:
 		return rtnDic
 	# Get the fs type and uuid, use blkid
@@ -3380,8 +3361,6 @@ def get_partition_infos(device, identity=True):
 	Note:
 		This function depends on 'run_command_in_multicmd_with_path_check' and 'get_partition_details'.
 	"""
-	# partitions = run_command_in_multicmd_with_path_check(f"lsblk -nbl -o NAME,SIZE {device}")
-	# partition_info = {part.split()[0]: int(part.split()[1]) for part in partitions}
 	partitions = run_command_in_multicmd_with_path_check(["sgdisk", '--print', device],strict=True,extra_env=_C_LOCALE)
 	line = partitions.pop(0)
 	partition_info = {}
@@ -3504,7 +3483,6 @@ def write_partition_info(image, partition_infos, partition_name):
 				if fs_label:
 					command.extend(['-L', fs_label])
 				if fs_uuid:
-					#command.extend(['-m', f'uuid={fs_uuid}'])
 					delayed_commands.extend(_fs_identity_commands(fs_type, target_partition, uuid=fs_uuid))
 				_run_mkfs_with_fallback(command, param_args, target_partition, fs_type)
 			elif fs_type == 'f2fs':
@@ -3535,7 +3513,6 @@ def write_partition_info(image, partition_infos, partition_name):
 					command.extend(['-L', fs_label])
 				_run_mkfs_with_fallback(command, param_args, target_partition, fs_type)
 				if fs_uuid:
-					#run_command_in_multicmd_with_path_check(["exfatlabel", '-i', target_partition, fs_uuid],strict=False)
 					delayed_commands.extend(_fs_identity_commands(fs_type, target_partition, uuid=fs_uuid))
 			elif fs_type in ('hfsplus', 'hfs'):
 				command = [f'mkfs.{fs_type}']
@@ -3545,12 +3522,10 @@ def write_partition_info(image, partition_infos, partition_name):
 				if fs_uuid:
 					eprint(f"Cannot set fs uuid for hfs: {fs_type}. Skipping.")
 			elif fs_type == 'udf':
-				# command += f" {target_partition}"
 				command = ['mkudffs', '--media-type=hd']
 				if fs_label:
 					command.extend(['--label', fs_label])
 				if fs_uuid:
-					#command.extend(['--uuid', fs_uuid])
 					delayed_commands.extend(_fs_identity_commands(fs_type, target_partition, uuid=fs_uuid))
 				_run_mkfs_with_fallback(command, param_args, target_partition, fs_type)
 			elif fs_type == 'jfs':
@@ -3559,14 +3534,12 @@ def write_partition_info(image, partition_infos, partition_name):
 					command.extend(['-L', fs_label])
 				_run_mkfs_with_fallback(command, param_args, target_partition, fs_type)
 				if fs_uuid:
-					#run_command_in_multicmd_with_path_check(["jfs_tune", '-U', fs_uuid, target_partition],strict=False)
 					delayed_commands.extend(_fs_identity_commands(fs_type, target_partition, uuid=fs_uuid))
 			elif fs_type == 'reiserfs':
 				command = ['mkfs.reiserfs', '-q']
 				if fs_label:
 					command.extend(['-l', fs_label])
 				if fs_uuid:
-					#command.extend(['-u', fs_uuid])
 					delayed_commands.extend(_fs_identity_commands(fs_type, target_partition, uuid=fs_uuid))
 				_run_mkfs_with_fallback(command, param_args, target_partition, fs_type)
 			elif fs_type == 'zfs':
@@ -3601,7 +3574,6 @@ def write_partition_info(image, partition_infos, partition_name):
 				if fs_label:
 					command.extend(['-L', fs_label])
 				if fs_uuid:
-					#command.extend(['-U', fs_uuid])
 					delayed_commands.extend(_fs_identity_commands(fs_type, target_partition, uuid=fs_uuid))
 				_run_mkfs_with_fallback(command, param_args, target_partition, fs_type)
 			elif fs_type == 'gpt':
@@ -3615,7 +3587,6 @@ def write_partition_info(image, partition_infos, partition_name):
 					command.extend(['-U', fs_uuid])
 				_run_mkfs_with_fallback(command, param_args, target_partition, fs_type)
 			if loop_device:
-				#run_command_in_multicmd_with_path_check(["losetup", '--detach', loop_device])
 				delayed_commands.append(['losetup', '--detach', loop_device])
 		if partition_infos[partition_name]['partition_name']:
 			run_command_in_multicmd_with_path_check(['sgdisk', f'--change-name={partition_name}:{partition_infos[partition_name]["partition_name"]}', image],strict=False)
@@ -3788,11 +3759,11 @@ def _sync_tracked(source, landings, exclude):
 		records += sync_directories_serial_batch([(source, landings)], exclude=exclude)[1]
 	return records
 
-def _settle_link(base, name, st):
-	"""Give the link just made at name in base (the door's result for its directory: _at) its source's owner and group (st, its
-	lstat; as cp -a keeps them, _chown_like_cp) and times, on Linux with /proc: through a descriptor of it (O_PATH), and nothing
-	where something else stands at the name by then. Elsewhere, and under -co, none are given; where they cannot be, the link
-	is as it was made."""
+def _settle_link(base, name, src, st, text=None):
+	"""Give the link at name in base (the door's result for its directory: _at) the owner and group (as cp -a keeps them,
+	_chown_like_cp), the SELinux label and the times of its source (src, st its lstat), each only where it differs, on Linux with /proc:
+	through a descriptor of it (O_PATH), and nothing where something else stands at the name by then. Elsewhere, and under -co, none are
+	given; where they cannot be, the link is as it was made. text: what the link says where it was there already: another one by then is an error."""
 	if not _PATH_FDS or CONTENT_ONLY:
 		return
 	with contextlib.suppress(OSError):
@@ -3800,14 +3771,42 @@ def _settle_link(base, name, st):
 		try:
 			now = os.fstat(fd)
 			if stat.S_ISLNK(now.st_mode):
+				if text is not None and os.readlink('', dir_fd=fd) != text:
+					raise RuntimeError(f'another link has the name {name} by now')
 				path = '/proc/self/fd/%d' % fd  # leads to the link itself, and no further
 				if (now.st_uid, now.st_gid) != (st.st_uid, st.st_gid):
 					_chown_like_cp(path, st, base)
-				os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+				_label_like(src, path)
+				if not _time_stored_as(now.st_mtime_ns, st.st_mtime_ns):
+					os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
 		finally:
 			os.close(fd)
 
-def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_tracked=None,dir_records=None):
+def _targets_first(links):
+	"""links (paths of symlinks), each behind those among them that the kernel meets on the way to its target; else in the order given."""
+	known, ranks = dict.fromkeys(map(os.path.normpath, links)), {}
+	for path in known:
+		link, met = path, []  # (what a link met leads through comes behind it)
+		while link and len(met) <= 40 and len(path) < 4096:  # (as many as the kernel follows, and as long: a -> a/x/x/... grows at each)
+			met.append(link)
+			try:
+				path = os.path.normpath(os.path.join(os.path.dirname(link), os.readlink(link), path[len(link) + 1:]))
+			except OSError:
+				break  # (gone: it is said where the link is made)
+			link = next((part for part in reversed([*_path_and_parents(path)]) if part in known), None)
+		for link in reversed(met):
+			ranks.setdefault(link, len(ranks))
+	return sorted(links, key=lambda link: ranks[os.path.normpath(link)])  # (each, also one that two sources name: src/a and ./src)
+
+def _leads_to(place, text):
+	"""Where a link at place that says text (relative) leads, by the names (-lt); out of all destinations, where its own was named through a link, from where that one is."""
+	folder = os.path.dirname(place)
+	path, root = os.path.normpath(os.path.join(folder, text)), _named_root(folder)
+	if root and not _named_root(path):
+		path = os.path.normpath(os.path.join(os.path.realpath(root), os.path.relpath(folder, root), text))
+	return path
+
+def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_tracked=None,dir_records=None,_placed=None):
 	"""Recreate symLinks ({src link: [dest paths]}). Returns a (target's destination path, target's source path, link's
 	destination path) triple for each relative link whose target is excluded, and with link tracking (-lt) for each one
 	whose target exists at the source (copied now or already there): -rme keeps those targets, except where the copy
@@ -3816,25 +3815,30 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 	nothing made), and the link already there, its removal, the test for what holds its place and the new link go relative
 	to what the door holds. _tracked: the (target, its destinations) pairs link tracking already copied, or tried to, in this
 	call and the nested ones it makes: each is copied once, so a target whose copy fails and that holds a link to itself
-	(src/k/a/a -> ../a) is not tried again for each link the attempt finds in it, until Python's recursion limit.
+	(src/k/a/a -> ../a) is not tried again for each link the attempt finds in it, until Python's recursion limit. And the
+	topmost folder that each made on its way: a link to one, or to a folder in it, finds it there, but not whole. _placed: the places of the links they made.
 	dir_records (a list, the run's directory records): each tracked target's directories are synced first (_sync_tracked), and
 	their records added for the run's finish; None: not synced."""
 	global RANDOM_DESTINATION_SELECTION, _BAR_DRAWN
 	tracked_targets = set()
 	_tracked = set() if _tracked is None else _tracked
+	_placed = set() if _placed is None else _placed
 	if len(symLinks) == 0:
 		return tracked_targets
-	nestedSymLinks = {}
+	nestedSymLinks, unmet = {}, []
 	counter = 0
 	print(f"\nFound Symbolic Links:   {len(symLinks)}")
 	if link_tracking:
 		print("Link tracking: copying the missing targets of relative links ...\n")
-	#print(symLinks)
 	start_time = time.monotonic()
-	for src, dests in symLinks.items():
+	order = sorted(symLinks)  # (one for every run)
+	if link_tracking or any(len(dests) > 1 for dests in symLinks.values()):
+		# A link goes where its target is, and tracking copies a target that is not there: lib64 -> lib has to be made before share/x -> ../lib64/x.
+		order = _targets_first(order)
+	for src, dests in ((src, symLinks[src]) for src in order):
 		_check_stop()
 		# The door's answer for each destination's directory (none: missing, or refused, kept in refusals), each a dup (_kept):
-		# a link whose target is tracked copies it (copy_files_serial) through the door while these are held. Closed below.
+		# a link whose target is tracked copies it through the door while these are held. Closed below.
 		bases, refusals = {}, {}
 		try:
 			src = os.path.normpath(src)
@@ -3869,20 +3873,25 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 					return None
 			# Each entry is looked at when its turn comes, none kept across a removal (a destination given twice, or two spellings of
 			# one directory, is one landing under two entries: the second meets what the first left): the link already there is its
-			# own copy; another link there goes.
-			kept = []
+			# own copy; one that leads there too stays (same: with one destination, as among several a link goes where its target is by
+			# now; Windows tells links to a directory apart); another link there goes.
+			kept, same = [], False
 			for d in dests:
 				st = look(d)
 				if st is not None and stat.S_ISLNK(st.st_mode):
 					if os.path.samestat(source_stat, st):
+						_placed.add(d)
 						continue
-					os.remove(*_at(where(d), os.path.basename(d)), **_fd_of(where(d)))
+					at, how = _at(where(d), os.path.basename(d)), _fd_of(where(d))
+					same = len(dests) == 1 and not _LINKS_HAVE_KINDS and os.readlink(*at, **how) == linkedTargetFile
+					if not same:
+						os.remove(*at, **how)
 				kept.append(d)
 			dests = kept
 			if not dests:
 				continue
 			# A real file or directory already at the link's path (in any dest: a file lives in one) keeps its place.
-			occupied = next(((d, st) for d, st in ((d, look(d)) for d in dests) if st is not None), None)
+			occupied = None if same else next(((d, st) for d, st in ((d, look(d)) for d in dests) if st is not None), None)
 			if occupied is not None:
 				# An error, not a note: the destination does not match the source, and a move (-rm) must not go on.
 				eprint(f"Failed to create symbolic link: {pformat(occupied[0])} is a {'directory' if stat.S_ISDIR(occupied[1].st_mode) else 'file'} "
@@ -3925,16 +3934,24 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 						note = f"File {sourceLinkedFile} which is linked by {src} doesn't exist! \nSkipping copying original file..."
 					else:
 						keep_target = True
-						if not dest:
+						destLinkedFiles = [_leads_to(d, linkedTargetFile) for d in dests]
+						behind = next((part for path in destLinkedFiles for part in _path_and_parents(os.path.dirname(path)) if part in _placed), None)
+						if behind:
+							# (Copied, it would put a folder in the place of that link, and all else behind it would be gone from there.)
+							if not dest:
+								unmet.append((src, sourceLinkedFile, behind, tuple(dests)))
+						elif not dest or not _tracked.isdisjoint(itertools.chain.from_iterable(map(_path_and_parents, destLinkedFiles))):
 							# we also copy the pointed file if the file doesn't exist; once (_tracked)
-							destLinkedFiles = [os.path.normpath(destLinkedFile) for destLinkedFile in destLinkedFiles]
 							key = (sourceLinkedFile, tuple(destLinkedFiles))
 							if key not in _tracked:
-								_tracked.add(key)
+								_tracked.update([key], filter(None, (_first_missing(os.path.dirname(destLinkedFile)) for destLinkedFile in destLinkedFiles)))
 								if dir_records is not None:
 									dir_records += _sync_tracked(sourceLinkedFile, destLinkedFiles, exclude)
-								_, _ , rtnSymLinks , _ = copy_files_serial(sourceLinkedFile, destLinkedFiles,exclude=exclude)
-								nestedSymLinks.update(rtnSymLinks)
+								elif not NO_CREATE_DIR and os.path.isdir(sourceLinkedFile) and not os.path.islink(sourceLinkedFile):
+									_make_bare_directories(sourceLinkedFile, destLinkedFiles, exclude)
+								# (One file is copied without the lines that a listing's copy begins and ends with.)
+								nestedSymLinks.update((copy_files_serial_batch([(sourceLinkedFile, destLinkedFiles)], exclude=exclude)
+									if os.path.isdir(sourceLinkedFile) else copy_file(sourceLinkedFile, destLinkedFiles))[2])
 							dest = next((d for d, destLinkedFile in zip(dests, destLinkedFiles) if os.path.lexists(destLinkedFile)), '')
 					# Only worth saying when the target is not already at a destination (a copy would have been tried).
 					if note and not dest:
@@ -3958,14 +3975,15 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 					base = bases[dest] if bases[dest] is not None else os.path.dirname(dest)
 					# Windows makes directory and file links apart (a relative target is resolved from the link's directory);
 					# elsewhere the target is not looked at.
-					os.symlink(linkedTargetFile, *_at(base, os.path.basename(dest)), target_is_directory=_LINKS_HAVE_KINDS and
-						os.path.isdir(os.path.join(os.path.dirname(src), linkedTargetFile)), **_fd_of(base))
-					_settle_link(base, os.path.basename(dest), source_stat)
+					if not same:
+						os.symlink(linkedTargetFile, *_at(base, os.path.basename(dest)), target_is_directory=_LINKS_HAVE_KINDS and
+							os.path.isdir(os.path.join(os.path.dirname(src), linkedTargetFile)), **_fd_of(base))
+					_settle_link(base, os.path.basename(dest), src, source_stat, linkedTargetFile if same else None)
+					_placed.add(dest)
 					if link_dirs is not None:
 						link_dirs.add(os.path.dirname(os.path.abspath(dest)))
 					if keep_target:
-						tracked_targets.add((os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(dest)), linkedTargetFile)),
-							sourceLinkedFile, os.path.abspath(dest)))
+						tracked_targets.add((_leads_to(os.path.abspath(dest), linkedTargetFile), sourceLinkedFile, os.path.abspath(dest)))
 					break
 				except Exception as e:
 					# Notes: only 'Failed to create symbolic link' below, when every destination failed, is the error.
@@ -4015,7 +4033,11 @@ Skipping...""")
 	if len(nestedSymLinks) > 0:
 		print(f"\nNested Symbolic Links:   {len(nestedSymLinks)}")
 		tracked_targets |= create_sym_links(nestedSymLinks,exclude=exclude,link_tracking=link_tracking,link_dirs=link_dirs,_tracked=_tracked,
-			dir_records=dir_records)
+			dir_records=dir_records,_placed=_placed)
+	for src, target, behind, places in unmet:
+		if not any(map(os.path.exists, places)):  # (asked last: a link made since, one of a linked folder too, may have brought it)
+			eprint(f"Failed to bring what a link leads to: {pformat(src)} leads to {pformat(target)}, behind the link {pformat(behind)}, and it is not there: "
+				f"copy the folder that {pformat(behind)} leads to as well, or leave {pformat(src)} out too (-e)")
 	return tracked_targets
 
 #%% -- File list --
@@ -4908,7 +4930,6 @@ def delete_file_list_parallel(file_list, max_workers, verbose=False,files_per_jo
 	last_under_limit = True
 	with _pool(max_workers) as executor:
 		while file_list_iterator or futures:
-			# counter = 0
 			under_limit = apb.under_rate_limit()
 			while file_list_iterator and len(futures) < max_scheduled_jobs and under_limit:
 				delete_files = []
@@ -4917,7 +4938,6 @@ def delete_file_list_parallel(file_list, max_workers, verbose=False,files_per_jo
 						delete_files.append(next(file_list_iterator))
 					future = _submit_task(executor, remover, delete_files)
 					futures[future] = delete_files
-					# counter += 1
 				except StopIteration:
 					if delete_files:
 						future = _submit_task(executor, remover, delete_files)
@@ -5363,18 +5383,17 @@ def _flags_to_set(src_flags, now_flags):
 	"""The BSD flags (st_flags) a destination that has now_flags is given for a source's src_flags: all of them in a root run.
 	A non-root run sets only the user flags (UF_SETTABLE, the lower 16 bits) and keeps the system flags there, which only
 	root can change (SF_*: macOS gives /Users sunlnk), as an owner it cannot keep is no error (_chown_like_cp): chflags with
-	a system flag is EPERM for the whole call, a list-mode copy of a path under /Users exited 193 and a move never ended."""
-	if os.geteuid() == 0:
-		return src_flags
-	user = getattr(stat, 'UF_SETTABLE', 0xffff)
-	return (now_flags & ~user) | (src_flags & user)
+	a system flag is EPERM for the whole call, a list-mode copy of a path under /Users exited 193 and a move never ended.
+	Whether a file is kept compressed (UF_COMPRESSED) is its filesystem's: macOS sets that flag, and no copy takes it."""
+	given = (~0 if os.geteuid() == 0 else getattr(stat, 'UF_SETTABLE', 0xffff)) & ~stat.UF_COMPRESSED
+	return (now_flags & ~given) | (src_flags & given)
 
 def _named_root(path):
 	"""The longest destination the operator named (NAMED_DESTS) that path, absolute, is or lies below; None when there is
 	none (no run set them: a library call of copy_file, say)."""
 	found = None
 	for root in NAMED_DESTS:
-		if (path == root or path.startswith(root.rstrip(os.sep) + os.sep)) and (found is None or len(root) > len(found)):
+		if _lies_in(root, path) and (found is None or len(root) > len(found)):
 			found = root
 	return found
 
@@ -5400,8 +5419,7 @@ def _nested_named():
 	memo is keyed by the NAMED_DESTS object), from the names alone: where a link leads is never read here."""
 	if _NESTED_MEMO[0] is not NAMED_DESTS:
 		roots = sorted(NAMED_DESTS)
-		_NESTED_MEMO[:] = [NAMED_DESTS, any(other != root and other.startswith(root.rstrip(os.sep) + os.sep)
-			for root in roots for other in roots)]
+		_NESTED_MEMO[:] = [NAMED_DESTS, any(other != root and _lies_in(root, other) for root in roots for other in roots)]
 	return _NESTED_MEMO[1]
 
 _NESTED_MEMO = [None, False]
@@ -7385,7 +7403,6 @@ def _copy_file(src_path, dest_paths, full_hash, verbose, concurrent_processes, b
 	global NO_CREATE_DIR
 	global CONTENT_ONLY
 	symLinks = {}
-	#task_to_run = []
 	inDests = dest_paths
 	dest_paths = _validate_paths(src_path, dest_paths)
 	if dest_paths is None:
@@ -7522,7 +7539,7 @@ def _copy_file(src_path, dest_paths, full_hash, verbose, concurrent_processes, b
 						_copy_failed(src_path, f'Copy failed: ERROR copying {src_path} to {target}: {e}')
 						return 0, time.monotonic() - start_time, symLinks
 				endTime = time.monotonic()
-				return 0, endTime - start_time , symLinks #, task_to_run
+				return 0, endTime - start_time , symLinks
 			else:
 				_copy_failed(src_path, f'Copy failed: ERROR copying {src_path} to {target}: it kept changing while it was looked at')
 				return 0, time.monotonic() - start_time, symLinks
@@ -7653,51 +7670,21 @@ def _copy_file(src_path, dest_paths, full_hash, verbose, concurrent_processes, b
 			# a file that cannot be read or reached says so in one line; anything else is a bug and keeps its traceback
 			import traceback
 			_line(traceback.format_exc() + '\n', sys.stdout)
-		return 0, time.monotonic() - start_time, symLinks #, task_to_run
+		return 0, time.monotonic() - start_time, symLinks
 	if not copiedSize:
 		copiedSize = src_size
 	endTime = time.monotonic()
-	return copiedSize, endTime - start_time , symLinks #, task_to_run
+	return copiedSize, endTime - start_time , symLinks
 
 def _path_below(path, root):
 	"""path, one that a listing of root gave, relative to root: what os.path.relpath says, which takes both apart anew for each file."""
 	head = os.path.join(root, '')
 	return path[len(head):] or os.curdir if path.startswith(head) else os.path.relpath(path, root)
 
-def copy_files_bulk(src_files, dst_files,src_path, full_hash=False, verbose=False, concurrent_processes=0):
-	"""
-	Copy multiple files from source to destination.
-
-	Args:
-		src_files (list): List of source file paths.
-		dst_files (list): List of original destination file paths.
-		src_path (str): Source directory path.
-		full_hash (bool, optional): Whether to calculate full hash of files. Defaults to False.
-		verbose (bool, optional): Whether to display verbose output. Defaults to False.
-		concurrent_processes (int, optional): Number of concurrent processes to pass to copy_file. Defaults to 0.
-
-	Returns:
-		tuple: A tuple containing the total size of copied files, total time taken for copying, and a dictionary of symbolic links.
-
-	"""
-	total_size = 0
-	total_time = 0
-	symLinks = {}
-	# tasks_to_run = []
-	for src in src_files:
-		source_relative_path = os.path.relpath(src, src_path)
-		dests = [os.path.join(dest_path, source_relative_path) for dest_path in dst_files]
-		size , cpTime , rtnSymLinks = copy_file(src, dests, full_hash, verbose,concurrent_processes)
-		total_size += size
-		total_time += cpTime
-		symLinks.update(rtnSymLinks)
-	return total_size , total_time, symLinks
-
 def copy_files_bulk_batch(current_jobs, full_hash=False, verbose=False, concurrent_processes=0):
 	total_size = 0
 	total_time = 0
 	symLinks = {}
-	# tasks_to_run = []
 	for (src_path, dest_paths, f, root) in current_jobs:
 		source_relative_path = _path_below(f, src_path)
 		if source_relative_path == '.':
@@ -7709,129 +7696,6 @@ def copy_files_bulk_batch(current_jobs, full_hash=False, verbose=False, concurre
 		total_time += cpTime
 		symLinks.update(rtnSymLinks)
 	return total_size , total_time, symLinks
-
-def copy_file_list_parallel(file_list, links, src_path, dest_paths, max_workers, full_hash=False, verbose=False, files_per_job=1,estimated_size = 0):
-	"""
-	Copy a list of files in parallel using multiple workers.
-
-	Args:
-		file_list (list): List of file paths to be copied.
-		links (list): List of symbolic links to be created.
-		src_path (str): Source directory path.
-		dest_paths (list): Destination directory path lists.
-		max_workers (int): Maximum number of worker processes to use.
-		full_hash (bool, optional): Whether to perform full file hash comparison. Defaults to False.
-		verbose (bool, optional): Whether to print verbose output. Defaults to False.
-		files_per_job (int, optional): Number of files to be copied per job. Defaults to 1.
-
-	Returns:
-		tuple: A tuple containing the following information:
-			- copy_counter (int): Total number of files copied.
-			- copy_size_counter (int): Total size of files copied in bytes.
-			- symLinks (dict): Dictionary mapping symbolic links to their destination paths.
-			- file_list (frozenset): Frozen set of remaining files to be copied.
-	"""
-	global FILES_RATE_LIMIT
-	global BYTES_RATE_LIMIT
-	if FILES_RATE_LIMIT or BYTES_RATE_LIMIT:
-		max_scheduled_jobs = max_workers
-	else:
-		max_scheduled_jobs = max_workers * 1.1
-	dest_paths = _validate_paths(src_path, dest_paths)
-	if dest_paths is None:
-		return 0, 0, {}, frozenset()
-	file_list_iterator = iter(_path_order(file_list))
-	start_time = time.monotonic()
-	lastRefreshTime = start_time
-	total_files = len(file_list)
-	futures = {}
-	files_per_job = max(1,files_per_job)
-	symLinks = _link_dests(links, src_path, dest_paths)
-	if len(file_list) == 0:
-		return 0, 0, symLinks , frozenset()
-	print(f"Processing {len(file_list)} files with {max_workers} workers")
-	apb = Adaptive_Progress_Bar(total_count=total_files,total_size=estimated_size,last_num_job_for_stats=max(1,max_workers//10),process_word='Copied',suppress_all_output=verbose,bytes_rate_limit=BYTES_RATE_LIMIT,files_rate_limit=FILES_RATE_LIMIT)
-	last_transition_time = time.monotonic()
-	last_under_limit = True
-	with _copy_pool(max_workers) as executor:
-		while file_list_iterator or futures:
-			# counter = 0
-			under_limit = apb.under_rate_limit()
-			while file_list_iterator and len(futures) < max_scheduled_jobs and under_limit:
-				src_files = []
-				try:
-					# generate some noise from 0.9 to 1.1 to apply to the files per job to attempt spreading out the job scheduling
-					noise = random.uniform(0.9, 1.1)
-					for _ in range(max(1,round(files_per_job * noise))):
-						src_file = next(file_list_iterator)
-						src_files.append(src_file)
-					future = _submit_task(executor, copy_files_bulk, src_files, dest_paths,src_path, full_hash, verbose,len(futures))
-					futures[future] = src_files
-					# counter += 1
-				except StopIteration:
-					if src_files:
-						future = _submit_task(executor, copy_files_bulk, src_files, dest_paths,src_path, full_hash, verbose,len(futures))
-						futures[future] = src_files
-					file_list_iterator = None
-
-			done = _wait(futures, executor)
-
-			#print('\n',len(done) ,'\t', len(futures))
-			if file_list_iterator and len(done) > 1 and len(done) / len(futures) > 0.1:
-				if verbose:
-					print(f'\nTransfer is fast, doubling files per job to {files_per_job * 2}')
-				files_per_job *= 2
-
-			current_iteration_total_run_time = 0
-			for future in done:
-				src_files = futures.pop(future)
-				copied_file_count_this_run = len(src_files)
-				cpSize, cpTime, rtnSymLinks = _task_result(future, (0, 0, {}), 'Copy process crashed')
-				current_iteration_total_run_time += cpTime
-				apb.update(num_files=copied_file_count_this_run,cpSize=cpSize,cpTime=cpTime,files_per_job=files_per_job)
-				symLinks.update(rtnSymLinks)
-			apb.scheduled_jobs = len(futures)
-			apb.print_progress()
-			if done:
-				if verbose:
-						print(f'\nAverage cptime is {current_iteration_total_run_time / len(done):0.2f} for {len(done)} jobs with {copied_file_count_this_run} files each')
-				if file_list_iterator and copied_file_count_this_run == round(files_per_job) and time.monotonic() - lastRefreshTime > 1:
-					files_per_job //= MAGIC_NUMBER
-					if verbose:
-						print(f'\nCompletion time is long, changing files per job to {files_per_job}')
-				#elif file_list_iterator and copied_file_count_this_run == files_per_job and current_iteration_total_run_time / len(done) < 1:
-				elif file_list_iterator and copied_file_count_this_run == round(files_per_job) and time.monotonic() - lastRefreshTime < 0.1:
-					files_per_job *= MAGIC_NUMBER
-					if verbose:
-						print(f'\nCompletion time is short, changing files per job to {files_per_job}')
-				if files_per_job < 1:
-					files_per_job = 1
-			else:
-				if verbose:
-					print('\nNo job is done yet, sleeping for a while and reducing max scheduled jobs by 1')
-				max_scheduled_jobs = max(1, max_scheduled_jobs - 1)
-				if not under_limit:
-					if verbose:
-						print('\nWe had hit the rate limit and no job is running currently, setting files per job to 1')
-					files_per_job = 1
-				time.sleep(apb.refresh_interval)
-			if under_limit != last_under_limit:
-				last_transition_time = time.monotonic()
-				last_under_limit = under_limit
-			elif time.monotonic() - last_transition_time > 1:
-				if under_limit:
-					max_scheduled_jobs =  min(max_scheduled_jobs * MAGIC_NUMBER, max_workers * 1.2)
-					if verbose:
-						print(f'\nUnder rate limit for a while, increasing max scheduled jobs to {max_scheduled_jobs}')
-				else:
-					max_scheduled_jobs = max(1, max_scheduled_jobs / MAGIC_NUMBER)
-					if verbose:
-						print(f'\nOver rate limit for a while, decreasing max scheduled jobs to {max_scheduled_jobs}')
-			lastRefreshTime = time.monotonic()
-	endTime = time.monotonic()
-	apb.stop()
-	_print_operation_summary(apb, endTime - start_time, show_bandwidth=True)
-	return apb.item_counter, apb.size_counter , symLinks ,file_list
 
 def get_copy_file_job_iter(jobs):
 	"""(src_path, dest_paths, file, src_path's _LISTED_ROOTS entry or None) for each file of each job, a job's files in path
@@ -7868,7 +7732,6 @@ def copy_file_list_parallel_batch(jobs, max_workers, full_hash=False, verbose=Fa
 	last_under_limit = True
 	with _copy_pool(max_workers) as executor:
 		while job_list_iterator or futures:
-			# counter = 0
 			under_limit = apb.under_rate_limit()
 			while job_list_iterator and len(futures) < max_scheduled_jobs and under_limit:
 				current_jobs = []
@@ -7880,7 +7743,6 @@ def copy_file_list_parallel_batch(jobs, max_workers, full_hash=False, verbose=Fa
 						current_jobs.append(job)
 					future = _submit_task(executor, copy_files_bulk_batch, current_jobs, full_hash, verbose,len(futures))
 					futures[future] = current_jobs
-					# counter += 1
 				except StopIteration:
 					if current_jobs:
 						future = _submit_task(executor, copy_files_bulk_batch, current_jobs, full_hash, verbose,len(futures))
@@ -7889,7 +7751,6 @@ def copy_file_list_parallel_batch(jobs, max_workers, full_hash=False, verbose=Fa
 
 			done = _wait(futures, executor)
 
-			#print('\n',len(done) ,'\t', len(futures))
 			if job_list_iterator and len(done) > 1 and len(done) / len(futures) > 0.1:
 				if verbose:
 					print(f'\nTransfer is fast, doubling files per job to {files_per_job * 2}')
@@ -7912,7 +7773,6 @@ def copy_file_list_parallel_batch(jobs, max_workers, full_hash=False, verbose=Fa
 					files_per_job //= MAGIC_NUMBER
 					if verbose:
 						print(f'\nCompletion time is long, changing files per job to {files_per_job}')
-				#elif file_list_iterator and copied_file_count_this_run == files_per_job and current_iteration_total_run_time / len(done) < 1:
 				elif job_list_iterator and copied_file_count_this_run == round(files_per_job) and time.monotonic() - lastRefreshTime < 0.1:
 					files_per_job *= MAGIC_NUMBER
 					if verbose:
@@ -7945,24 +7805,6 @@ def copy_file_list_parallel_batch(jobs, max_workers, full_hash=False, verbose=Fa
 	apb.stop()
 	_print_operation_summary(apb, endTime - start_time, show_bandwidth=True)
 	return apb.item_counter, apb.size_counter , symLinks 
-
-def copy_files_parallel(src_path, dest_paths, max_workers, full_hash=False, verbose=False,files_per_job=1,parallel_file_listing=False,exclude=None):
-	dest_paths = _validate_paths(src_path, dest_paths)
-	if dest_paths is None:
-		return 0, 0, set(), frozenset()
-	if exclude and is_excluded(src_path,exclude):
-		return 0, 0 , set(), frozenset()
-
-	if not os.path.isdir(src_path):
-		src_size, _ , symLinks = copy_file(src_path, dest_paths,full_hash=full_hash, verbose=verbose)
-		return 1, src_size , symLinks , frozenset([src_path])
-	file_list, links, init_size, folders = get_file_list(src_path, max_workers=max_workers, exclude=exclude, parallel_file_listing=parallel_file_listing)
-	total_files = len(file_list)
-	print(f"Number of files: {total_files}")
-	print(f"Number of links: {len(links)}")
-	print(f"Number of folders: {len(folders)}")
-	print(f"Estimated size: {format_bytes(init_size)}B")
-	return copy_file_list_parallel(file_list=file_list,links=links,src_path=src_path, dest_paths=dest_paths, max_workers=max_workers, full_hash=full_hash, verbose=verbose,files_per_job=files_per_job,estimated_size = init_size)
 
 def _space_needed(file_list, src_path, dest_paths, max_workers):
 	"""The bytes a copy of file_list (src_path's files) into dest_paths will take, as -enes counts it: one lstat of each source
@@ -8048,39 +7890,6 @@ def copy_files_parallel_batch(jobs, max_workers, full_hash=False, verbose=False,
 	total_symLinks.update(symLinks)
 	return item_counter, size_counter , total_symLinks ,frozenset(total_files)
 
-def copy_files_serial(src_path, dest_paths, full_hash=False, verbose=False,exclude=None):
-	global FILES_RATE_LIMIT
-	global BYTES_RATE_LIMIT
-	dest_paths = _validate_paths(src_path, dest_paths)
-	if dest_paths is None:
-		return 0, 0 , set(), frozenset()
-	if exclude and is_excluded(src_path,exclude):
-		return 0, 0 , set(), frozenset()
-	if not os.path.isdir(src_path):
-		src_size, _ , symLinks = copy_file(src_path, dest_paths,full_hash=full_hash, verbose=verbose)
-		return 1, src_size , symLinks , frozenset([src_path])
-	file_list,links,init_size,_ = get_file_list(src_path,exclude=exclude,parallel_file_listing=False)
-	root = _LISTED_ROOTS.get(src_path)
-	links = set(links)
-	total_files = len(file_list)
-	print(f"Number of files: {total_files}")
-	start_time = time.monotonic()
-	apb = Adaptive_Progress_Bar(total_count=total_files,total_size=init_size,last_num_job_for_stats=1,process_word='Copied',suppress_all_output=verbose,bytes_rate_limit=BYTES_RATE_LIMIT,files_rate_limit=FILES_RATE_LIMIT)
-	for file in _path_order(file_list):
-		_check_stop()
-		srcRelativePath = _path_below(file, src_path)
-		size, cpTime ,rtnSymLinks = copy_file(file, [os.path.join(dest_path, srcRelativePath) for dest_path in dest_paths],full_hash = full_hash, verbose=verbose,
-			listed=root and root + (srcRelativePath,))
-		#update_progress_bar(copy_counter, copy_size_counter, total_files, start_time)
-		apb.update(num_files=1,cpSize=size,cpTime=cpTime,files_per_job=1)
-		links.update(rtnSymLinks)
-		apb.rate_limit()
-	symLinks = _link_dests(links, src_path, dest_paths)
-	endTime = time.monotonic()
-	apb.stop()
-	_print_operation_summary(apb, endTime - start_time, show_bandwidth=True)
-	return apb.item_counter, apb.size_counter , symLinks , frozenset(file_list)
-
 def _link_dests(links, src_path, dest_paths):
 	"""{link: [where it goes in each dest]} for the symlinks a listing of src_path found."""
 	return {link: [os.path.join(dest_path, _path_below(link, src_path)) for dest_path in dest_paths] for link in links}
@@ -8108,7 +7917,6 @@ def copy_files_serial_batch(jobs, full_hash=False, verbose=False,exclude=None,ex
 				continue
 			_check_stop()
 			src_size, _ , symLinks = copy_file(src_path, dest_paths,full_hash=full_hash, verbose=verbose)
-			#return 1, src_size , symLinks , frozenset([src_path])
 			copied_count += 1
 			copied_size += src_size
 			total_item_count += 1
@@ -8143,7 +7951,6 @@ def copy_files_serial_batch(jobs, full_hash=False, verbose=False,exclude=None,ex
 			srcRelativePath = _path_below(file, src_path)
 			size, cpTime ,rtnSymLinks = copy_file(file, [os.path.join(dest_path, srcRelativePath) for dest_path in dest_paths],full_hash = full_hash, verbose=verbose,
 				listed=root and root + (srcRelativePath,))
-			#update_progress_bar(copy_counter, copy_size_counter, total_files, start_time)
 			apb.update(num_files=1,cpSize=size,cpTime=cpTime,files_per_job=1)
 			links.update(rtnSymLinks)
 			apb.rate_limit()
@@ -8164,7 +7971,6 @@ class copy_scheduler:
 		self.exclude = exclude
 		self.dir_sync_job = []
 		self.copy_job = []
-		#copy_counter, copy_size_counter , rtnSymLinks , file_list 
 		self.copy_counter = 0
 		self.copy_size_counter = 0
 		self.total_sym_links = {}
@@ -8200,12 +8006,8 @@ class copy_scheduler:
 				print("Using blake2b for skipping")
 			if self.max_workers == 1:
 				copy_counter, copy_size_counter , rtnSymLinks , file_list = copy_files_serial_batch(self.copy_job, full_hash = self.full_hash,verbose=self.verbose,exclude=self.exclude,exit_not_enough_space=self.exit_not_enough_space,dropped=self.dropped)
-				#total_file_list.update(trim_paths(file_list,src))
-				#self.total_file_list.update(trim_paths(rtnSymLinks.keys(),src))
 			else:
 				copy_counter, copy_size_counter , rtnSymLinks , file_list = copy_files_parallel_batch(self.copy_job, max_workers=self.max_workers,full_hash = self.full_hash,verbose=self.verbose,files_per_job=self.files_per_job,parallel_file_listing=self.parallel_file_listing,exclude=self.exclude,exit_not_enough_space=self.exit_not_enough_space,dropped=self.dropped)
-				#total_file_list.update(trim_paths(file_list,src))
-				#self.total_file_list.update(trim_paths(rtnSymLinks.keys(),src))
 			print(f'Total files copied:     {copy_counter}')
 			print(f'Total size copied:      {format_bytes(copy_size_counter)}B')
 			self.copy_counter += copy_counter
@@ -8266,7 +8068,9 @@ _ACL_XATTRS = ('system.posix_acl_access', 'system.posix_acl_default')
 
 def _with_acls(names, path, dev=None, **how):
 	"""names, what listxattr gave for path, and the POSIX ACLs that path has and names lacks (_ACLS_UNLISTED). They are asked for by name,
-	two calls, only where such a kernel's tmpfs holds path (dev: its st_dev; None: looked up): elsewhere this asks nothing."""
+	two calls, only where such a kernel's tmpfs holds path (dev: its st_dev; None: looked up): elsewhere this asks nothing. Without XFS's own names
+	for an ACL, which root sees beside the system.* ones that carry it: cp copies none either."""
+	names = [name for name in names if _XFS_ACL_NAMES.get(name) not in names]
 	if not _ACLS_UNLISTED or _mount_type(os.stat(path, **how).st_dev if dev is None else dev) != 'tmpfs':
 		return names
 	found = list(names)
@@ -8410,6 +8214,13 @@ def _start_directory(src_path, dest_path, st, held=None):
 				first = _group_alone(src_path, mode) | owners if acl else opened
 				if current != first:
 					_chmod(directory, first)
+			if not runner and ~opened & stat.S_IRWXU and isinstance(directory, str) and not os.access(directory, os.W_OK | os.X_OK):
+				# Root needs no such bits, but where its server takes it for the user whose directory this is (a rerun's, a copy of a copy:
+				# the owners agree, so nothing has asked). One that cannot be opened is left as it is.
+				with contextlib.suppress(OSError):  # (a disk that is mounted read-only takes no mode, and needs none where all is there)
+					_chmod(directory, mode | stat.S_IRWXU)
+					owners = stat.S_IRWXU
+					opened = mode | owners
 		try:
 			changed = _sync_xattrs(src_path, directory, names, now.st_dev)
 		except OSError as e:
@@ -8464,6 +8275,23 @@ def _sync_directory(src_path, dest_paths):
 		except OSError as e:
 			eprint(f'Directory sync error: {src_path} to {dest_path}: {e}')
 	return 1, time.monotonic() - start_time, {}, records
+
+def _make_bare_directories(src, dests, exclude=None, max_workers=1, parallel_file_listing=False, every=False):
+	"""-nds: the directory src and those below it that hold nothing, made at each of dests, with the defaults (one that holds something
+	is made with that; every: that too, as with -do nothing comes into it). Returns records that the finish passes over, and that a move's
+	directory fsyncs go by."""
+	records = []
+	files, links, _, folders = get_file_list(src, max_workers=max_workers, exclude=exclude, parallel_file_listing=parallel_file_listing)
+	folders = {folder.rstrip(os.sep) for folder in folders} - {src.rstrip(os.sep)}
+	for folder in [src] + _path_order(folders.difference(() if every else map(os.path.dirname, itertools.chain(files, links, folders)))):
+		for dest in dests:
+			landing = _below(dest, _path_below(folder, src))
+			try:
+				if _make_dest_directory(folder, landing) is not None:
+					records.append((folder, landing, None, None, None, None))
+			except OSError as e:
+				eprint(f'Directory sync error: {folder} to {landing}: {e}')
+	return records
 
 def sync_directory_metadata(src_path, dest_paths):
 	"""src_path's directory onto each of dest_paths, its metadata whole now: the sync and its finish at once, for a directory
@@ -8647,17 +8475,17 @@ def _sync_moved_directories(files, link_dirs, src_paths, dests, dest_image, reco
 			path = os.path.abspath(dest)
 			if not os.path.isdir(path):
 				path = os.path.dirname(path)
-			while path == top or path.startswith(top.rstrip(os.sep) + os.sep):
+			while _lies_in(top, path):
 				directories.add(path)
 				path = os.path.dirname(path)
 	directories = {os.path.abspath(directory) for directory in directories}
 	# The directories between a destination and each landing directory: under -nds no folder sync made them records, and a
 	# name made in one is promised to disk only by its own fsync. With the folder sync each parent is a record already: one
 	# look each.
-	roots = [os.path.abspath(dest).rstrip(os.sep) + os.sep for dest in dests]
+	roots = [os.path.abspath(dest) for dest in dests]
 	for directory in sorted(directories):
 		parent = os.path.dirname(directory)
-		while parent != directory and parent not in directories and any((parent + os.sep).startswith(root) for root in roots):
+		while parent != directory and parent not in directories and any(_lies_in(root, parent) for root in roots):
 			directories.add(parent)
 			directory, parent = parent, os.path.dirname(parent)
 	# One spelling each; a destination named as a link to a directory is fsynced where it leads (_fsync_file passes a link).
@@ -8741,25 +8569,9 @@ def _flush_drives(files, directories, src_paths, dests, dest_image):
 			else:
 				eprint(f'Copy failed: the drive under {where} could not flush its cache ({_why(e)})')
 
-def sync_directory_metadata_bulk(src_paths, dest_paths,src_path):
-	"""_sync_directory for each of src_paths (below src_path) onto its place below each of dest_paths: (count, seconds,
-	{link: dests}, the finish's records)."""
-	total_count = 0
-	total_time = 0
-	symLinks = {}
-	records = []
-	for src in src_paths:
-		source_relative_path = os.path.relpath(src, src_path)
-		dests = [_below(dest_path, source_relative_path) for dest_path in dest_paths]
-		count, cpTime, rtnSymLinks, done = _sync_directory(src, dests)
-		total_count += count
-		total_time += cpTime
-		symLinks.update(rtnSymLinks)
-		records += done
-	return total_count, total_time, symLinks, records
-
 def sync_directory_metadata_bulk_batch(jobs):
-	"""sync_directory_metadata_bulk for (src_path, folder, dest_paths) jobs."""
+	"""_sync_directory for (src_path, folder, dest_paths) jobs, each folder (below src_path) onto its place below each of dest_paths:
+	(count, seconds, {link: dests}, the finish's records)."""
 	total_count = 0
 	total_time = 0
 	symLinks = {}
@@ -9452,7 +9264,7 @@ def _listing_error_excluded(error, root, logical_root, exclude):
 	"""True when error is a 'Listing error' for a path below root that exclude leaves out (logically, see
 	_logically_excluded)."""
 	path = _listing_error_path(error)
-	if path is None or not (path == root or path.startswith(root.rstrip(os.sep) + os.sep)):
+	if path is None or not _lies_in(root, path):
 		return False
 	return _logically_excluded(os.path.relpath(path, root), logical_root, exclude, True)
 
@@ -9624,6 +9436,8 @@ def compute_changes(new_map, base_map, full_hash=False, max_workers=multiprocess
 	fat_paths: paths (values of either map) on FAT. A key whose path on either side is one is compared like a FAT
 	section: by content only and with the timezone tolerance, its files on both sides hashed in full and marked
 	(_FULL_HASH_MARK; unless full_hash already hashes every file in full), so the tolerance holds past HASH_SIZE.
+	So are, once all else says that they are the same, two files whose times are a second or more apart (_one_time): where times are
+	whole seconds that can be a file and its next version, which differ before the part that a state hashes.
 	scan: a dict, filled for the payload re-check (_rows_to_recheck): 'started_ns', the wall clock before any state is read, and
 	'stats', {key: _scan_stat values} of the A / M file rows' new-side files, from the lstat taken before each was read.
 	"""
@@ -9637,6 +9451,16 @@ def compute_changes(new_map, base_map, full_hash=False, max_workers=multiprocess
 	states = _states_for_paths(set(new_map.values()) | set(base_map.values()), full_hash=full_hash,
 		read_xattrs=read_xattrs and metadata, max_workers=max_workers, marked=marked, stats=stats,
 		stat_paths=set(new_map.values()) if scan is not None else ())
+	def one_time(new, old, path):
+		new, old = decode_state(new), decode_state(old)
+		with contextlib.suppress(OSError):
+			return new['type'] != 'f' or new['size'] <= HASH_SIZE or _one_time(new['mtime_ns'], old['mtime_ns'], path, os.stat(path).st_dev)
+	if not full_hash:
+		pairs = [(new_map[key], base_map[key]) for key in set(new_map).intersection(base_map).difference(fat_keys)]
+		again = {path for new, old in pairs if states[new] != states[old] and states_equal(states[old], states[new], metadata=metadata)
+			and not one_time(states[new], states[old], old) for path in (new, old)}
+		if again:
+			states.update(_states_for_paths(again, read_xattrs=read_xattrs and metadata, max_workers=max_workers, marked=again))
 	rows = []
 	for key in keys:
 		new_state = states[new_map[key]] if key in new_map else '-'
@@ -9776,10 +9600,8 @@ def _rows_from_list_entries(new_entries, base_entries, new_states=None):
 
 def _trim_prefix(path):
 	"""Key prefix matching trim_paths(): a path without a trailing separator contributes its folder name."""
-	if path.endswith(os.sep):
-		return ''
-	name = os.path.basename(os.path.normpath(path))
-	return '' if name in ('', '.') else name + '/'
+	name = os.path.basename(path)  # ('.' and '..' give none, as where the copy lands: _source_dest)
+	return '' if name in ('', os.curdir, os.pardir) else name + '/'
 
 def _is_reserved_key(key):
 	return key in (DIFF_DIR_NAME, DIFF_DIR_NAME + '/') or key.startswith(DIFF_DIR_NAME + '/')
@@ -9997,7 +9819,7 @@ def _check_payload(rows, volume_roots, full_hash=False, max_workers=1, new_base=
 	"""Raise RuntimeError('Diff image error: ...') unless every A / M file row's payload is on a volume
 	and still matches its row, and, in a run by root, every directory row's; every failing row is checked and reported in one error.
 
-	copy_file_list_parallel records its failures in ERRORS and goes on (it skips full destinations too): a row
+	copy_file_list_parallel_batch records its failures in ERRORS and goes on (it skips full destinations too): a row
 	with no copy of the recorded size on any volume is an incomplete payload, unless its source
 	under new_base no longer has that size either (a live file that grew or went away). A live
 	source can also change between the change scan and the copy at the same size; that copy
@@ -10083,8 +9905,8 @@ def _build_payload(rows, new_base, volume_roots, max_workers=1, verbose=False, e
 			_makedirs(_key_path(volume_root, key), exist_ok=True)
 	files = [_key_path(new_base, row.path) for row in payload if row.new.startswith('f:')]
 	if files:
-		copy_file_list_parallel(files, [], new_base, list(volume_roots), max(1, max_workers), verbose=verbose,
-			estimated_size=estimated_size)
+		copy_file_list_parallel_batch([(new_base, list(volume_roots), files)], max(1, max_workers), verbose=verbose,
+			total_item_count=len(files), total_size_count=estimated_size)
 	for row in payload:
 		if row.new.startswith('l:'):
 			_place_symlink(decode_state(row.new)['target'], _key_path(volume_roots[0], row.path))
@@ -10404,9 +10226,9 @@ def _resolve_conflict_lines(lines, force):
 	for _, short in lines:
 		print(f"Warning: forcing {_printable_path(short)}", file=sys.stderr)
 
-def _lies_in(root, real):
-	"""True when real (a real path) is the directory root (a real path too) or lies in it."""
-	return (real + os.sep).startswith(root.rstrip(os.sep) + os.sep)
+def _lies_in(root, path):
+	"""True when path is root or lies below it, by their spelling (of a real path in a real one: by the place)."""
+	return (path + os.sep).startswith(root.rstrip(os.sep) + os.sep)
 
 def _real_parent(path):
 	"""The real path of the directory that path's name lies in; '' where a link on the way went as it was read (realpath raises then, up to
@@ -10635,11 +10457,13 @@ def _in_folder(path):
 	finally:
 		os.close(above)
 
-def _copy_payload(src_path, dest, metadata=True, ended=()):
+def _copy_payload(src_path, dest, metadata=True, ended=(), waits=None):
 	"""Make dest, a name that nothing has, from src_path, a file of a patch, as cp -a does: its data and holes, then owner, xattrs, mode and times
 	(_settle_identical). With metadata False (FAT, exFAT, NTFS: owner and mode come from the mount) the data and the times. hpcp does it by itself: cp loads
 	libraries, which the patch may be replacing or have removed. dest is the runner's alone (0600) until all its data is in it, and is
-	given its owner and mode by its descriptor. What a failure leaves is the caller's to remove. ended: once something is in it the copy fails, at its next piece."""
+	given its owner and mode by its descriptor. What a failure leaves is the caller's to remove. ended: once something is in it the copy fails, at its next piece.
+	waits: a dict, {dest: its fstat} once the copy of a file with a set-ID bit or a capability has its data: such a copy stays the runner's alone until it takes its
+	place (_rename_copy), so that none that a killed run leaves runs with another's rights, and nobody else writes in one that gets them."""
 	with _in_folder(dest) as (above, name), open(src_path, 'rb', 0) as src, \
 			open(name, 'xb', 0, opener=functools.partial(os.open, mode=0o600 if metadata else 0o666, dir_fd=above)) as new:
 		st, at = os.fstat(src.fileno()), 0
@@ -10667,13 +10491,17 @@ def _copy_payload(src_path, dest, metadata=True, ended=()):
 				while left:
 					left = left[new.write(left):]
 		if metadata:
-			_settle_identical(src_path, st, dest, os.fstat(new.fileno()), above, read_fd=new.fileno(), written=True)
+			made = os.fstat(new.fileno())
+			if waits is not None and (st.st_mode & (stat.S_ISUID | stat.S_ISGID) or _capability(src.fileno())):
+				waits[dest] = made
+			else:
+				_settle_identical(src_path, st, dest, made, above, read_fd=new.fileno(), written=True)
 		else:
 			new.truncate(st.st_size)
 			os.utime(new.fileno(), ns=(st.st_atime_ns, st.st_mtime_ns))
 
-def _finish_replace(job, target_root, wait, metadata=True, ready=None, gives_way=False):
-	"""Wait for one temporary copy, check it, and rename it over its destination (_rename_copy), or put it in ready, a list, for the
+def _finish_replace(job, target_root, wait, rename, ready=None, gives_way=False):
+	"""Wait for one temporary copy, check it, and rename it over its destination (rename: _rename_copy, bound to its run), or put it in ready, a list, for the
 	caller to rename.
 
 	Any failure is reported as 'Copy failed' and leaves the destination untouched; the
@@ -10698,24 +10526,39 @@ def _finish_replace(job, target_root, wait, metadata=True, ready=None, gives_way
 	except BaseException:
 		_discard_temp(tmp)
 		raise
-	_rename_copy(job, target_root, metadata)
+	with _in_one_go():
+		rename(job)
 
-def _rename_copy(job, target_root, metadata=True):
+def _rename_copy(job, target_root, metadata=True, waits=None, make_way=None, gives_way=False):
 	"""Rename a temporary copy that _finish_replace has checked over its destination. On a content-only target (metadata False) an existing FAT
-	file's attribute bits are kept. A failure is reported as there."""
-	row, _, dest, tmp = job
+	file's attribute bits are kept. waits: as for _copy_payload; what waits gets its owner, xattrs, mode and times right before. make_way: called with the row
+	before that, for a directory that has the name, which no rename replaces. A failure is reported as there; gives_way: as for _not_made (an xattr can need room)."""
+	row, source, dest, tmp = job
 	try:
 		reason = _unsafe_parent(target_root, dest, planned=True)
 		if reason:
 			raise RuntimeError(reason)
+		if make_way:
+			make_way(row)
 		# A FAT file keeps its read-only / hidden / system bits: the replacement would otherwise get the defaults.
 		attributes = None if metadata else _fat_attributes(dest)
 		with _in_folder(dest) as (above, name):
+			made = (waits or {}).get(tmp)
+			if made:
+				# By a descriptor, and where others may write only to the file that was made and is still the runner's: a set-ID bit is for no other that has got its name.
+				held = os.open(os.path.basename(tmp), _SETTLE_READ_FLAGS, dir_fd=above)
+				try:
+					now = os.fstat(held)
+					if (now.st_dev, now.st_ino, now.st_uid) != (made.st_dev, made.st_ino, made.st_uid) and _others_may_write(above):
+						raise RuntimeError('another file has the name of its copy')
+					_settle_identical(source, os.stat(source), tmp, now, above, read_fd=held, written=True)
+				finally:
+					os.close(held)
 			os.replace(os.path.basename(tmp), name, src_dir_fd=above, dst_dir_fd=above)
 		if attributes is not None and attributes != _fat_attributes(dest):
 			_set_fat_attributes(dest, attributes, row.path)
 	except Exception as e:
-		eprint(f'Copy failed: {row.path}: {e}')
+		_not_made(target_root, row, e, gives_way)
 	finally:
 		_discard_temp(tmp)
 
@@ -10731,12 +10574,12 @@ def _in_one_go():
 		_DEFER -= 1
 	_check_stop()
 
-def _replace_files(files, target_root, max_workers=1, verbose=False, metadata=True, all_beside=False, gives_way=False):
+def _replace_files(files, target_root, max_workers=1, verbose=False, metadata=True, all_beside=False, gives_way=False, make_way=None):
 	"""Copy each (row, source, dest) to a temporary sibling of dest (_copy_payload), then rename it over dest. dest is by the real path of its directory
 	(_apply_rows): the copy is made and renamed in the directory that it was planned for, or not at all. all_beside: they are renamed once all are there. A
 	system that runs has the old files or the new, but for the moment of the renames: with a new ld.so and an old libc no program starts (2.41 to 2.43). So
-	where a copy fails, no other takes the place of an old file either (but for one that fails where others may write). Returns False then. gives_way: where one finds no room, those that wait for
-	their rename go too, and _NoRoom is raised.
+	where a copy fails, no other takes the place of an old file either (but for one that fails where others may write). Returns the rows of those that wait so, a list,
+	or None where none has to. gives_way: where one finds no room, those that wait for their rename go too, and _NoRoom is raised. make_way: as for _rename_copy.
 
 	With metadata False only the content and times are copied. Copies are made in max_workers threads, or one after the other. A running process
 	keeps the old inode, an interruption leaves dest fully old or fully new, and hard links to the old file are broken.
@@ -10749,25 +10592,26 @@ def _replace_files(files, target_root, max_workers=1, verbose=False, metadata=Tr
 			continue
 		jobs.append((row, source, dest, _temp_sibling(dest)))
 	if not jobs:
-		return True
+		return None
 	print(f"Copying {len(jobs)} file(s) with {max(1, max_workers)} worker(s)")
-	ready, making, left = [] if all_beside else None, deque(), iter(jobs)
+	ready, making, left, waits = [] if all_beside else None, deque(), iter(jobs), {}
+	rename = functools.partial(_rename_copy, target_root=target_root, metadata=metadata, waits=waits, make_way=make_way, gives_way=gives_way)
 	full, ended = None, []
 	def finish(job, wait):
 		if verbose:
 			print(_printable_path(f'Copying {job[0].path}'))
-		_finish_replace(job, target_root, wait, metadata, ready, gives_way)
+		_finish_replace(job, target_root, wait, rename, ready, gives_way)
 	try:
 		if max_workers <= 1 or len(jobs) == 1:
 			for job in left:
-				finish(job, functools.partial(_copy_payload, job[1], job[3], metadata))
+				finish(job, functools.partial(_copy_payload, job[1], job[3], metadata, (), waits))
 		else:
 			with _in_one_go(), concurrent.futures.ThreadPoolExecutor(min(max_workers, len(jobs))) as threads:
 				try:
 					while True:
 						# (Two for each thread: one that it makes, and one that waits for the parent. Up to 90 in 100 stood there at once where an fsync takes 2 ms.)
 						for job in itertools.islice(left, 0 if full else 2 * max_workers - len(making)):
-							making.append((job, threads.submit(_copy_payload, job[1], job[3], metadata, ended)))
+							making.append((job, threads.submit(_copy_payload, job[1], job[3], metadata, ended, waits)))
 						if not making:
 							break
 						with contextlib.suppress(concurrent.futures.TimeoutError):
@@ -10786,14 +10630,18 @@ def _replace_files(files, target_root, max_workers=1, verbose=False, metadata=Tr
 				raise full
 		copied = {tmp for *_, tmp in ready or ()}
 		whole = ready is None or all(tmp in copied or _others_reach(target_root, dest) for *_, dest, tmp in jobs)
-		waiting = set() if whole else {tmp for _, _, dest, tmp in ready if os.path.lexists(dest)}
+		held = set() if whole else {tmp for _, _, dest, tmp in ready if os.path.lexists(dest)}
 		with _in_one_go():
-			for job in ready or ():
-				if job[3] not in waiting:
-					_rename_copy(job, target_root, metadata)
-		if waiting:
-			_line(f'{len(waiting)} copied file(s) do not take the place of the old ones yet, as {len(jobs) - len(ready)} could not be copied\n')
-		return whole
+			# (Where a directory has to go first, after the others: it can hold a million files, and these only work together.)
+			for job in sorted(ready or (), key=lambda job: os.path.isdir(job[2])):
+				if job[3] not in held:
+					try:
+						rename(job)
+					except _NoRoom as e:
+						full = e  # (the others take their places first: they only work together)
+		if full:
+			raise full
+		return None if whole else [job[0] for job in ready if job[3] in held]
 	finally:
 		# A stop or a failure: the threads have ended, so a temporary copy one of them made and this loop
 		# did not rename is discarded here (as _finish_replace discards its own).
@@ -10954,7 +10802,7 @@ def _remove_tree_around_mounts(path, mount_points=None, target_root=None):
 		os.close(parent_fd)
 
 def _apply_rows(rows, volume_roots, target_root, max_workers=1, verbose=False, forced_rows=(), metadata=True,
-		skipped=(), all_beside=False, places=(), gives_way=False, removed=None):
+		skipped=(), all_beside=False, places=(), gives_way=False, removed=None, waiting=None):
 	"""Carry out checked rows: deletions, then directories, files, symlinks, directory times (_apply_sections keeps the deletions that
 	make no room out of the rows that write, and gives them last).
 
@@ -10966,8 +10814,8 @@ def _apply_rows(rows, volume_roots, target_root, max_workers=1, verbose=False, f
 	_remove_tree_around_mounts): a tree holding a mount point is left in place and fails verify. Files and symlinks are
 	built at a temporary sibling and renamed over the target (see _replace_files), so an
 	existing file or symlink is never removed before its replacement exists, also where the one becomes the
-	other. Only an entry a rename cannot replace is removed first: a file or symlink where a directory goes, a directory
-	where a file goes, and one where a symlink goes, with the rows below it, right before that is made.
+	other. Only an entry a rename cannot replace is removed first: a file or symlink where a directory goes, and a directory
+	where a file or a symlink goes, with the rows below it, once that file stands beside it, right before the rename.
 	A new directory is built beside its name too, and has its owner, mode and xattrs when it is renamed: a run
 	that is stopped leaves none that is shut, or that the next run takes for another's. One that others may write in gets them once all is
 	in it; until then it is the runner's alone, and after a stop the next run goes on with it (_unfilled). One that no row names, as
@@ -10979,7 +10827,8 @@ def _apply_rows(rows, volume_roots, target_root, max_workers=1, verbose=False, f
 	all_beside, gives_way: as for _replace_files. Without all_beside the files that give more room than they take come first, then the others, those
 	first that give most: where they fit in any order, they do in this one. With neither, all goes in the place of the old, as before 10.09, and needs no more room
 	than that did: all deletions first, then the links that lead nowhere without them, so that a program finds a library again as soon as its new version is there.
-	removed: a list for what the removals took away, which has it also after a _NoRoom.
+	removed: a list for what the removals took away, which has it also after a _NoRoom. waiting: a list for the rows that are left as they are because a file that goes
+	with them, or that takes the place of their directory, did not come.
 	With metadata False (a FAT / exFAT / NTFS target) only content and file times are
 	written: no mode, owner, xattrs or directory metadata (new directories get the target's
 	default mode).
@@ -11127,12 +10976,19 @@ def _apply_rows(rows, volume_roots, target_root, max_workers=1, verbose=False, f
 		for row in sorted(rows, key=lambda r: (r.path.endswith('/'), -_key_depth(r.path))):
 			remove(row)
 
+	def make_way(row):
+		"""Remove the directory that row's file or symlink takes the place of, with what the patch deletes in it (not for a restored row: another row has put it there)."""
+		if row.path + '/' in replaced:
+			remove_all(replaced.pop(row.path + '/'))
+			if _holds_type(_key_path(target_root, row.path), 'd:'):
+				remove_other_type(row)
+
 	def put_links(rows):
 		with _in_one_go():
 			for row in rows:
 				path = guarded(row, removing=True)
 				if path is not None:
-					remove_all(becomes_link.get(row.path + '/', ()))
+					make_way(row)
 					remove_other_type(row)
 					_replace_with_symlink(row, decode_state(row.new)['target'], path, target_root, gives_way)
 
@@ -11147,13 +11003,12 @@ def _apply_rows(rows, volume_roots, target_root, max_workers=1, verbose=False, f
 		return places.get(row, above) == above and os.path.isdir(above) and not os.path.exists(to)
 
 	payload, in_place = [row for row in rows if row.op in ('A', 'M')], not (all_beside or gives_way)
-	becomes_link = {row.path + '/': [] for row in payload if row.new.startswith('l:') and not in_place}  # {a directory: the deletions at and below it}
-	renamed_over = {row.path for row in payload if not row.new.startswith('d:') and not in_place}
+	replaced = {row.path + '/': [] for row in payload if not row.new.startswith('d:') and not in_place}  # {what may be a directory now: the deletions at and below it}
 	deletes = []
 	for row in rows:
-		if row.op == 'D' and (row.path not in renamed_over or is_real_dir(_key_path(target_root, row.path))):
-			link = next((key for key in _parent_keys(row.path) + [row.path] if key in becomes_link), None) if becomes_link else None
-			(deletes if link is None else becomes_link[link]).append(row)
+		if row.op == 'D' and (row.path + '/' not in replaced or is_real_dir(_key_path(target_root, row.path))):
+			key = next((key for key in _parent_keys(row.path) + [row.path.rstrip('/') + '/'] if key in replaced), None) if replaced else None
+			(deletes if key is None else replaced[key]).append(row)
 	emptied = {key for row in deletes for key in _parent_keys(row.path)}
 	with _in_one_go() if in_place else contextlib.suppress():
 		remove_all(deletes)
@@ -11161,7 +11016,7 @@ def _apply_rows(rows, volume_roots, target_root, max_workers=1, verbose=False, f
 		ahead = dict.fromkeys(row for row in payload if in_place and row.new.startswith('l:') and (row.op == 'M' or row.path + '/' in emptied) and leads_nowhere(row))
 		put_links(ahead)
 	for row in sorted(payload, key=lambda r: (not r.new.startswith('d:'), _key_depth(r.path))):  # (a folder can take the place of a link on the way to others)
-		if not row.new.startswith('l:'):
+		if row.new.startswith('d:') or in_place and row.new.startswith('f:'):
 			remove_other_type(row)
 	restored = []
 	if removed:
@@ -11216,16 +11071,21 @@ def _apply_rows(rows, volume_roots, target_root, max_workers=1, verbose=False, f
 			st = os.lstat(job[2])
 			old = st.st_blocks if st.st_nlink == 1 else 0
 		return (0, 0, new) if old >= new else (1, -old, new)
-	whole = _replace_files(files if all_beside else sorted(files, key=room_of), target_root, max_workers, verbose, metadata, all_beside, gives_way)
-	put_links(row for row in payload if row.new.startswith('l:') and row.path != './' and row not in ahead
-		and (whole or not os.path.lexists(_key_path(target_root, row.path))))
+	late = _replace_files(files if all_beside else sorted(files, key=room_of), target_root, max_workers, verbose, metadata, all_beside, gives_way, make_way)
+	links = [row for row in payload if row.new.startswith('l:') and row.path != './' and row not in ahead]
+	if late is not None:
+		late += [row for row in links if os.path.lexists(_key_path(target_root, row.path))]
+	late = set(late or ())
+	put_links(row for row in links if row not in late)
+	if waiting is not None:
+		waiting += late.union(*replaced.values())  # (the deletions in a directory whose file or symlink did not come)
 	if metadata:
 		for row in sorted(dir_rows, key=lambda r: _key_depth(r.path), reverse=True):
 			sync_dir(row)
 	return restored, removed
 
 def _verify_rows(rows, target_root, compare_hash=True, full_hash=False, max_workers=1, metadata=True, written_rows=(),
-		passed=None, tz_tolerant=False):
+		passed=None, tz_tolerant=False, waiting=()):
 	"""Re-read every applied path and compare with its final expected state (content only with
 	metadata False); returns the failure count.
 
@@ -11234,7 +11094,8 @@ def _verify_rows(rows, target_root, compare_hash=True, full_hash=False, max_work
 	(_fold_name) and both paths are one entry (same st_dev / st_ino): a case-only rename on a
 	case-insensitive target, whether or not hpcp recognised the filesystem as one. written_rows: more
 	rows that count for these two, not verified themselves. passed: a list that receives the rows that pass.
-	Marked rows are read hashed in full with compare_hash (see check_patch_target); tz_tolerant: a FAT section.
+	Marked rows are read hashed in full with compare_hash (see check_patch_target); tz_tolerant: a FAT section. waiting: rows that
+	count as failed without a line of their own (_apply_sections says how many wait).
 	"""
 	final = {}
 	for row in sort_change_rows(rows):
@@ -11264,7 +11125,8 @@ def _verify_rows(rows, target_root, compare_hash=True, full_hash=False, max_work
 			ok = True
 		if not ok:
 			failed += 1
-			eprint(f'Patch verify error: {row.op} {row.path}: expected {expected}, found {found}')
+			if row not in waiting:
+				eprint(f'Patch verify error: {row.op} {row.path}: expected {expected}, found {found}')
 		elif passed is not None:
 			passed.append(row)
 	return failed
@@ -11414,7 +11276,7 @@ def _room_on(plans):
 	return comes <= free, ends, f'the patch brings {format_bytes(comes)}B to {root}, where {format_bytes(free)}B are free'
 
 def _not_written(plan, rows, erred, full_hash, compare_hash):
-	"""Whether what any of rows (A / M rows that failed their verify) is to hold could not be written: it is not there, and its section said an
+	"""What is at each name of rows (A / M rows that failed their verify) whose content could not be written ('-': nothing): it is not there, and its section said an
 	error (erred), or what is there has the size and time of it and other content (a patch that was damaged on its way). What another program has
 	taken up or written on since (a job, a log) could be: on a machine that runs, that can be so in every run. Nothing hangs on what lies behind
 	another user's link (_by_anothers_link) or where others may write (_others_reach), nor on an owner or an xattr that the target does not take."""
@@ -11423,7 +11285,7 @@ def _not_written(plan, rows, erred, full_hash, compare_hash):
 	marked = {path for row, path in paths.items() if _full_marked(row.new)} if compare_hash else ()
 	states = _states_for_paths(set(paths.values()), full_hash=full_hash, read_xattrs=False, marked=marked)
 	same = functools.partial(states_equal, metadata=False, full_hash=full_hash, tz_tolerant=plan.tz_tolerant)
-	return any(not same(states[path], row.new, compare_hash) and (erred or same(states[path], row.new, False)) for row, path in paths.items())
+	return [states[path] for row, path in paths.items() if not same(states[path], row.new, compare_hash) and (erred or same(states[path], row.new, False))]
 
 def _apply_sections(plans, max_workers, verbose, full_hash, compare_hash):
 	"""Apply checked plans, so that at any moment, and where a run is stopped or a write fails, what the target had is there until what
@@ -11437,14 +11299,15 @@ def _apply_sections(plans, max_workers, verbose, full_hash, compare_hash):
 	each file is renamed as it is copied, one at a time. And where a write says that there is no room (_NoRoom), all that is left there goes in
 	one step, the deletions first, as all did before 10.09: so what 10.08 applied is applied. Until its last link a program that needs a library which goes may not
 	start; hpcp makes the copies itself (_copy_payload), and starts no process there. Where the disk plainly cannot hold the end, the
-	deletions that make no room do not go first.
+	deletions that make no room do not go first. Waiting keeps the old state whole, and where the deletions went first it is not (the modules of the kernel that /boot
+	still has are gone): what fails there then holds back the last step alone, but where a name lacks its new file and has no old one.
 
 	Each filesystem is synced at the end, also of a run that is stopped: what somebody else mounted is written to the page cache only,
 	and no unmount follows."""
 	with contextlib.suppress(ImportError):
 		import ctypes  # noqa: F401  (for _syncfs, at the end: its files may be among what goes)
 	mounted = {entry['mount_point']: entry['devnum'] for entry in _mountinfo_entries()}  # (one for all subvolumes of a btrfs)
-	disks, mates, todo, ran, synced = {}, [], {}, [], len(plans) < 2  # mates: for each plan the indexes of those on its filesystem; todo: {(step, index): part}
+	disks, mates, todo, ran, synced, late = {}, [], {}, [], len(plans) < 2, False  # mates: for each plan the indexes of those on its filesystem; todo: {(step, index): part}
 	for index, plan in enumerate(plans):
 		root = get_last_existing_parent(_section_root(plan))
 		device = os.stat(root).st_dev
@@ -11460,11 +11323,12 @@ def _apply_sections(plans, max_workers, verbose, full_hash, compare_hash):
 				print(f'Note: {why}: each file takes its place as soon as it is copied')
 			todo.update({(step, index): part._replace(all_beside=step == 1 and (fits or not ends), gives_way=ends)
 				for index in indexes for step, part in enumerate(_steps_of(plans[index])) if part.checks or step == 1})
-		while todo:
+		while todo and not (late and min(todo)[0] == 2):
 			at = min(todo)
 			part, outcome = todo.pop(at), {'removed': []}
 			one_by_one = at[0] == 1 and not part.all_beside
-			if at[0] == 2 or one_by_one and not part.gives_way:
+			in_place = one_by_one and not part.gives_way
+			if at[0] == 2 or in_place:
 				max_workers = 1  # (hpcp alone from here on: what a process, or a thread that ends, loads may be among what goes)
 			if at[0] == 2 and not synced:
 				# (Each puts its names on disk when it likes: /boot must have the new kernel before / loses the old one's modules.)
@@ -11489,12 +11353,14 @@ def _apply_sections(plans, max_workers, verbose, full_hash, compare_hash):
 					left = {check.row: check for step in range(3) if (step, index) in todo for check in todo.pop((step, index)).checks}
 					todo[1, index] = plans[index]._replace(checks=[left[check.row] for check in plans[index].checks if check.row in left])
 				continue
-			if _not_written(part, outcome['failures'], outcome['erred'], full_hash, compare_hash):
+			lacks = _not_written(part, outcome['failures'], outcome['erred'], full_hash, compare_hash)
+			late = late or bool(lacks)
+			if lacks and (not in_place or '-' in lacks):
 				break
 		waiting = list(todo.values())
-		left = sum(len(_section_todo(part)) for part in waiting)
+		left = sum(len(_section_todo(part)) for part in waiting) + sum(len(outcome.get('waiting', ())) for _, _, outcome in ran)
 		if left:
-			_line(f'{left} path(s) wait for a re-run, as something that goes before them could not be written\n')
+			_line(f'{left} path(s) wait for a re-run, as something that goes with or before them could not be written\n')
 		_restore_across_sections(ran, max_workers, verbose, full_hash, compare_hash)
 		_verify_across_sections(ran, max_workers, full_hash, compare_hash)
 	finally:
@@ -11519,7 +11385,7 @@ def _apply_section(plan, max_workers, verbose, full_hash, compare_hash, outcome=
 	patch then fails loudly. What an earlier section did to a skipped row (all sections are planned before any runs) is
 	not this section's failure: the row keeps planning's entry (plan.skipped_identities), and _restore_across_sections
 	and _verify_across_sections deal with it once every section ran, as on a single section.
-	outcome: a dict that receives, for _apply_sections: 'erred' (whether a write or a removal said an error); for
+	outcome: a dict that receives, for _apply_sections: 'erred' (whether a write or a removal said an error), 'waiting' (the rows that _apply_rows held back); for
 	_restore_across_sections and _verify_across_sections: 'removed' (what its
 	removals took away, as _apply_rows returns it), 'restored' (the rows the repair step wrote again),
 	'failures' (the A / M rows that failed the verify), 'deletes' (the D rows that passed) and 'identities' (each A / M
@@ -11530,10 +11396,10 @@ def _apply_section(plan, max_workers, verbose, full_hash, compare_hash, outcome=
 	skipped = [check.row for check in plan.checks if check.action == 'skip' and check.row.op != 'D']
 	# Taken right before the writes: a section's verify sees only what its own writes did.
 	before = _entry_snapshots(plan.target_root, skipped, plan.metadata, max_workers) if todo else {}
-	errors = len(ERRORS)
+	errors, waiting = len(ERRORS), []
 	restored, removed = _apply_rows(todo, plan.volume_roots, plan.target_root, max_workers, verbose,
 		forced_rows=[check.row for check in conflicts], metadata=plan.metadata, skipped=skipped, all_beside=plan.all_beside, places=plan.places,
-		gives_way=plan.gives_way, removed=None if outcome is None else outcome.setdefault('removed', []))
+		gives_way=plan.gives_way, removed=None if outcome is None else outcome.setdefault('removed', []), waiting=waiting)
 	erred = len(ERRORS) > errors
 	restored_rows = set(restored)
 	changed = []
@@ -11543,14 +11409,14 @@ def _apply_section(plan, max_workers, verbose, full_hash, compare_hash, outcome=
 		changed = [row for row in unrestored if after[row] != before[row]]
 	verified, passed = todo + restored + changed, []
 	failed = _verify_rows(verified, plan.target_root, compare_hash, full_hash, max_workers, plan.metadata, passed=passed,
-		tz_tolerant=plan.tz_tolerant)
+		tz_tolerant=plan.tz_tolerant, waiting=set(waiting))
 	if outcome is not None:
 		# Skipped rows not verified here keep planning's entry, so the final pass across sections sees an earlier
 		# section's change as well as a later one's.
 		verified_rows, passed_rows = set(verified), set(passed)
 		identities = {row: plan.skipped_identities.get(row) for row in skipped if row not in verified_rows}
 		identities.update(_identities(plan.target_root, passed))
-		outcome.update(erred=erred, removed=removed, restored=restored, deletes=[row for row in passed if row.op == 'D'],
+		outcome.update(erred=erred, waiting=[row for row in waiting if row not in passed_rows], removed=removed, restored=restored, deletes=[row for row in passed if row.op == 'D'],
 			identities=identities, failures={row for row in verified if row.op != 'D' and row not in passed_rows})
 	return {
 		'deleted': sum(1 for row in todo if row.op == 'D'),
@@ -11846,6 +11712,8 @@ def _mount_single_fs_image(image, read_only, mount_points, loop_devices):
 	run_command_in_multicmd_with_path_check(command, strict=False)
 	if not _is_mount_point(mount_point):
 		raise RuntimeError(f'Diff image error: cannot mount {target} from {image}')
+	if read_only:
+		_say_one_subvolume(image, mount_point)
 	return mount_point + os.sep
 
 def _drop_lost_found(entry_map):
@@ -11873,6 +11741,25 @@ def _rooted_excludes(patterns, root):
 	never the tree's own (temporary) mount path. Nothing changes for root '/'."""
 	prefix = glob.escape(os.path.abspath(root).rstrip(os.sep))
 	return frozenset(prefix + pattern for pattern in patterns)
+
+def _in_images(exclude, roots):
+	"""exclude for a run whose sources are the filesystems of images, mounted at roots: each pattern as a path in them too (_rooted_excludes), as -diff,
+	-dd and a comparison read it, and none that fits the place where this run has mounted one (/tmp/*, tmp*), which would leave all of it out."""
+	exclude = frozenset(exclude or ())
+	return frozenset(pattern for pattern in exclude if not any(is_excluded(root.rstrip(os.sep), [pattern], True) for root in roots)).union(
+		*(_rooted_excludes(exclude, root) for root in roots))
+
+def _say_all_left_out(what, src_paths, exclude):
+	"""The note of a run that has found nothing, where one of exclude leaves out all of a source whatever it holds, as one that fits a folder above it does ('log*' for
+	/scratch/logs/job/). Not where a source is empty, or holds only what is to be left out: that is no surprise, each night from cron."""
+	def fits(src, patterns):
+		return is_excluded(src, patterns) or is_excluded(os.path.join(src, '\1\1'), patterns)  # (a name that no pattern for some names fits)
+	for src in src_paths:
+		src = os.path.abspath(src) + os.sep * src.endswith(os.sep)
+		for pattern in sorted(exclude) if fits(src, exclude) else ():
+			if fits(src, [pattern]):
+				print(f"Note: {what}: the exclude {pattern[2:] if pattern.startswith('*/') else pattern!r} leaves out all of {src!r}", file=sys.stderr)
+				return
 
 def _refuse_root_exclude(exclude, root=None):
 	"""Refuse a user exclude pattern that leaves the compared tree's root out: the whole tree would drop out of one
@@ -11993,12 +11880,14 @@ def process_load_diff_image(load_diff_image, src_paths, dest_paths, dest_image, 
 	images = _path_words(load_diff_image)
 	if not images:
 		raise RuntimeError(f'Incomplete patch: no patch image found for {load_diff_image}')
+	# (Before anything is mounted, which takes a while: a link that has the name later on is somebody else's.)
+	dest_image = dest_image and _followed(dest_image)
+	targets = [target if os.path.isdir(target) else _followed(target) for target in _path_words(dest_paths or src_paths)]
 	volume_roots = [_mount_single_fs_image(image, True, mount_points, loop_devices) for image in images]
 	volume_names = [os.path.abspath(image) for image in images]
 	if _patch_layout(volume_roots) == 'disk':
 		if dest_image:
 			raise RuntimeError('Invalid arguments: disk patches take the target disk with -d (or a single path), not -di')
-		targets = _path_words(dest_paths or src_paths)
 		if len(targets) != 1 or os.path.isdir(targets[0]):
 			raise RuntimeError(f'Invalid arguments: a disk patch needs exactly one target disk (block device or disk image file), got {dest_paths or src_paths}')
 		return apply_disk_patch(volume_roots, targets[0], mount_points, loop_devices, force=force, max_workers=max_workers,
@@ -12009,7 +11898,6 @@ def process_load_diff_image(load_diff_image, src_paths, dest_paths, dest_image, 
 		target_root = _mount_single_fs_image(dest_image, False, mount_points, loop_devices)
 		store_note = False
 	else:
-		targets = _path_words(dest_paths or src_paths)
 		if len(targets) != 1 or not os.path.isdir(targets[0]):
 			raise RuntimeError(f'Invalid arguments: -siff needs exactly one existing target directory, got {dest_paths or src_paths}')
 		target_root = os.path.abspath(targets[0])
@@ -12595,6 +12483,17 @@ def _is_mount_point(path):
 	real = os.path.realpath(path)
 	return any(entry['mount_point'] == real for entry in _mountinfo_entries())
 
+def _shows_one_subvolume(mount_point):
+	"""Whether what is mounted at mount_point is one subvolume of a btrfs (the default one of a plain mount: openSUSE's holds neither /home nor /var), so that what
+	lies outside it is not in view."""
+	real = os.path.realpath(mount_point)
+	return any(entry['fstype'] == 'btrfs' and entry['root'] != os.sep for entry in _mountinfo_entries() if entry['mount_point'] == real)
+
+def _say_one_subvolume(device, mount_point):
+	if _shows_one_subvolume(mount_point):
+		print(f'Warning: {device} (btrfs) is read from the subvolume that a plain mount shows: what other subvolumes hold (/home or /var, often) is left out. '
+			'For all of it, mount it from its top (mount -o ro,subvolid=5) and name that folder in place of the image', file=sys.stderr)
+
 def _mount_directory(mount_points):
 	"""A new directory to mount an image or a partition on, added to mount_points. It lies in a directory of its own that only
 	the runner can enter (mkdtemp's, 0700), which no mount covers: whatever the mounted filesystem holds, and whatever mode
@@ -12980,13 +12879,22 @@ def _identity_command_list(changes, layout, disk_device):
 
 
 def _attach_disk(path, read_only, loop_devices):
-	"""Block device for path: itself when it is one, else a loop device over the disk-image file."""
+	"""Block device for path: itself when it is one, else a loop device over the disk-image file. What is written is the file that has the name now, held until
+	the loop device has it (create_loop_device), and never what a link there leads to: the operator's was followed as the run began (_followed)."""
 	path = os.path.abspath(path)
-	if pathlib.Path(path).resolve().is_block_device():
+	mode = 0 if read_only or not os.path.lexists(path) else os.lstat(path).st_mode  # (one look says what is written)
+	if stat.S_ISLNK(mode):
+		raise RuntimeError(f'Destination image broken: a link was put in the place of {path}; nothing is written to what it leads to')
+	if stat.S_ISBLK(mode) if mode else pathlib.Path(path).resolve().is_block_device():
 		return os.path.realpath(path)
 	if not os.path.isfile(path):
 		raise RuntimeError(f'Invalid arguments: {path} is not a block device or a disk image file')
-	loop_device = create_loop_device(path, read_only=read_only)
+	fd = None if read_only else os.open(path, _SETTLE_PATH_FLAGS)
+	try:
+		loop_device = create_loop_device(path, read_only=read_only, held=fd)
+	finally:
+		if fd is not None:
+			os.close(fd)
 	loop_devices.append(loop_device)
 	return loop_device
 
@@ -13250,11 +13158,7 @@ def process_get_disk_diff_image(src_paths, dest_paths, output, mount_points, loo
 				if new_part['fs_type'] == 'btrfs':
 					# Compared as a mount that names no subvolume shows it (or the live one), and patched so. Not from its top, as -dd copies
 					# it: a patch that an earlier hpcp stored names its files from there, and each disk has read-only snapshots of its own.
-					error_count = len(ERRORS)
-					shown = [''.join(run_command_in_multicmd_with_path_check(['btrfs', 'inspect-internal', 'rootid', root], quiet=True)).strip()
-						for root in (new_root, old_root)]
-					del ERRORS[error_count:]
-					if any(subvolume not in ('', '5') for subvolume in shown):
+					if any(map(_shows_one_subvolume, (new_root, old_root))):
 						print(f"Warning: partition {number} (btrfs) is compared from the subvolume that a plain mount shows: "
 							"a change in a subvolume that lies outside it is not in the patch", file=sys.stderr)
 				scan = {}
@@ -13767,7 +13671,7 @@ def _in_root_lost_and_found(path, dest_root):
 	"""True for a filesystem's own lost+found (directly at a mount point) below dest_root, or anything in it: fsck's
 	recovered orphans, never extra."""
 	path, dest_root = os.path.abspath(path), os.path.abspath(dest_root)
-	while path != dest_root and path.startswith(dest_root.rstrip(os.sep) + os.sep):
+	while path != dest_root and _lies_in(dest_root, path):
 		if os.path.basename(path) == 'lost+found' and os.path.ismount(os.path.dirname(path)):
 			return True
 		path = os.path.dirname(path)
@@ -14093,7 +13997,7 @@ def _excluded_at_source(dest_path, mapping, exclude, parents_checked=False, excl
 		excluded_roots = _excluded_roots(mapping, exclude)
 	for src_abs, actual_dests in mapping:
 		for actual_dest in actual_dests:
-			if dest_path != actual_dest and not dest_path.startswith(actual_dest.rstrip(os.sep) + os.sep):
+			if not _lies_in(actual_dest, dest_path):
 				continue
 			if src_abs in excluded_roots:
 				return True
@@ -14110,12 +14014,12 @@ def _kept_paths(keep, mapping):
 	kept = set()
 	for dest_target, source_target, link_path in keep:
 		dest_target = os.path.abspath(dest_target)
-		if link_path == dest_target or link_path.startswith(dest_target.rstrip(os.sep) + os.sep):
+		if _lies_in(dest_target, link_path):
 			continue
 		covered = False
 		for src_abs, actual_dests in mapping:
 			for actual_dest in actual_dests:
-				if dest_target == actual_dest or dest_target.startswith(actual_dest.rstrip(os.sep) + os.sep):
+				if _lies_in(actual_dest, dest_target):
 					mapped = os.path.normpath(os.path.join(src_abs, os.path.relpath(dest_target, actual_dest)))
 					covered = covered or mapped == os.path.normpath(os.path.abspath(source_target))
 		if not covered:
@@ -14234,11 +14138,11 @@ def remove_extra_files(total_file_list, dests,max_workers,verbose,files_per_job,
 				# A destination may answer to a name in another spelling (case, normal form): what the copy wrote is then
 				# listed under the name that was there first. An expected name the listing lacks that is there all the same is that
 				# file under another spelling (not by its number: exFAT through FUSE gives each spelling a number of its own).
-				written = {_folded(path) for path in expected - actual if path.startswith(dest_abs_root + os.path.sep) and os.path.lexists(path)} if extra else ()
+				written = {_folded(path) for path in expected - actual if _lies_in(dest_abs_root, path) and os.path.lexists(path)} if extra else ()
 				for path in extra:
 					if written and _folded(path) in written:
 						continue
-					if path == dest_abs_root or path.startswith(dest_abs_root + os.path.sep):
+					if _lies_in(dest_abs_root, path):
 						if listed_scope is not None and not any(part in listed_scope for part in _path_and_parents(path)):
 							continue
 						# The copy of an excluded source path is not extra: it was left out, not deleted.
@@ -14351,6 +14255,7 @@ def mount_src_image(src_images: list,src_paths: list,mount_points: list,loop_dev
 				# verify mount 
 				if os.path.ismount(target_mount_point):
 					src_paths.append(target_mount_point + os.path.sep)
+					_say_one_subvolume(partition, target_mount_point)
 				else:
 					inStr = ''
 					if sys.stdin.isatty():
@@ -14368,6 +14273,7 @@ def mount_src_image(src_images: list,src_paths: list,mount_points: list,loop_dev
 						run_command_in_multicmd_with_path_check(_dd_source_mount_command(partition, target_mount_point, whole=False),strict=False)
 						if os.path.ismount(target_mount_point):
 							src_paths.append(target_mount_point + os.path.sep)
+							_say_one_subvolume(partition, target_mount_point)
 						else:
 							skip(partition, ' after fixing')
 							continue
@@ -14653,7 +14559,7 @@ class _CannotSearch(RuntimeError):
 		super().__init__(directory, reason)
 		self.directory, self.reason, self.link = directory, reason, None
 	def __str__(self):
-		if self.link and _same_or_below(os.path.realpath(self.link), self.directory):
+		if self.link and _lies_in(self.directory, os.path.realpath(self.link)):
 			return (f'Destination clash: {self.link} leads to {os.path.realpath(self.link)}, and {self.directory} on the way cannot be '
 				f'searched ({self.reason}), so a clash could hide there; nothing is copied or removed. '
 				f'To let it through: rm {_shell_word(self.link)}, or, as its owner, chmod u+rx {_shell_word(self.directory)}')
@@ -14930,8 +14836,7 @@ def _lands_elsewhere(spellings, landing, roots, real_cwd):
 				if not shared.startswith(prefix) or shared == prefix:
 					return False
 	for root in roots:
-		lands = os.path.normpath(os.path.join(root, landing)).rstrip(os.path.sep) + os.path.sep
-		if any(lands.startswith(spelling.rstrip(os.path.sep) + os.path.sep) for spelling in spellings):
+		if any(_lies_in(spelling, os.path.normpath(os.path.join(root, landing))) for spelling in spellings):
 			return False
 	return True
 
@@ -15109,6 +15014,8 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 			eprint(f'Listing error: {file_list} is not written: the {hidden} error(s) above hide a part of the tree, and a list without '
 				'it would pass for the whole (-rme); fix them, or leave those paths out (a directory by its name with -e, a source off the command line)')
 			return
+		if exclude and all(name.endswith(os.sep) for name in fileList):
+			_say_all_left_out('the list names no file and no link', src_paths, exclude)
 		print(f"Writing file list to {file_list}")
 		# sort the file list
 		fileList = natural_sort(fileList)
@@ -16986,16 +16893,10 @@ def create_image(dest_image,target_mount_point,loop_devices: list,src_paths: lis
 			# zero the superblocks
 			print(f"Clearing {target_loop_device_dest} and create GPT partition table")
 			run_command_in_multicmd_with_path_check(['dd','if=/dev/zero','of='+target_loop_device_dest,'bs=1M','count=16'])
-			#run_command_in_multicmd_with_path_check(f"parted -s {target_loop_device_dest} mklabel gpt")
-			#run_command_in_multicmd_with_path_check(['sgdisk','-Z',target_loop_device_dest])
 
 			print(f"Loop device {target_loop_device_dest} created")
 			target_partition = get_largest_partition(target_loop_device_dest) # should just return the loop device itself, but just in case.
 			# format the partition
-			# check if mkudffs is available and image file size is smaller than 8 TiB
-			# if shutil.which('mkudffs') and image_file_size < 8 * 1024 * 1024 * 1024 * 1024:
-			# 	print(f"Formatting {target_partition} as udf")
-			# 	run_command_in_multicmd_with_path_check(f"mkudffs --utf8 --media-type=hd --blocksize=2048 --lvid=HPCP_disk_image --vid=HPCP_img --fsid=HPCP_img --vsid=HPCP_img {target_partition}")
 			# format with xfs if it is available and size bigger then 300 MiB
 			if shutil.which('mkfs.xfs') and image_file_size > _XFS_IMAGE_FROM:
 				print(f"Formatting {target_partition} as xfs")
@@ -17057,10 +16958,6 @@ def _copy_job(source, dests, dest_image=None):
 		else:
 			kept.append(actual)
 	return src, kept, refused
-
-def _same_or_below(path, root):
-	"""True when path is root or lies below it, by their spelling."""
-	return (path.rstrip(os.sep) + os.sep).startswith(root.rstrip(os.sep) + os.sep)
 
 def _roots_overlap(roots):
 	"""True when two of roots (paths) are the same or one lies below the other. Ended with a separator and sorted, the
@@ -17370,7 +17267,7 @@ def _settle_destinations(src_paths, dests, dest_image=None, directory_only=False
 	named = [os.path.abspath(dest) for dest in dests]
 	def rooted(path, whole=False):
 		"""Where a copy to path really writes, from the destination it lies in (_RealPlaces.landing)."""
-		root = max((dest for dest in named if path == dest or path.startswith(dest.rstrip(os.sep) + os.sep)), key=len, default=path)
+		root = max((dest for dest in named if _lies_in(dest, path)), key=len, default=path)
 		return places.landing(root, path, whole)
 	def listing(src):
 		return get_file_list(src, max_workers=max_workers, exclude=exclude, parallel_file_listing=parallel_file_listing and max_workers != 1)
@@ -17395,7 +17292,7 @@ def _settle_destinations(src_paths, dests, dest_image=None, directory_only=False
 				# Every file is identical to itself, so the copy skips it and the removal would delete the only copy (9.72 did).
 				# Nor may it be the same file under another spelling (X onto x, D into d/sub where the directory folds): asked of the
 				# directory, as two spellings of one directory can have two numbers (exFAT through FUSE).
-				if _same_or_below(land, real) or _holds_in_another_spelling(real, land, places) is not False:
+				if _lies_in(real, land) or _holds_in_another_spelling(real, land, places) is not False:
 					raise RuntimeError(f'Invalid arguments: -rm would move {root} onto itself ({land} is it or lies inside it); '
 						'nothing is copied or removed')
 		# Tuples of strings: the cyclic GC does not track them, so a million entries cost no collection time (lists did: about
@@ -17649,8 +17546,7 @@ def process_copy(src_paths: list, dests:list = [], single_thread = False, max_wo
 				srcParent = os.path.dirname(srcParent)
 			srcParentDirs.reverse()
 			# create the parent dirs in dest
-			#destParentDirs = [ os.path.abspath(dest + srcParentDir + os.path.sep) for srcParentDir in srcParentDirs]
-			dir_records += sync_directory_metadata_bulk(srcParentDirs,argDest,src_path='/')[3]
+			dir_records += sync_directory_metadata_bulk_batch([('/', parent, argDest) for parent in srcParentDirs])[3]
 		if isinstance(source, _ListedSource):
 			# The directories its path implies that are missing take its sources' mode and owner, so a private one stays
 			# private. (With dest_image, above.) Its parents may not exist yet, so nothing to check for being writable.
@@ -17666,19 +17562,11 @@ def process_copy(src_paths: list, dests:list = [], single_thread = False, max_wo
 			print(f"{src} is a symlink, creating symlink in dests")
 			cs.add_copy(src, dests)
 		else:
-			# if os.path.isfile(src):
-			# 	print("Copying single file")
-			# 	copy_file(src, dests,full_hash=full_hash,verbose=verbose)
-			# 	continue
 			if os.path.isdir(src):
 				if no_directory_sync:
 					print("Skipping directory sync")
 					if not NO_CREATE_DIR:
-						for dest in dests:
-							try:
-								_make_dest_directory(src, dest)
-							except OSError as e:
-								eprint(f'Directory sync error: {src} to {dest}: {e}')
+						dir_records += _make_bare_directories(src, dests, exclude, max_workers, parallel_file_listing and max_workers != 1, every=directory_only)
 				else:
 					cs.add_dir_sync(src, dests)
 			if not directory_only:
@@ -17774,8 +17662,6 @@ def create_dd_dest_part_table(dd_src,dd_resize = [],src_path = None, dest_path =
 		# we resize the partitions according to the dd_resize list, 
 		# we use as much info from the dd_resize list as possible, assuming it specifies the sizes of the partitions from the largest to the smallest
 		# which means if it specified two sizes, we resize the two largest partitions to the specified sizes
-		# largest_partition = sorted_partitions[-2]
-		# partition_infos[largest_partition]['size'] = format_bytes(dd_resize,to_int=True)
 		for i in range(min(len(dd_resize),len(sorted_partitions))):
 			partition_infos[sorted_partitions[-i-1]]['size'] = dd_resize[i]
 
@@ -18089,7 +17975,7 @@ def get_args(args = None):
 	batch_group.add_argument('-nb','--no_batch','--sequential',action='store_false', dest='batch', help='Do not use batch mode', default=False)
 	parser.add_argument('-v', '--verbose', action='store_true', help='Verbose output')
 	parser.add_argument('-do', '--directory_only', action='store_true', help='Only copy directory structure')
-	parser.add_argument('-nds', '--no_directory_sync', action='store_true', help='Do not sync directory metadata, useful for verfication')
+	parser.add_argument('-nds', '--no_directory_sync', action='store_true', help='Do not sync directory metadata (owner, mode, times, xattrs): every directory is made, with the defaults. Useful for verification')
 	parser.add_argument('-fh', '--full_hash', action='store_true', help='Checks the full hash of files')
 	parser.add_argument('-hs', '--hash_size', type=int, default=1<<16, help='Hash size in bytes, default is 65536. This means hpcp will only check the last 64 KiB (about 1 page in a SSD) of the file.')
 	parser.add_argument('-fpj', '--files_per_job', type=int, default=1, help='Base number of files per job, will be adjusted dynamically. Default is 1')
@@ -18110,7 +17996,7 @@ def get_args(args = None):
 	parser.add_argument('-V', '--version', action='version', version=f"%(prog)s {version} @ {COMMIT_DATE} with {('XXHash' if xxhash_available else 'Blake2b')}, multiCMD V{multiCMD.version}, and [ {', '.join(_binPaths.keys())} ]; High Performance CoPy (HPC coPy) by pan@zopyr.us")
 	parser.add_argument('-pfl', '--parallel_file_listing', action='store_true', help='Use parallel processing for file listing')
 	parser.add_argument('src_path', nargs='*', type=str, help='Source Path, taken as it is written: the shell expands patterns and ~, hpcp expands nothing. What follows -- is a path, whatever it begins with')
-	parser.add_argument('-si','--src_image',action='append', type=str, help='Source Image, mount the image and copy the files from it.')
+	parser.add_argument('-si','--src_image',action='append', type=str, help='Source Image, mount the image and copy the files from it. Where images are the only sources, an exclude is a path inside the image')
 	parser.add_argument('-siff','--load_diff_image',action='append', type=str, help='Apply a patch image made by -diff to the target (-d / -di or a single path). Repeat for each -dis volume. Every path the patch touches is checked first; conflicts prompt before being overridden. A disk patch (made with -dd -diff) takes the target disk with -d.')
 	parser.add_argument('-d','-C','--dest_path',action='append', type=str, help='Destination Path. Repeat it to spill over: each file goes to one destination, the first with room, not to all of them.')
 	parser.add_argument('-rds','--random_dest_selection', action='store_true', help='Randomly select destination path from the list of destination paths instead of the first with room. Can speed up transfer if dests are on different devices. Warning: can cause unable to fit in big files as dests are filled up by smaller files.')
@@ -18148,7 +18034,6 @@ def get_args(args = None):
 			parser.error(f"unrecognized arguments: {' '.join(options)}")
 		args.src_path = args.src_path + unknown
 	args.src_path = args.src_path + paths
-	#print(f'Arguments: {vars(args)}')
 	defualt_args_dict = vars(parser.parse_args([]))
 	# format a long format argument of what the user supplied and echo it back
 	startArgs = [f'> {sys.argv[0]}']
@@ -18203,6 +18088,8 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 	as_written = ("Note: the destination {} is taken as it is written, and nothing has that name yet (hpcp expands no '~' or "
 		'pattern in it; a shell does, in an unquoted word of its own)')
 	notes += [as_written.format(path) for path in dest_paths + _path_words(dest_image) if _expandable(path) and not os.path.lexists(path)]
+	if target_file_list and (dest_paths or dest_image) and not dd:
+		notes.append(f"Note: with -fl a run only writes the list of its sources, or compares them with it: nothing is copied to {', '.join(dest_paths or [dest_image])}")
 	for note in notes:
 		# not eprint: a note is no error
 		print(note, file=sys.stderr)
@@ -18355,14 +18242,7 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 					loop_devices.append(dest_loop)
 					print(f"Reusing loop device {dest_loop} for DD destination {dest_path}")
 			else:
-				dd_dest = dest_path
-				# check if dd_dest is a block device
-				if not pathlib.Path(dd_dest).resolve().is_block_device():
-					# check if dd_dest is a file
-					if os.path.isfile(dd_dest):
-						print(f"DD Destination {dd_dest} is a file, mounting as a loop device")
-						dd_dest = create_loop_device(dd_dest)
-						loop_devices.append(dd_dest)
+				dd_dest = dest_path  # a disk: an image file is attached by now
 			
 			_ = partition_infos.pop(dd_src)
 			# need to check if partion info is empty and fix partition table if necessary
@@ -18462,8 +18342,6 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 					raise RuntimeError(f"Partition copy error: Copying partition {partition} failed with return code {copy_rc}.")
 				for subvolume in read_only_subvolumes:
 					_btrfs('property', 'set', subvolume, 'ro', 'true')
-			# sort the output partitions
-			#run_command_in_multicmd_with_path_check(f"sgdisk --sort {dest_path}")
 			print(f"Done disk dumping {src_path} to {dest_path}.")
 			raise _Finished("Exiting after dd mode.")
 			
@@ -18477,8 +18355,6 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 				eprint("This is because Windows has a limit of 64 threads per process and we need 3 threads for the main process")
 				print("See https://bugs.python.org/issue26903")
 
-		# if not dest_path:
-		#     dest_path = src_path.pop()
 		image = dest_image and _followed(dest_image)
 		unmounted = []
 		if src_image:
@@ -18511,13 +18387,14 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 				# What a source that is left out holds would look extra to -rme, as what an unread list names.
 				unread_sources += given - len(src_paths)
 		src_paths[:] = _without_covered_sources(src_paths)
+		images_alone = bool(src_image_roots) and set(src_paths) == set(src_image_roots)
 		# Names the -dfl file, so only then (a list would make a name of every entry).
 		if not src_str and diff_file_list == 'auto':
 			src_str = 'source_list' if _has_listed(src_paths) else "-".join([os.path.basename(src) for src in src_paths])
 
 		if target_file_list:
 			src_paths[:] = [_as_the_kernel_reads(src) for src in src_paths]
-			exclude = _by_every_name(exclude, src_paths)
+			exclude = _in_images(exclude, src_paths) if images_alone else _by_every_name(exclude, src_paths)
 			store_file_list(target_file_list,src_paths,single_thread=single_thread, max_workers=max_workers,verbose=verbose, 
 							files_per_job=files_per_job,compare_file_list=compare_file_list, remove_extra=remove_extra,
 							parallel_file_listing=parallel_file_listing,exclude=exclude,diff_file_list=diff_file_list,tar_diff_file_list=tar_diff_file_list,src_str = src_str,
@@ -18525,12 +18402,6 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 							unread=unread_sources + sum(not isinstance(src, _ListedSource) for src in missing_sources))
 			raise _Finished("Exiting after the -fl run.")
 		
-		# if dest_image:
-		# 	dest , target_mount_point = get_dest_from_image(dest_image,mount_points,loop_devices)
-		# 	dest_str = dest_image
-		# else:
-		# 	dest = get_dest_from_path(dest_path,src_paths,src_path,can_be_none=remove)
-		# 	dest_str = dest
 
 		dests, dest_folder_name, target_mount_point = get_dests(dest_paths,image,mount_points,loop_devices,src_paths,src_path,can_be_none = remove,
 			read_only = bool(compare_file_list or diff_file_list))
@@ -18543,9 +18414,14 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 			src_paths.extend(found)
 			missing_sources.extend(missing)
 		src_paths[:] = [_as_the_kernel_reads(src) for src in src_paths]
+		typed = exclude
 		if not (src_image_roots and (compare_file_list or diff_file_list)):
 			# (An image's files are compared by their paths in it, to which this host's links say nothing: _rooted_excludes.)
 			exclude = _by_every_name(exclude, src_paths + dests)
+		as_given = exclude
+		if images_alone and not (compare_file_list or diff_file_list):
+			# (As typed: the places that this host's links make of a path are for the destinations.)
+			exclude = _in_images(typed, src_paths) | exclude.difference(typed)
 		# A -di image, and what it is mounted on where that lies in a source, is no part of what its run reads.
 		own_image = [dest_image] + _mount_directories([target_mount_point]) if dest_image else []
 
@@ -18633,7 +18509,7 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 
 		copy_failures, declined = [], None
 		if dests != ...:
-			copy_exclude = own_exclude = exclude
+			copy_exclude = exclude
 			places = _RealPlaces()
 			# Decided before the entries inside a destination go: what is left of the sources is still a list's.
 			listed = _has_listed(src_paths)
@@ -18648,8 +18524,7 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 					print('Nothing to copy: every source is a socket')
 					return get_rc_from_error()
 			if own_image:
-				src_paths[:], own_exclude, held = _without_own_image(src_paths, own_image, exclude)
-				copy_exclude = own_exclude
+				src_paths[:], copy_exclude, held = _without_own_image(src_paths, own_image, exclude)
 				if not src_paths:
 					print(f'Nothing to copy: the only source is the image {dest_image} itself')
 					return get_rc_from_error()
@@ -18698,6 +18573,8 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 																			full_hash=full_hash, files_per_job=files_per_job, parallel_file_listing=parallel_file_listing,
 																			exclude=copy_exclude,dest_image=dest_image,batch = batch,exit_not_enough_space = exit_not_enough_space,dropped = dropped,in_place = in_place)
 			_check_stop()
+			if exclude and not (total_file_list or total_sym_links or directory_only or ERRORS[copy_error_start:]):
+				_say_all_left_out('no file and no link is copied', src_paths, exclude)
 			if verbose:
 				# sort file list and sym links
 				for file in natural_sort(total_file_list):
@@ -18706,7 +18583,8 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 					print(f"Link: {link} -> {total_sym_links[link]}")
 			# A move's link directories: a link has no data to fsync, and is made after every file, so no file's fsync commits it.
 			link_dirs = set() if SYNC_COPIES else None
-			link_targets = create_sym_links(total_sym_links,exclude=own_exclude,link_tracking=link_tracking and not no_link_tracking,link_dirs=link_dirs,
+			# (Nor is the destination that a source holds copied into itself by a link that leads there: copy_exclude.)
+			link_targets = create_sym_links(total_sym_links,exclude=copy_exclude,link_tracking=link_tracking and not no_link_tracking,link_dirs=link_dirs,
 				dir_records=None if no_directory_sync or NO_CREATE_DIR else dir_records)
 			_check_stop()
 			if not remove:
@@ -18747,7 +18625,7 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 						'To mirror a directory, name it: hpcp src/ -d out -rme')
 			elif remove_extra:
 				print('-'*80)
-				dest_roots = _checked_destination_roots(_without_excluded_destinations(dests, exclude), pinned_dest_roots)
+				dest_roots = _checked_destination_roots(_without_excluded_destinations(dests, exclude if dest_image else as_given), pinned_dest_roots)
 				# The directories the copy covers, from its listings, before remove_extra_files clears them.
 				covered = _covered_directories(src_paths, dests, bool(dest_image), exclude, max_workers, parallel_file_listing)
 				find_dirs = functools.partial(_extra_directories, src_paths + absent, dests, exclude=exclude, dest_image=bool(dest_image), keep=link_targets,
@@ -18957,7 +18835,6 @@ def hpcp_gui():
 				verbose=var_verbose.get(), directory_only=var_directory_only.get(), full_hash=var_full_hash.get(), files_per_job=var_files_per_job.get(),
 				target_file_list=var_file_list.get(), compare_file_list=var_compare_file_list.get(), remove=var_remove.get(), remove_extra=var_remove_extra.get(),
 				parallel_file_listing=var_parallel_file_listing.get())
-			# messagebox.showinfo("Success", "File copy completed successfully")
 			root.deiconify()
 		except Exception as e:
 			messagebox.showerror("Error", str(e))
@@ -19145,8 +19022,9 @@ def _hold_standard_descriptors():
 	/dev/fd/N) is cp's own stdout or stderr there, so the copy goes into a pipe and the file stays empty. Inheritable, so a
 	process hpcp starts that execs (a forkserver or spawn pool worker, the resource tracker) starts with os.devnull at them
 	and nothing takes the numbers there (closed, multiprocessing's start-up and the first file did: wrong copies on Python 3.6
-	and 3.7); cp is given its own descriptors by multiCMD. sys.stdin, sys.stdout and sys.stderr, which Python made None for the
-	closed ones, stay None in this process, so every closed-stream path is as before. In order, so each open takes the number
+	and 3.7); cp is given its own descriptors by multiCMD. sys.stdout and sys.stderr, which Python made None for the
+	closed ones, stay None in this process, so every closed-stream path is as before; sys.stdin reads os.devnull then, as under
+	</dev/null: no terminal to ask at, and a list without a line. In order, so each open takes the number
 	it is for. A program that calls hpcp() keeps os.devnull at its free standard descriptors, and its children inherit them. A
 	number the program's own file took before hpcp() is not held: _say and _Stdout._reader_gone write to descriptor 2 only
 	where sys.stderr is not None. Where os.devnull cannot be opened the descriptors stay closed."""
@@ -19156,6 +19034,8 @@ def _hold_standard_descriptors():
 				os.fstat(fd)
 			except OSError:
 				os.set_inheritable(os.open(os.devnull, os.O_RDWR), True)
+		if sys.stdin is None:
+			sys.stdin = open(os.devnull)
 
 def main():
 	global RANDOM_DESTINATION_SELECTION, _MAIN_PID

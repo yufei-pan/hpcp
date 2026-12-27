@@ -174,7 +174,7 @@ def _quietly(function, *args):
 
 _PARSED = [
 	# (what hpcp runs, the tools it must start in the C locale)
-	(lambda: hpcp.get_fs_type_from_path('/'), {'df'}),
+	(lambda: hpcp._fs_type('/')[0], {'df'}),
 	(lambda: hpcp.get_fs_type('/dev/x'), {'lsblk'}),
 	(lambda: hpcp.get_partitions('/dev/x'), {'lsblk'}),
 	(lambda: hpcp.get_largest_partition('/dev/x'), {'lsblk'}),

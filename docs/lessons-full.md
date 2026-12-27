@@ -689,3 +689,45 @@ entries go last, in the same commit as the change:
 - Why we had to change: the deletions came first. A patch that gave a library of `cp` a new version's name broke a running machine, as the next copy could not start; a `/boot` too full for the new kernel had lost the old one, and its `grub.cfg`, which fitted, named the new one; a run that was stopped left names that lead nowhere, and folders of mode 0700 that the next run took for another's.
 - Original design was wrong because: a change list sorts D before A and M, and the apply followed the list. Deleting first also saved room, which was nobody's stated reason. Each file was replaced atomically, and that was taken for the whole being safe; but a file is asked for by a name in another file or link, and those two were not written in the order in which they lean on each other. And the copy was a program of its own, which loads libraries that the patch replaces.
 - Lesson: order a change of a running system by what names what: first what nobody asks for yet, then what names it, then what nobody names any more; and let each step wait for the one before; files that only work together (a loader and its C library) are, where there is room for them, all copied first and then renamed, and none of them where one could not be copied. What changes a running system does it in its own process, with all that it needs loaded before the first deletion: two orders that kept `cp` able to start (its links switched before the deletions, a second try beside the old) had faults of their own, and went once no `cp` was needed. Whether there is room is asked of the disk, by the write that needs it; a sum made beforehand does no more than choose the sparing way (each file in its place as soon as it is copied) or refuse what plainly cannot fit. Two forms of a sum that decided more missed a file that becomes a link, inodes, a quota and a link to another disk, and each miss was a patch that no run applied. Ask of every step what is there if the run ends right after it, by ending it there. And a gate asks for what the next step hangs on (the content is there), not for the absence of any error.
+
+## 2026-12-27 Two loops for one job drift apart
+- Changed: `copy_files_serial()`, `copy_files_parallel()`, `copy_file_list_parallel()`, `copy_files_bulk()` and `sync_directory_metadata_bulk()` are gone; `-lt`, `-di` and `-diff` use the `..._batch()` forms, as every copy does. `get_fs_type_from_path()`, which only tests called, is gone too.
+- Why we had to change: when a copy began to check that a file is read from the directory it was listed in (10.06), the check went into the batch loop. The payload of a patch went through the other one, and had no such check until now.
+- Original design was wrong because: the batch forms were written beside the forms for one source, and those were kept for three callers. Each later mend had to be made twice, and one was not.
+- Lesson: when a general form comes, the special one goes in the same change; a list with one entry is a list.
+
+## 2026-12-27 What a rerun may touch is what differs
+- Changed: a symlink that is there and says the same stays (with one destination); it gets its source's owner, SELinux label and time only where its own differ.
+- Why we had to change: every rerun removed each link and made it anew. For a moment a name such as `current` was missing, its folder got a new change time, and on an NFS export each link cost calls that change something.
+- Original design was wrong because: making a link anew was the simple way to be sure of it, and while links were given no owner and no time there was nothing on them to compare. Files had been compared first from the beginning.
+- Lesson: what a rerun finds right it leaves alone, for each kind of thing it makes; a test compares the inode and the change time of everything there before and after a second run.
+
+## 2026-12-27 An option that turns a step off keeps what else the step did
+- Changed: `-nds` makes the empty folders of a source, and with `-do` every folder.
+- Why we had to change: the folder sync was the only step that made a folder without a file in it. With the sync turned off, for its metadata, a copy lacked the empty folders without a word, and a move removed them at the source (exit code 0).
+- Original design was wrong because: the option was built by skipping the step whole. What it is for is the metadata; making the folders was the step's other half.
+- Lesson: before an option skips a step, write down all that the step does, and skip only what the option names. A move removes nothing that no step has copied.
+
+## 2026-12-27 A result that hangs on the order of a set is several results
+- Changed: `-lt` takes the links in one order (those of the folders above first, then the last name first, so that `libx.so.1` is there before `libx.so`), copies a folder whole where tracking itself had made it only on the way to something in it, and leaves out a destination that the source holds, as the copy does.
+- Why we had to change: equal runs gave different trees, all with exit code 0. Where one link led to `shared/x` and another to `shared`, the link to `shared`, where it came after the other, found it there, and the rest of the folder was not copied. A link into the destination copied into it what the run had put there so far.
+- Original design was wrong because: "it is there" was read as "it is whole", also of a folder that the run had made a moment before. And the links came from a set, whose order is another one in each run, so a test saw one outcome of several.
+- Lesson: a run goes over its work in a fixed order. "There already" asks who made it: what this run began is not finished because its name exists. Test what comes from a set under several hash seeds.
+
+## 2026-12-27 A run that did nothing says so
+- Changed: one note on stderr where nothing is copied or listed and one exclude leaves out a whole source whatever it holds (it names both), and where a destination stands beside `-fl`, which copies nothing. The exit codes stay.
+- Why we had to change: `hpcp /scratch/logs/job/ -d out/ -e 'log*'` made an empty backup and ended with 0, as the pattern fits a folder above the source too.
+- Original design was wrong because: each part did what it was told, and nobody looked at the sum. Exit code 0 of a backup is read as "it is there".
+- Lesson: at the end, hold the whole of what a run did against what its words asked for; where that is nothing, say why in one line, and only where it is a surprise: the first form spoke for an empty folder too, which would have been a mail from cron each night.
+
+## 2026-12-27 A thing that waits has no rights yet
+- Changed: the hidden copy of a set-ID program, or of one with a file capability, that a `-siff` apply has made is at mode 0600 until it takes the place of the old file. It belongs to the runner until then, and gets its owner, attributes and mode right before its rename, by a descriptor, and where others may write only if it is still the file that was made.
+- Why we had to change: 10.09 copies all that it replaces beside the old files first. A kill or a power cut then left up to a copy of every set-ID program, under hidden names, with set-ID bits that no later update takes away.
+- Original design was wrong because: a copy was finished in every respect and then waited, and "finished" was taken for "harmless". A first mend, taken back before the release, gave the bits by the mode that the patch names: a file whose owner could not be given would have run with the rights of the wrong one. A second one took them off and gave them back: it had a copy that belonged to somebody else while it waited.
+- Lesson: what is made ahead gets its rights with its name, once, and is nobody else's until then. What is never given early needs no taking back.
+
+## 2026-12-27 A pattern is read in the tree that it was written for
+- Changed: with images as the only sources (`-si`), an exclude is held against `/` and the path inside the image, in a copy and in a list, as `-diff`, `-dd` and a comparison have it. `-e /home/x` leaves out the image's `/home/x`; it named this host's and did nothing. A destination that a pattern fits as a path on this host is still not cleaned by `-rme`.
+- Why we had to change: the image is mounted below `/tmp` for the run, so `-e '/tmp/*'` or `-e 'tmp*'` left out all of it, with exit code 0.
+- Original design was wrong because: a pattern was held against the path that hpcp reads from, and for an image that path is hpcp's own choice. Three other routes had been mended for that one by one.
+- Lesson: where a run makes the place at which it reads what the operator named, hold no word of theirs against that place's own name; and when one route gets such a rule, look for the others that mount.

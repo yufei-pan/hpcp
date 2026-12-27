@@ -402,7 +402,7 @@ def test_a_move_fsyncs_each_directory_once(tmp_path, monkeypatch, reset_hpcp_glo
 	assert rc == 0
 	assert (out / 'm' / 'f').read_text() == 'm' and not (src / 'm' / 'f').exists()
 	synced = [path for kind, path in events if kind == 'fsync']
-	expected = [str(tmp_path), str(out), str(out / 'l'), str(out / 'm')] + ([] if nds else [str(out / 'empty')])
+	expected = [str(tmp_path), str(out), str(out / 'l'), str(out / 'm'), str(out / 'empty')]
 	assert sorted(synced) == sorted(os.path.realpath(path) for path in expected)
 	removals = [i for i, (kind, _) in enumerate(events) if kind == 'remove']
 	assert removals and all(i < removals[0] for i, (kind, _) in enumerate(events) if kind == 'fsync')

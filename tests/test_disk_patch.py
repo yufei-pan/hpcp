@@ -1607,25 +1607,21 @@ def test_a_btrfs_mounted_twice_as_one_filesystem_is_not_taken_for_the_other_disk
 	assert released == [str(tmp_path) + os.sep] * 2
 
 
-@pytest.mark.parametrize('fs_type, new_shows, old_shows, warned', [('btrfs', '259', '259', True), ('btrfs', '5', '259', True), ('btrfs', '5', '5', False),
-	('btrfs', '', '', False), ('ext4', None, None, False)])
+@pytest.mark.parametrize('fs_type, new_shows, old_shows, warned', [('btrfs', '/@', '/@', True), ('btrfs', '/', '/@', True), ('btrfs', '/', '/', False),
+	('ext4', '/', '/', False)])
 def test_disk_generation_says_that_it_compares_one_subvolume_of_a_btrfs(tmp_path, hpcp_mod, reset_hpcp_globals, monkeypatch, capsys, fs_type,
 		new_shows, old_shows, warned):
 	"""openSUSE's default subvolume is the root filesystem's, with /home and /var beside it: a patch left out what changed there
-	without a word. '' stands for a btrfs that cannot be asked (no btrfs program): nothing is said, and nothing recorded."""
+	without a word. The mount table says which one is shown, so no btrfs program has to be there."""
 	parts = lambda side: {1: _part(fs_type=fs_type, device=f'/dev/{side}1')}
 	_fake_generation(hpcp_mod, monkeypatch, tmp_path, parts('new'), parts('old'))
 	monkeypatch.setattr(hpcp_mod, '_mount_partition', lambda device, read_only, mount_points: device[5:] + os.sep)
 	monkeypatch.setattr(hpcp_mod, '_release_mount', lambda mount_point, mount_points: None)
 	monkeypatch.setattr(hpcp_mod, '_partition_changes', lambda *args, **kwargs: [])
 	monkeypatch.setattr(hpcp_mod, '_hash_area', lambda *a: 'h')
-	def run(command, **kwargs):
-		assert fs_type == 'btrfs' and command[:3] == ['btrfs', 'inspect-internal', 'rootid']
-		shown = {'new1/': new_shows, 'old1/': old_shows}[command[3]]
-		if not shown:
-			hpcp_mod.ERRORS.append("Command not found: Command 'btrfs' not found.")
-		return [shown] if shown else []
-	monkeypatch.setattr(hpcp_mod, 'run_command_in_multicmd_with_path_check', run)
+	monkeypatch.setattr(hpcp_mod, '_mountinfo_entries', lambda *args: [{'mount_point': os.path.realpath(name), 'root': root, 'fstype': fs_type}
+		for name, root in (('new1', new_shows), ('old1', old_shows))])
+	monkeypatch.setattr(hpcp_mod, 'run_command_in_multicmd_with_path_check', lambda command, **kwargs: pytest.fail('asked %s' % command))
 	new, old, out = _fake_disk_paths(tmp_path)
 	assert hpcp_mod.process_get_disk_diff_image([new], [old], out, [], [], max_workers=1) is None
 	assert ('Warning: partition 1 (btrfs) is compared from the subvolume' in capsys.readouterr().err) is warned
@@ -2384,9 +2380,11 @@ def test_symlinked_block_device_target_resolves_to_the_device(tmp_path, hpcp_mod
 		link = tmp_path / 'by-id-link'
 		os.symlink(loop, str(link))
 		with _session(hpcp_mod) as (mount_points, loop_devices):
-			disk = hpcp_mod._attach_disk(str(link), False, loop_devices)
+			disk = hpcp_mod._attach_disk(hpcp_mod._followed(str(link)), False, loop_devices)  # (as process_load_diff_image names it)
 			assert disk == os.path.realpath(loop)
 			assert sorted(hpcp_mod.read_disk_layout(disk)['parts']) == [1, 2, 3, 4]
+		with _session(hpcp_mod) as (mount_points, loop_devices):
+			assert hpcp_mod.process_load_diff_image([patch], [], [str(link)], None, mount_points, loop_devices, max_workers=1)['failed'] == 0
 
 
 def test_read_write_mount_of_xfs_uses_nouuid(hpcp_mod, reset_hpcp_globals, monkeypatch):

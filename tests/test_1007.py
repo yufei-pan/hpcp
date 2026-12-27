@@ -275,7 +275,7 @@ def test_an_image_whose_name_was_given_to_another_file_is_not_written(tmp_path, 
 	mounts, loops = [], []
 	monkeypatch.setattr(hpcp, 'get_file_list', lambda *args, **kwargs: (frozenset(), [], volumes * 40 * MIB, frozenset()))
 	first = hpcp._mount_directory(mounts)
-	with pytest.raises(RuntimeError, match='^Destination image broken: another file was put in the place of .*v.img as it was made; nothing is written to that$'):
+	with pytest.raises(RuntimeError, match='^Destination image broken: another file was put in the place of .*v.img as it was attached; nothing is written to that$'):
 		hpcp.create_image(str(tmp_path / 'v.img'), first, loops, [str(tmp_path / 'src')], mounts, dest_image_size=80 * MIB, init_size=volumes * 40 * MIB if patch else None)
 	assert [command[0] for command in tools.commands if command[0] != 'losetup'] == [] and detached == ['/dev/fakeloop0'] and loops == []
 	hpcp.clean_up(mounts, [])

@@ -1090,8 +1090,8 @@ def test_what_stands_at_a_new_link_s_name_is_left_as_it_is(tmp_path, reset_hpcp_
 	link, other = str(tmp_path / 'l'), write(tmp_path / 'other', 'x', 0o600)
 	os.symlink('nowhere', link)
 	before = os.stat(other)
-	hpcp._settle_link(str(tmp_path), 'other', os.lstat(link))
-	hpcp._settle_link(str(tmp_path), 'missing', os.lstat(link))
+	hpcp._settle_link(str(tmp_path), 'other', link, os.lstat(link))
+	hpcp._settle_link(str(tmp_path), 'missing', link, os.lstat(link))
 	after = os.stat(other)
 	assert (after.st_mtime_ns, after.st_uid, after.st_ctime_ns) == (before.st_mtime_ns, before.st_uid, before.st_ctime_ns)
 

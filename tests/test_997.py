@@ -780,12 +780,6 @@ def _removal(report):
 	return loop
 
 
-def _copy_list(tmp_path):
-	root = _tree(tmp_path / 'src')
-	files = sorted(os.path.join(root, d, f) for d in os.listdir(root) for f in os.listdir(os.path.join(root, d)))
-	hpcp.copy_file_list_parallel(files, {}, root, [str(tmp_path / 'dst')], max_workers=2, files_per_job=2)
-
-
 def _copy_batch(tmp_path):
 	root = _tree(tmp_path / 'src')
 	files = frozenset(os.path.join(root, d, f) for d in os.listdir(root) for f in os.listdir(os.path.join(root, d)))
@@ -822,7 +816,7 @@ def _pfl_removal(tmp_path):
 
 @posix_only
 @pytest.mark.skipif(sys.platform == 'darwin', reason='forks the pool; macOS starts workers with spawn (fork there can crash a child)')
-@pytest.mark.parametrize('kind', ['listing', 'removal', 'removal-no-report', 'copy', 'copy-batch', 'directory-sync', 'finish',
+@pytest.mark.parametrize('kind', ['listing', 'removal', 'removal-no-report', 'copy', 'directory-sync', 'finish',
 	'states', 'pfl-removal'])
 def test_997_a_job_done_when_a_stop_is_raised_has_its_lines_printed(kind, tmp_path, capsys, monkeypatch, a_stop_with_a_job_done):
 	# A stop is acted on as the loop waits (_wait), before the jobs that finished meanwhile are read: the lines of such a job
@@ -830,8 +824,8 @@ def test_997_a_job_done_when_a_stop_is_raised_has_its_lines_printed(kind, tmp_pa
 	# 84 stopped runs). Every pool loop waits the same way, the -pfl removal and the removal without report, which leave a job's
 	# lines out for the walk after them (a stop skips it), included. The line is printed once per job found done, before the
 	# pool waits for its workers (a worker finishing a big file can take long).
-	loops = {'listing': _listing, 'removal': _removal(True), 'removal-no-report': _removal(False), 'copy': _copy_list,
-		'copy-batch': _copy_batch, 'directory-sync': _sync_directories, 'finish': _finish, 'states': _states,
+	loops = {'listing': _listing, 'removal': _removal(True), 'removal-no-report': _removal(False), 'copy': _copy_batch,
+		'directory-sync': _sync_directories, 'finish': _finish, 'states': _states,
 		'pfl-removal': _pfl_removal}
 	before, real = [], hpcp._pass_stop_on
 	def pass_on(signum):
@@ -902,7 +896,7 @@ def a_stop_after_some_jobs_settled(monkeypatch, forked_workers, reset_hpcp_globa
 def test_997_a_job_a_loop_took_before_the_stop_is_not_printed_again(kind, tmp_path, capsys, a_stop_after_some_jobs_settled):
 	# The pool's exit prints the lines of the jobs done that no loop has taken (_pool.unread); a job a wait handed to its loop
 	# leaves that list (_wait), or the stop prints its lines a second time. Every job's line here is its own (a uuid).
-	loops = {'removal': _removal(True), 'copy': _copy_list, 'listing': _listing}
+	loops = {'removal': _removal(True), 'copy': _copy_batch, 'listing': _listing}
 	_stopped_loop(lambda: loops[kind](tmp_path))
 	lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith('LINE-OF-A-JOB')]
 	assert len(a_stop_after_some_jobs_settled) >= 2, a_stop_after_some_jobs_settled

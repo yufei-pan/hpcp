@@ -114,7 +114,7 @@ def test_998_a_serial_copy_draws_no_speed_where_the_clock_has_not_moved(tmp_path
 	monkeypatch.setattr(hpcp, 'time', _FrozenClock())
 	for name in ('a', 'b'):
 		_write(tmp_path / 'src' / name, name)
-	count, size, links, files = hpcp.copy_files_serial(str(tmp_path / 'src'), [str(tmp_path / 'dst')])
+	count, size, links, files = hpcp.copy_files_serial_batch([(str(tmp_path / 'src'), [str(tmp_path / 'dst')])])
 	assert count == 2 and sorted(os.listdir(str(tmp_path / 'dst'))) == ['a', 'b']
 	out = capsys.readouterr().out
 	assert 'Time taken:             0.0000 seconds' in out and 'Average speed' not in out, out[-2000:]

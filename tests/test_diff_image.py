@@ -617,7 +617,7 @@ def test_build_patch_tree_rejects_reserved_name(trees, hpcp_mod, tmp_path):
 def test_build_patch_tree_refuses_incomplete_payload(trees, hpcp_mod, tmp_path, monkeypatch):
 	new, base = trees
 	_write(new / 'add.txt', 'added')
-	monkeypatch.setattr(hpcp_mod, 'copy_file_list_parallel', lambda *a, **k: (0, 0, {}, frozenset()))
+	monkeypatch.setattr(hpcp_mod, 'copy_file_list_parallel_batch', lambda *a, **k: (0, 0, {}, frozenset()))
 	vol = tmp_path / 'vol'
 	with pytest.raises(RuntimeError, match='payload incomplete'):
 		_patch_from(hpcp_mod, new, base, [vol])
@@ -658,12 +658,12 @@ def _scan_then(hpcp_mod, new, base, tmp_path, change, monkeypatch=None, after_co
 	rows = hpcp_mod.compute_changes(new_map, base_map, max_workers=1)
 	change()
 	if after_copy:
-		real_copy = hpcp_mod.copy_file_list_parallel
+		real_copy = hpcp_mod.copy_file_list_parallel_batch
 		def copy(*args, **kwargs):
 			result = real_copy(*args, **kwargs)
 			after_copy()
 			return result
-		monkeypatch.setattr(hpcp_mod, 'copy_file_list_parallel', copy)
+		monkeypatch.setattr(hpcp_mod, 'copy_file_list_parallel_batch', copy)
 	vol = tmp_path / 'vol'
 	vol.mkdir()
 	hpcp_mod.build_patch_tree(rows, str(new), [str(vol)], hpcp_mod.make_patch_meta(rows, 'n', 'b', 'root'), max_workers=1)
@@ -1937,7 +1937,7 @@ def test_mount_single_fs_image_probes_type_with_blkid(tmp_path, hpcp_mod, reset_
 	"""F7: the read-only options come from blkid -p; a failed probe falls back to plain ro and records nothing."""
 	image = tmp_path / 'fs.img'
 	image.write_bytes(b'')
-	monkeypatch.setattr(hpcp_mod, 'create_loop_device', lambda path, read_only=False: '/dev/loop-fake')
+	monkeypatch.setattr(hpcp_mod, 'create_loop_device', lambda path, **how: '/dev/loop-fake')
 	monkeypatch.setattr(hpcp_mod, 'get_partitions', lambda device: [])
 	monkeypatch.setattr(os.path, 'ismount', lambda path: True)
 	commands = []
@@ -4469,7 +4469,7 @@ def test_full_hash_patches_catch_a_copy_damaged_after_the_copy(trees, hpcp_mod, 
 	rows = hpcp_mod.compute_changes(new_map, base_map, full_hash=True, max_workers=1, scan=scan)
 	vol = tmp_path / 'vol'
 	vol.mkdir()
-	real_copy = hpcp_mod.copy_file_list_parallel
+	real_copy = hpcp_mod.copy_file_list_parallel_batch
 	def damaging_copy(*args, **kwargs):
 		result = real_copy(*args, **kwargs)
 		with open(str(vol / 'a.txt'), 'r+b') as f:
@@ -4477,7 +4477,7 @@ def test_full_hash_patches_catch_a_copy_damaged_after_the_copy(trees, hpcp_mod, 
 		st = os.stat(source)
 		os.utime(str(vol / 'a.txt'), ns=(st.st_atime_ns, st.st_mtime_ns))
 		return result
-	monkeypatch.setattr(hpcp_mod, 'copy_file_list_parallel', damaging_copy)
+	monkeypatch.setattr(hpcp_mod, 'copy_file_list_parallel_batch', damaging_copy)
 	with pytest.raises(RuntimeError, match=r'^Diff image error: 1 path\(s\) changed while the patch was built \(e\.g\. a\.txt\)'):
 		hpcp_mod.build_patch_tree(rows, str(new), [str(vol)], hpcp_mod.make_patch_meta(rows, 'n', 'b', 'root', full_hash=True),
 			max_workers=1, scan=scan)
