@@ -1,4 +1,4 @@
-'''hpcp 10.08: a mirror (-rme) never cleans '/'.'''
+'''hpcp 10.08: a mirror (-rme) never cleans '/', and asks before it removes a folder as before a file.'''
 import os
 import sys
 
@@ -68,3 +68,95 @@ def test_a_stored_list_does_not_clean_the_root_directory(tmp_path, monkeypatch, 
 	monkeypatch.chdir('/usr' if tree == '..' else str(tmp_path))
 	_nothing_runs(monkeypatch)
 	assert hpcp.hpcp([tree], target_file_list=str(tmp_path / 'list'), remove_extra=True, remove_force=True) == 241
+
+
+# ---- A folder is asked about as a file is
+
+def _mirrored(tmp_path):
+	'''A mirror of src/ in out/, where three folders are extra, one in another.'''
+	write(tmp_path / 'src' / 'd' / 'a')
+	write(tmp_path / 'out' / 'd' / 'a')
+	os.utime(str(tmp_path / 'src' / 'd' / 'a'), (1_600_000_000, 1_600_000_000))
+	os.utime(str(tmp_path / 'out' / 'd' / 'a'), (1_600_000_000, 1_600_000_000))
+	(tmp_path / 'out' / 'gone' / 'deep').mkdir(parents=True)
+	(tmp_path / 'out' / 'd' / 'also').mkdir()
+
+
+@pytest.mark.parametrize('flags', [[], ['-do'], ['-s']], ids=['', '-do', '-s'])
+def test_a_mirror_with_no_terminal_removes_no_folder(tmp_path, flags):
+	# (10.07 removed them all, with exit code 0, where only folders were extra.)
+	_mirrored(tmp_path)
+	rc, output = run(['src/', '-d', 'out/', '-rme'] + flags, tmp_path)
+	assert rc == 147 and b'Not deleting extra directories as stdin is not a tty' in output and b'Deleting extra directory' not in output, output
+	assert names(tmp_path / 'out') == ['d/a', 'd/also/', 'gone/deep/']
+	assert sorted(line for line in output.decode().splitlines() if line in ('out/gone', 'out/gone/deep', 'out/d/also')) == ['out/d/also', 'out/gone', 'out/gone/deep']
+	rc, output = run(['src/', '-d', 'out/', '-rme', '-rf'] + flags, tmp_path)
+	assert rc == 0 and names(tmp_path / 'out') == ['d/a'] and b'(y/n)' not in output and output.count(b'Deleting extra directory: ') == 3, output
+
+
+def _asked(monkeypatch, capsys, answer='y'):
+	'''What was printed before each question.'''
+	shown = []
+	def say(*args):
+		shown.append(capsys.readouterr().out)
+		return answer
+	monkeypatch.setattr(hpcp.sys.stdin, 'isatty', lambda: True, raising=False)
+	monkeypatch.setattr('builtins.input', say)
+	return shown
+
+
+@pytest.mark.parametrize('answer', ['y', 'n'])
+@pytest.mark.parametrize('how', ['folders', 'both', '-do'])
+def test_a_mirror_asks_once_and_names_all_that_goes(tmp_path, monkeypatch, reset_hpcp_globals, capsys, how, answer):
+	# (Where files were extra too, 10.07 asked about these alone and removed the folders with them.)
+	_mirrored(tmp_path)
+	if how == 'both':
+		write(tmp_path / 'out' / 'gone' / 'f')
+	before = names(tmp_path / 'out')
+	monkeypatch.chdir(tmp_path)
+	shown = _asked(monkeypatch, capsys, answer)
+	assert hpcp.hpcp(['src/'], ['out/'], remove_extra=True, directory_only=how == '-do', single_thread=True) == (0 if answer == 'y' else 147)
+	assert names(tmp_path / 'out') == (['d/a'] if answer == 'y' else before)
+	assert len(shown) == 1
+	extra = {'out/gone', 'out/gone/deep', 'out/d/also'} | ({str(tmp_path / 'out' / 'gone' / 'f')} if how == 'both' else set())
+	assert extra <= set(shown[0].splitlines()), shown[0]
+
+
+@pytest.mark.parametrize('what', ['nothing', 'excluded-file', 'excluded-folder', 'fifo', 'source', 'file-of-do'])
+@pytest.mark.parametrize('deep', [False, True], ids=['', 'deep'])
+def test_a_mirror_does_not_ask_about_a_folder_that_stays(tmp_path, what, deep):
+	# (A nightly mirror would else end with 147 each time, for a folder that no answer removes. 10.07 said 'Deleting extra directory'.)
+	write(tmp_path / 'src' / 'a')
+	old = tmp_path / 'out' / 'old' / 'deep' if deep else tmp_path / 'out' / 'old'
+	sources, flags = ['src/'], []
+	if what != 'nothing':
+		old.mkdir(parents=True)
+	if what == 'excluded-file':
+		write(old / 'x.log')
+		flags = ['-e', '*.log']
+	elif what == 'excluded-folder':
+		(old / 'cache').mkdir()
+		flags = ['-e', 'cache/']
+	elif what == 'fifo':
+		os.mkfifo(str(old / 'pipe'))
+	elif what == 'source':
+		(old / 's').mkdir()
+		sources.append(os.path.relpath(str(old / 's'), str(tmp_path)) + '/')
+	elif what == 'file-of-do':
+		write(old / 'f')
+		flags = ['-do']
+	before = names(tmp_path / 'out') if what != 'nothing' else []
+	rc, output = run(sources + ['-d', 'out/', '-rme'] + flags, tmp_path)
+	assert rc == 0 and b'Deleting' not in output and b'in dest but not in src:\nout' not in output, output
+	assert names(tmp_path / 'out') == sorted(before + ([] if what == 'file-of-do' else ['a']))
+
+
+def test_a_folder_goes_where_only_one_beside_it_stays(tmp_path):
+	write(tmp_path / 'src' / 'a')
+	write(tmp_path / 'out' / 'old' / 'kept' / 'x.log')
+	(tmp_path / 'out' / 'old' / 'empty').mkdir()
+	write(tmp_path / 'out' / 'old' / 'filled' / 'f')
+	rc, output = run(['src/', '-d', 'out/', '-rme', '-rf', '-e', '*.log'], tmp_path)
+	assert rc == 0 and names(tmp_path / 'out') == ['a', 'old/kept/x.log'], output
+	assert sorted(line for line in output.decode().splitlines() if line.startswith('Deleting')) == ['Deleting extra directory: out/old/empty',
+		'Deleting extra directory: out/old/filled'] and b'Keeping' not in output

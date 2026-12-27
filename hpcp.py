@@ -13388,21 +13388,19 @@ def _without_excluded_destinations(dests, exclude):
 			cleaned.append(dest)
 	return cleaned
 
-def remove_extra_dirs(src_paths, dests,exclude=None,dest_image=False,keep=(),dest_roots=None,named=None,covered=None):
-	"""
-	Removes extra directories in destination that are not present in the source paths.
+def _extra_directories(src_paths, dests, exclude=None, dest_image=False, keep=(), dest_roots=None, named=None, covered=None, going=(), visible_mounts=None):
+	"""The directories of dests that -rme removes, {path: (the destination root it lies below, its name as the walk spells it)}: those that
+	are not the copy's, and hold nothing that stays.
 
 	A destination directory is the copy's when the copy covers it (covered: _covered_directories, which hpcp() takes from
 	the copy's listings before -rme's file removal clears them; else listed here): where a directory of a directory source
 	landed, or on the way to a source's landing. One under another spelling (case, normal form) is the copy's too, where
 	the destination reads both as one name. Judged only below where a directory source lands (all of a -di image).
 	Excluded directories, mount points and a filesystem's own lost+found, with everything below them, are left alone,
-	and so are symlinks and the link targets create_sym_links tracked (keep, see _kept_paths); a directory that still
-	holds entries (excluded files, say) is kept.
-
-	:param src_paths: list of source paths
-	:param dest: destination path
-	:return: None
+	and so are symlinks and the link targets create_sym_links tracked (keep, see _kept_paths). A directory that holds any of
+	these, or a file that is not in going (the paths that this -rme removes: an excluded file is not, nor a FIFO), stays with
+	those above it, and is not among the answer: the question before the removal is asked only of what goes.
+	visible_mounts: _visible_mount_points, where the caller has just read it.
 	"""
 	# Skip if the dest path is too long
 	newDests = []
@@ -13416,44 +13414,38 @@ def remove_extra_dirs(src_paths, dests,exclude=None,dest_image=False,keep=(),des
 	if not dests:
 		if too_long:
 			eprint(f'All destination paths are too long: Skipping {src_paths}')
-		return 0, 0, set(), frozenset()
+		return {}
 	mapping = _src_to_dest_map(src_paths, dests, dest_image)
 	if covered is None:
 		covered = _covered_directories(src_paths, dests, dest_image, exclude)
 	# Only below where a directory source lands (a list's directories, as remove_extra_files); -di is judged whole.
 	scope = None if dest_image else {actual_dest for _, actual_dests in _directory_sources(mapping) for actual_dest in actual_dests}
-	guarded = _source_guard(src_paths if named is None else named)
 	kept = _kept_paths(keep, mapping)
 	copied_roots = {actual_dest for _, actual_dests in mapping for actual_dest in actual_dests}
 	excluded_roots = _excluded_roots(mapping, exclude)
-	# {extra directory: (the destination root it lies below, its name as the walk spells it)}; each destination's
-	# identity before the walk (pinned before the copy when hpcp() runs it, see remove_extra_files): one that now leads
-	# elsewhere is not cleaned.
 	extraDirs = {}
+	def stays(path):
+		# Something in path stays, and so do path and the directories above it. (One that is not extra has none above it that is.)
+		while path in extraDirs:
+			del extraDirs[path]
+			path = os.path.dirname(path)
 	if dest_roots is None:
 		dest_roots = _destination_roots(dests)
 	dests = [dest for dest in dests if os.path.abspath(dest) in dest_roots]
-	visible_mounts = _visible_mount_points()
-	print(pformat(dests))
+	visible_mounts = _visible_mount_points() if visible_mounts is None else visible_mounts
 	for dest in dests:
 		# Another filesystem below it (a mount or bind mount, another device), as remove_extra_files' listing.
 		boundary = _filesystem_boundary(dest, dest_roots[os.path.abspath(dest)][0], visible_mounts)
-		dest_root = os.path.abspath(dest)
-		dest_prefix = dest_root.rstrip(os.sep) + os.sep
 		words = _in_words_of(dest, exclude)
-		def keep_holding(path):
-			# Another filesystem is in it: it, and the directories holding it, are not extra (up to the destination,
-			# '/' too: dirname('/') is '/').
-			path = os.path.abspath(path)
-			while path != dest_root and path.startswith(dest_prefix):
-				extraDirs.pop(path, None)
-				path = os.path.dirname(path)
 		def entered_elsewhere(path):
 			# A filesystem mounted on entering it (an NFSv4 submount, an automount): not walked, and not extra.
 			print(f"Skipping mount point: {path}")
-			keep_holding(path)
-		for dirpath, dirnames, _ in _walk(dest, device=boundary[1], foreign=entered_elsewhere):
+			stays(os.path.abspath(path))
+		for dirpath, dirnames, filenames in _walk(dest, device=boundary[1], foreign=entered_elsewhere):
 			walk_into = []
+			here = os.path.abspath(dirpath)
+			if here in extraDirs and any(os.path.join(here, name) not in going for name in filenames):
+				stays(here)
 			for dirname in dirnames:
 				# No trailing separator: excludes match a directory as the listing does ('*/cache').
 				dest_dir_path = os.path.join(dirpath, dirname)
@@ -13461,25 +13453,30 @@ def remove_extra_dirs(src_paths, dests,exclude=None,dest_image=False,keep=(),des
 				if exclude and (is_excluded(dest_dir_path, words, True)
 						or _excluded_at_source(os.path.abspath(dest_dir_path), mapping, exclude, parents_checked=True, excluded_roots=excluded_roots)):
 					print(f"Skipping excluded directory: {dest_dir_path}")
+					stays(here)
 					continue
 				# A mount point first, by name (an lstat of it would reach the mounted filesystem: a dead NFS server hangs).
 				if dest_dir_path in boundary[0]:
 					print(f"Skipping mount point: {dest_dir_path}")
-					keep_holding(dest_dir_path)
+					stays(here)
 					continue
 				# Another filesystem by device: the walk checks it as it enters it (entered_elsewhere). A symlink is
 				# among the walk's filenames then (its d_type); without a device boundary (Windows), among dirnames.
 				if boundary[1] is None and os.path.islink(dest_dir_path):
+					if os.path.join(here, dirname) not in going:
+						stays(here)
 					continue
 				if dirname == 'lost+found' and os.path.ismount(dirpath):
 					# The filesystem's own (fsck's recovered orphans go there): not part of any copy.
 					print(f"Skipping lost+found: {dest_dir_path}")
 					continue
 				walk_into.append(dirname)
-				path = os.path.abspath(dest_dir_path)
+				path = os.path.join(here, dirname)
 				if (path not in covered and not _is_kept(path, kept, os.path.abspath(dest), copied_roots)
 						and (scope is None or any(part in scope for part in _path_and_parents(path)))):
 					extraDirs[path] = (os.path.abspath(dest), dest_dir_path)
+				else:
+					stays(here)
 			# Excluded trees and other filesystems are never walked into.
 			dirnames[:] = walk_into
 	# A destination may read two spellings of a name (case, normal form) as one: a covered directory is then listed under the
@@ -13498,12 +13495,33 @@ def remove_extra_dirs(src_paths, dests,exclude=None,dest_image=False,keep=(),des
 			places = _RealPlaces()
 			places.expect(itertools.chain.from_iterable(pairs))
 			for path in {path for path, other in pairs if places.same_place(path, other) is not False}:
-				del extraDirs[path]
+				stays(path)
+	guarded = _source_guard((src_paths if named is None else named) if extraDirs else ())
 	for path, (_, name) in list(extraDirs.items()):
 		if guarded(name, 'dir'):
 			print(f"Not removing {name}: it is a source or lies in one")
-			del extraDirs[path]
-	# Once the walks have entered them all (one on another device then is no longer here).
+			stays(path)
+	return extraDirs
+
+def _ask_for_extras(files, directories, remove_force):
+	"""-rme's one question, once all that is to go has been listed: the extra files (by remove_extra_files) and the extra directories
+	(_extra_directories), here. Nothing is asked with -rf, or where nothing is extra."""
+	if remove_force or not (files or directories):
+		return
+	if directories:
+		print("Directories in dest but not in src:")
+		for _, name in directories.values():
+			print(_printable_path(name))
+		print('-'*80)
+	_confirm("Do you want to delete them? (y/n)", f"Not deleting extra {'files' if files else 'directories'}")
+
+def remove_extra_dirs(src_paths, dests,exclude=None,dest_image=False,keep=(),dest_roots=None,named=None,covered=None,found=None):
+	"""Remove the extra directories of dests: found, or what _extra_directories finds, which takes the same."""
+	if dest_roots is None:
+		# Each destination's identity before the walk (pinned before the copy when hpcp() runs it, see remove_extra_files): one that
+		# now leads elsewhere is not cleaned.
+		dest_roots = _destination_roots(dests)
+	extraDirs = _extra_directories(src_paths, dests, exclude, dest_image, keep, dest_roots, named, covered) if found is None else found
 	for _, name in extraDirs.values():
 		print(f"Deleting extra directory: {_printable_path(name)}")
 	# Deepest first, by descriptors from each pinned destination root without following symlinks (_remove_listed_files), with
@@ -13732,8 +13750,10 @@ def _landings(entry_abs, by_source):
 			rel = os.path.relpath(entry_abs, src_abs)
 			yield from (os.path.join(actual_dest, rel) for actual_dest in actual_dests)
 
-def remove_extra_files(total_file_list, dests,max_workers,verbose,files_per_job,single_thread=False,exclude=None,parallel_file_listing=False,src_paths=None,sym_links=None,dest_image=False,keep=(),dest_roots=None,listed=None,named=None,remove_force=False):
+def remove_extra_files(total_file_list, dests,max_workers,verbose,files_per_job,single_thread=False,exclude=None,parallel_file_listing=False,src_paths=None,sym_links=None,dest_image=False,keep=(),dest_roots=None,listed=None,named=None,remove_force=False,find_dirs=None):
 		"""Remove files in ``dests`` that have no counterpart in ``total_file_list``. ``remove_force`` (-rf): no prompt.
+		``find_dirs`` (_extra_directories, with this run's arguments): the extra directories too are listed before the prompt; they are
+		returned, for the caller to remove once the files are gone.
 
 		``total_file_list`` may contain absolute src-side paths (as returned by
 		``process_copy``) or already-trimmed relative paths (as loaded from a
@@ -13865,8 +13885,9 @@ def remove_extra_files(total_file_list, dests,max_workers,verbose,files_per_job,
 				print(f"No extra files found in {dests}")
 		else:
 			print(f"Files in dest but not in src count: {len(inDestNotInSrc)}")
-			if not remove_force:
-				_confirm("Do you want to delete them? (y/n)", "Not deleting extra files")
+		extra_dirs = find_dirs(going=inDestNotInSrc, visible_mounts=visible_mounts) if find_dirs else {}
+		_ask_for_extras(inDestNotInSrc, extra_dirs, remove_force)
+		if inDestNotInSrc:
 			start_time = time.monotonic()
 			# By descriptors from each pinned destination root, without following symlinks (_remove_listed_files): a
 			# destination directory swapped for a symlink while the prompt waited is not removed through. Serially with
@@ -13878,6 +13899,7 @@ def remove_extra_files(total_file_list, dests,max_workers,verbose,files_per_job,
 			_get_file_list_cache.clear()
 			endTime = time.monotonic()
 			print(f"Time taken to remove extra files: {endTime-start_time:0.4f} seconds")
+		return extra_dirs
 
 #%% ---- Main Helper Functions ----
 def mount_src_image(src_images: list,src_paths: list,mount_points: list,loop_devices: list,left_out: list = None):
@@ -15256,7 +15278,8 @@ def _destination_roots(dests):
 	for dest in dests:
 		listed = os.path.abspath(dest)
 		real = os.path.realpath(listed)
-		roots[listed] = (real, _directory_identity(real), _path_identity(listed))
+		identity = _directory_identity(real)
+		roots[listed] = (real, identity, identity if real == listed else _path_identity(listed))
 	return roots
 
 def _checked_destination_roots(dests, pinned=None):
@@ -17662,7 +17685,7 @@ def get_args(args = None):
 	parser.add_argument('-nhfl', '--no_hash_file_list', action='store_true', help='Do not append hash to file list')
 	parser.add_argument('-rm', '--remove', action='store_true', help='Remove all files and folders specified in src_path (after the copy, with a destination, where .. is refused, as by mv; without one, . and .. are refused, as by rm)')
 	parser.add_argument('-rf', '--remove_force', action='store_true', help='Remove without asking: as -rm, without its question. With -rme only its question is skipped and the sources stay; add -rm to remove them too')
-	parser.add_argument('-rme', '--remove_extra', action='store_true', help='Remove the files and folders the sources do not copy, below where each directory source lands (all of out/ for src/, out/b for b with -d out/; one directory b with -d out, no slash, is copied as b/ into out/, so all of out); never a source, or what lies in or holds one')
+	parser.add_argument('-rme', '--remove_extra', action='store_true', help='Remove the files and folders the sources do not copy, once they are named and you say yes (with no terminal nothing is removed, exit code 147; -rf skips the question), below where each directory source lands (all of out/ for src/, out/b for b with -d out/; one directory b with -d out, no slash, is copied as b/ into out/, so all of out); never a source, or what lies in or holds one. / is refused as a destination')
 	parser.add_argument('-rwloff','--do_not_remove_files_while_listing', action='store_true', help='With -rm and no destination: list the trees first, then remove the listed files in parallel jobs (default: remove while walking the trees).')
 	parser.add_argument('-e', '--exclude', action='append', default=[], help='Leave out of the copy, and keep in a removal, what matches the pattern: a name anywhere in the tree (cache, "*.tmp"), directories only with a slash at its end (cache/), a path from / or, with a . or .. in it (./run/cache), from the working directory; one with no *, ? or [...] by any name that links give it')
 	parser.add_argument('-x', '--exclude_file', type=str, help='A file with one pattern for -e on each line. A run that removes does not start without it')
@@ -18311,16 +18334,20 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 				dest_roots = _checked_destination_roots(_without_excluded_destinations(dests, exclude), pinned_dest_roots)
 				# The directories the copy covers, from its listings, before remove_extra_files clears them.
 				covered = _covered_directories(src_paths, dests, bool(dest_image), exclude, max_workers, parallel_file_listing)
+				find_dirs = functools.partial(_extra_directories, src_paths + absent, dests, exclude=exclude, dest_image=bool(dest_image), keep=link_targets,
+					dest_roots=dest_roots, named=named_sources, covered=covered)
 				try:
 					if directory_only:
 						# No file was copied: which of the destination's is extra, this run cannot say.
 						print('-rme with -do removes extra directories only')
+						extra_dirs = find_dirs()
+						_ask_for_extras((), extra_dirs, remove_force)
 					else:
-						remove_extra_files(total_file_list, dests,max_workers,verbose,files_per_job,single_thread,exclude=exclude,parallel_file_listing=parallel_file_listing,src_paths=src_paths + absent,sym_links=total_sym_links,
-							dest_image=bool(dest_image),keep=link_targets,dest_roots=dest_roots,listed=listed,named=named_sources,remove_force=remove_force)
+						extra_dirs = remove_extra_files(total_file_list, dests,max_workers,verbose,files_per_job,single_thread,exclude=exclude,parallel_file_listing=parallel_file_listing,src_paths=src_paths + absent,sym_links=total_sym_links,
+							dest_image=bool(dest_image),keep=link_targets,dest_roots=dest_roots,listed=listed,named=named_sources,remove_force=remove_force,find_dirs=find_dirs)
 					print('-'*80)
 					print("Removing extra directories...")
-					remove_extra_dirs(src_paths + absent, dests,exclude=exclude,dest_image=bool(dest_image),keep=link_targets,dest_roots=dest_roots,named=named_sources,covered=covered)
+					remove_extra_dirs(src_paths + absent, dests,dest_roots=dest_roots,found=extra_dirs)
 				except _Declined as e:
 					declined = e  # the copy is made all the same, and its directories are finished below before the run ends by it
 			# Each synced directory's times, exact mode and flags, once what goes in it is in: its files, its links and -rme's
