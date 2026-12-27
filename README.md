@@ -26,7 +26,7 @@ Upgrade if hpcp:
 - **mirrors a list into an image** (`-sfl LIST -di IMG -rme`): the empty folders went all over the image, not only in the directories that the list names.
 
 Check your scripts:
-- **`-rme` refuses `/` as its destination,** by any name and also as one of several `-d` (241, nothing is copied), and as the tree of a stored list (`hpcp / -fl LIST -rme`). That goes for `hpcp opt -d / -rme` too, where only `/opt` is to be cleaned: until now it copied, removed the empty folders in `/opt`, and said `No extra files found` whatever else was there. Write `hpcp opt/ -d /opt/ -rme`, one run for each folder: it removes the extra files too.
+- **`-rme` refuses `/` as its destination,** by any name and also as one of several `-d` (241, nothing is copied), and as the tree of a stored list (`hpcp / -fl LIST -rme`). That goes for `hpcp opt -d / -rme` too, where only `/opt` is to be cleaned: until now it copied, removed the empty folders in `/opt`, and said `No extra files found` whatever else was there. Write `hpcp opt/ -d /opt/ -rme`, one run for each folder: it removes the extra files too, so run it once without `-rf` and read what it names.
 - **The one question of `-rme` names the folders that go,** after the files; until now they went with the files' yes and were named only then. A folder that keeps something (an excluded file, a FIFO, a mount) is no longer announced with `Deleting extra directory`.
 
 ## Upgrading to 10.07 from 10.06

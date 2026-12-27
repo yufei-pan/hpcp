@@ -14713,7 +14713,7 @@ def _refuse_to_clean_root(trees):
 	for tree in trees:
 		if _is_filesystem_root(tree):
 			raise RuntimeError(f'Invalid arguments: -rme will not clean the filesystem root ({tree}), as rm --preserve-root; nothing is copied or '
-				'removed (a variable that is not set? Name the folder that is meant, on both sides: hpcp opt/ -d /opt/ -rme)')
+				'removed (a variable that is not set? Name the folder that is meant: hpcp opt/ -d /opt/ -rme, or with a stored list hpcp /opt/ -fl LIST -rme)')
 
 def process_remove(src_paths: list,single_thread = False, max_workers = multiprocessing.cpu_count(),verbose = False,
 				  files_per_job = 1, remove_force = False,exclude=None,batch = False,parallel_file_listing=False,count_bytes=False):
