@@ -5,6 +5,7 @@ import sys
 import pytest
 
 import hpcp
+from test_1006_images import _Tools, _file
 from test_1006_names import names
 from test_landings import run, write
 
@@ -160,3 +161,23 @@ def test_a_folder_goes_where_only_one_beside_it_stays(tmp_path):
 	assert rc == 0 and names(tmp_path / 'out') == ['a', 'old/kept/x.log'], output
 	assert sorted(line for line in output.decode().splitlines() if line.startswith('Deleting')) == ['Deleting extra directory: out/old/empty',
 		'Deleting extra directory: out/old/filled'] and b'Keeping' not in output
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='images are Linux')
+def test_a_mirror_of_a_list_into_an_image_cleans_only_what_the_list_names(tmp_path, monkeypatch, reset_hpcp_globals):
+	# (The run says that it cleans only the directories of the list; the empty folders of the whole image went.)
+	monkeypatch.setattr(sys, 'stdin', open(os.devnull))
+	write(tmp_path / 'src' / 'a')
+	write(tmp_path / 'list', str(tmp_path / 'src'))
+	top = str(tmp_path / 'src').lstrip(os.sep)
+	tools = _Tools(monkeypatch)
+	def mount(command):
+		if command[-2] == '/dev/fakeloop0':
+			for folder in (top + '/old', 'other/empty'):
+				os.makedirs(os.path.join(command[-1], folder), exist_ok=True)
+		return []
+	tools.answers['mount'] = mount
+	image = _file(tmp_path / 'x.img', b'i')
+	assert hpcp.hpcp([], source_file_list=str(tmp_path / 'list'), dest_image=image, remove_extra=True, remove_force=True, single_thread=True) == 0
+	held = tools.held['/dev/fakeloop0']
+	assert 'other/empty' in held and top + '/a' in held and top + '/old' not in held, held

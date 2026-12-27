@@ -13388,14 +13388,15 @@ def _without_excluded_destinations(dests, exclude):
 			cleaned.append(dest)
 	return cleaned
 
-def _extra_directories(src_paths, dests, exclude=None, dest_image=False, keep=(), dest_roots=None, named=None, covered=None, going=(), visible_mounts=None):
+def _extra_directories(src_paths, dests, exclude=None, dest_image=False, keep=(), dest_roots=None, named=None, covered=None, going=(), visible_mounts=None, listed=None):
 	"""The directories of dests that -rme removes, {path: (the destination root it lies below, its name as the walk spells it)}: those that
 	are not the copy's, and hold nothing that stays.
 
 	A destination directory is the copy's when the copy covers it (covered: _covered_directories, which hpcp() takes from
 	the copy's listings before -rme's file removal clears them; else listed here): where a directory of a directory source
 	landed, or on the way to a source's landing. One under another spelling (case, normal form) is the copy's too, where
-	the destination reads both as one name. Judged only below where a directory source lands (all of a -di image).
+	the destination reads both as one name. Judged only below where a directory source lands (all of a -di image, unless the
+	sources are a list's: listed, as in remove_extra_files).
 	Excluded directories, mount points and a filesystem's own lost+found, with everything below them, are left alone,
 	and so are symlinks and the link targets create_sym_links tracked (keep, see _kept_paths). A directory that holds any of
 	these, or a file that is not in going (the paths that this -rme removes: an excluded file is not, nor a FIFO), stays with
@@ -13418,8 +13419,9 @@ def _extra_directories(src_paths, dests, exclude=None, dest_image=False, keep=()
 	mapping = _src_to_dest_map(src_paths, dests, dest_image)
 	if covered is None:
 		covered = _covered_directories(src_paths, dests, dest_image, exclude)
-	# Only below where a directory source lands (a list's directories, as remove_extra_files); -di is judged whole.
-	scope = None if dest_image else {actual_dest for _, actual_dests in _directory_sources(mapping) for actual_dest in actual_dests}
+	# Only below where a directory source lands (a list's directories, as remove_extra_files); -di without a list is judged whole.
+	scope = None if dest_image and not (_has_listed(src_paths) if listed is None else listed) else {
+		actual_dest for _, actual_dests in _directory_sources(mapping) for actual_dest in actual_dests}
 	kept = _kept_paths(keep, mapping)
 	copied_roots = {actual_dest for _, actual_dests in mapping for actual_dest in actual_dests}
 	excluded_roots = _excluded_roots(mapping, exclude)
@@ -18335,7 +18337,7 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 				# The directories the copy covers, from its listings, before remove_extra_files clears them.
 				covered = _covered_directories(src_paths, dests, bool(dest_image), exclude, max_workers, parallel_file_listing)
 				find_dirs = functools.partial(_extra_directories, src_paths + absent, dests, exclude=exclude, dest_image=bool(dest_image), keep=link_targets,
-					dest_roots=dest_roots, named=named_sources, covered=covered)
+					dest_roots=dest_roots, named=named_sources, covered=covered, listed=listed)
 				try:
 					if directory_only:
 						# No file was copied: which of the destination's is extra, this run cannot say.
