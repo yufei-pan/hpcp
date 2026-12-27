@@ -13388,7 +13388,7 @@ def _without_excluded_destinations(dests, exclude):
 			cleaned.append(dest)
 	return cleaned
 
-def _extra_directories(src_paths, dests, exclude=None, dest_image=False, keep=(), dest_roots=None, named=None, covered=None, going=(), visible_mounts=None, listed=None):
+def _extra_directories(src_paths, dests, exclude=None, dest_image=False, keep=(), dest_roots=None, named=None, covered=None, going=(), listed=None):
 	"""The directories of dests that -rme removes, {path: (the destination root it lies below, its name as the walk spells it)}: those that
 	are not the copy's, and hold nothing that stays.
 
@@ -13401,7 +13401,6 @@ def _extra_directories(src_paths, dests, exclude=None, dest_image=False, keep=()
 	and so are symlinks and the link targets create_sym_links tracked (keep, see _kept_paths). A directory that holds any of
 	these, or a file that is not in going (the paths that this -rme removes: an excluded file is not, nor a FIFO), stays with
 	those above it, and is not among the answer: the question before the removal is asked only of what goes.
-	visible_mounts: _visible_mount_points, where the caller has just read it.
 	"""
 	# Skip if the dest path is too long
 	newDests = []
@@ -13434,7 +13433,7 @@ def _extra_directories(src_paths, dests, exclude=None, dest_image=False, keep=()
 	if dest_roots is None:
 		dest_roots = _destination_roots(dests)
 	dests = [dest for dest in dests if os.path.abspath(dest) in dest_roots]
-	visible_mounts = _visible_mount_points() if visible_mounts is None else visible_mounts
+	visible_mounts = _visible_mount_points()
 	for dest in dests:
 		# Another filesystem below it (a mount or bind mount, another device), as remove_extra_files' listing.
 		boundary = _filesystem_boundary(dest, dest_roots[os.path.abspath(dest)][0], visible_mounts)
@@ -13887,7 +13886,7 @@ def remove_extra_files(total_file_list, dests,max_workers,verbose,files_per_job,
 				print(f"No extra files found in {dests}")
 		else:
 			print(f"Files in dest but not in src count: {len(inDestNotInSrc)}")
-		extra_dirs = find_dirs(going=inDestNotInSrc, visible_mounts=visible_mounts) if find_dirs else {}
+		extra_dirs = find_dirs(going=inDestNotInSrc) if find_dirs else {}
 		_ask_for_extras(inDestNotInSrc, extra_dirs, remove_force)
 		if inDestNotInSrc:
 			start_time = time.monotonic()
@@ -15280,8 +15279,7 @@ def _destination_roots(dests):
 	for dest in dests:
 		listed = os.path.abspath(dest)
 		real = os.path.realpath(listed)
-		identity = _directory_identity(real)
-		roots[listed] = (real, identity, identity if real == listed else _path_identity(listed))
+		roots[listed] = (real, _directory_identity(real), _path_identity(listed))
 	return roots
 
 def _checked_destination_roots(dests, pinned=None):
