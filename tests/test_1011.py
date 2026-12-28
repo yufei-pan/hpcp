@@ -243,3 +243,32 @@ def test_a_stored_list_of_a_folder_above_is_read_as_what_the_folder_holds(tmp_pa
 	rc, output = run([source, '-fl', lst, '-dfl', str(tmp_path / 'rows')], cwd)
 	rows = [line.split('\t')[:2] for line in (tmp_path / 'rows').read_text().splitlines() if line[:2] in ('A\t', 'D\t', 'M\t')]
 	assert rc == 0 and rows == [['D', top + 's/in/h'], ['A', top + 's/new'], ['M', top + 'm'], ['M', top + 's/f']], (rows, output[-2000:])
+
+
+# ---- a new image that cannot be attached
+
+@pytest.mark.parametrize('volumes', [1, 3])
+def test_an_image_that_cannot_be_attached_leaves_no_file(tmp_path, monkeypatch, reset_hpcp_globals, volumes):
+	# (A Mac has no losetup: a refused -diff left an empty image of 50 MB.)
+	calls = []
+	def refuse(path, **how):
+		calls.append(path)
+		if len(calls) == volumes:
+			raise RuntimeError('Command not found: losetup')
+		return '/dev/none%d' % len(calls)
+	monkeypatch.setattr(hpcp, 'create_loop_device', refuse)
+	monkeypatch.setattr(hpcp, '_plan_dest_images', lambda size, room=0: (volumes, 1 << 20))
+	with pytest.raises(RuntimeError):
+		hpcp.create_image(str(tmp_path / 'patch.img'), str(tmp_path), [], [], [], init_size=1000)
+	assert len(calls) == volumes and os.listdir(str(tmp_path)) == []
+
+
+def test_an_image_that_cannot_be_attached_leaves_another_s_file(tmp_path, monkeypatch, reset_hpcp_globals):
+	def refuse(path, **how):
+		os.unlink(path)
+		write(path, 'mine')
+		raise RuntimeError('Destination image broken: another file')
+	monkeypatch.setattr(hpcp, 'create_loop_device', refuse)
+	with pytest.raises(RuntimeError):
+		hpcp.create_image(str(tmp_path / 'patch.img'), str(tmp_path), [], [], [], init_size=1000)
+	assert (tmp_path / 'patch.img').read_text() == 'mine'

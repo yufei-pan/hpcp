@@ -16994,43 +16994,51 @@ def create_image(dest_image,target_mount_point,loop_devices: list,src_paths: lis
 			print(f"Destination image size {format_bytes(image_file_size)}B is smaller than estimated content size {format_bytes(needed)}B, creating {number_of_images} images of size {format_bytes(image_file_size)}B")
 		# Every volume is attached before the first is formatted, which can take a while: no name is looked up after that.
 		volumes, attached = _claim_volume_names(dest_image, number_of_images, first, leads_to), []
+		made = [(name, os.fstat(held)) for name, held in volumes]
 		try:
-			for imageName, held in volumes:
-				os.ftruncate(held, image_file_size)
-				attached.append((imageName, create_loop_device(imageName, held=held)))
-				loop_devices.append(attached[-1][1])
-		finally:
-			for _, held in volumes:
-				os.close(held)
-		for i, (imageName, target_loop_device_dest) in enumerate(attached):
-			if i > 0:
-				currentMountPoint = _mount_directory(mount_points) + os.path.sep
-			# zero the superblocks
-			print(f"Clearing {target_loop_device_dest} and create GPT partition table")
-			run_command_in_multicmd_with_path_check(['dd','if=/dev/zero','of='+target_loop_device_dest,'bs=1M','count=16'])
+			try:
+				for imageName, held in volumes:
+					os.ftruncate(held, image_file_size)
+					attached.append((imageName, create_loop_device(imageName, held=held)))
+					loop_devices.append(attached[-1][1])
+			finally:
+				for _, held in volumes:
+					os.close(held)
+			for i, (imageName, target_loop_device_dest) in enumerate(attached):
+				if i > 0:
+					currentMountPoint = _mount_directory(mount_points) + os.path.sep
+				# zero the superblocks
+				print(f"Clearing {target_loop_device_dest} and create GPT partition table")
+				run_command_in_multicmd_with_path_check(['dd','if=/dev/zero','of='+target_loop_device_dest,'bs=1M','count=16'])
 
-			print(f"Loop device {target_loop_device_dest} created")
-			target_partition = get_largest_partition(target_loop_device_dest) # should just return the loop device itself, but just in case.
-			# format the partition
-			# format with xfs if it is available and size bigger then 300 MiB
-			if shutil.which('mkfs.xfs') and image_file_size > _XFS_IMAGE_FROM:
-				print(f"Formatting {target_partition} as xfs")
-				run_command_in_multicmd_with_path_check(['mkfs.xfs','-f',target_partition])
-			else:
-				print(f"Formatting {target_partition} as ext4")
-				# mkfs.ext4 makes an inode for each 4 KiB of an image, from 512 MiB on for each 16 KiB: too few for many small files, or links.
-				# (One of several volumes gets one for each block at most.)
-				inodes = entries + entries // 20 if number_of_images == 1 else min(entries, image_file_size // _IMAGE_BLOCK)
-				enough = image_file_size // (4096 if image_file_size < 512 * 1024 * 1024 else 16384)
-				run_command_in_multicmd_with_path_check(['mkfs.ext4','-F'] + (['-N',str(inodes)] if inodes > enough else []) + [target_partition])
-			# mount the loop device to a temporary folder
-			print(f"Mounting {target_partition} at {currentMountPoint}")
-			run_command_in_multicmd_with_path_check(["mount",target_partition,currentMountPoint],strict=False)
-			# verify mount
-			if not os.path.ismount(currentMountPoint):
-				raise RuntimeError(f"Cannot mount destination image: Destination image {imageName} cannot be mounted, exiting.")
-			returnMountPoints.append(currentMountPoint)
-		return returnMountPoints
+				print(f"Loop device {target_loop_device_dest} created")
+				target_partition = get_largest_partition(target_loop_device_dest) # should just return the loop device itself, but just in case.
+				# format the partition
+				# format with xfs if it is available and size bigger then 300 MiB
+				if shutil.which('mkfs.xfs') and image_file_size > _XFS_IMAGE_FROM:
+					print(f"Formatting {target_partition} as xfs")
+					run_command_in_multicmd_with_path_check(['mkfs.xfs','-f',target_partition])
+				else:
+					print(f"Formatting {target_partition} as ext4")
+					# mkfs.ext4 makes an inode for each 4 KiB of an image, from 512 MiB on for each 16 KiB: too few for many small files, or links.
+					# (One of several volumes gets one for each block at most.)
+					inodes = entries + entries // 20 if number_of_images == 1 else min(entries, image_file_size // _IMAGE_BLOCK)
+					enough = image_file_size // (4096 if image_file_size < 512 * 1024 * 1024 else 16384)
+					run_command_in_multicmd_with_path_check(['mkfs.ext4','-F'] + (['-N',str(inodes)] if inodes > enough else []) + [target_partition])
+				# mount the loop device to a temporary folder
+				print(f"Mounting {target_partition} at {currentMountPoint}")
+				run_command_in_multicmd_with_path_check(["mount",target_partition,currentMountPoint],strict=False)
+				# verify mount
+				if not os.path.ismount(currentMountPoint):
+					raise RuntimeError(f"Cannot mount destination image: Destination image {imageName} cannot be mounted, exiting.")
+				returnMountPoints.append(currentMountPoint)
+			return returnMountPoints
+		except BaseException:
+			for name, st in made:  # (they hold nothing yet: no image can be attached here, say)
+				with contextlib.suppress(OSError):
+					if os.path.samestat(os.lstat(name), st):
+						os.unlink(name)
+			raise
 	else:
 		raise RuntimeError("No destination image path: Destination path not specified, exiting.")
 
