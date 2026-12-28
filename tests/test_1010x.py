@@ -346,11 +346,9 @@ def test_a_closed_stdin_is_one_with_nothing_in_it(tmp_path, words):
 @pytest.mark.parametrize('source', ['x/src/.', 'x/src/s/..', 'x/src/./', '{top}/x/src/.', '{top}/x/src/s/..', 'x/src/'])
 @pytest.mark.parametrize('how', ['destination', 'list'])
 def test_a_source_that_ends_in_a_dot_is_compared_as_what_it_holds(tmp_path, source, how):
-	# (As a copy lands it. 10.09 showed all of it as added, below 'src/', and as deleted. A list of '..' keeps the names that such a list had.)
+	# (As a copy lands it. 10.09 showed all of it as added, below 'src/', and as deleted.)
 	write(tmp_path / 'x' / 'src' / 's' / 'f')
 	write(tmp_path / 'x' / 'src' / 'g')
-	if (how, source) == ('list', 'x/src/s/..'):
-		pytest.skip('a stored list of such a source')
 	source = source.format(top=os.path.realpath(str(tmp_path)))
 	against = ['-d', 'out/'] if how == 'destination' else ['-fl', 'LIST']
 	assert run([source] + against, tmp_path)[0] == 0

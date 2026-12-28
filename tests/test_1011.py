@@ -223,3 +223,23 @@ def test_an_exclude_leaves_a_link_out_of_the_source_that_it_fits(tmp_path):
 	_linked(tmp_path, [('src/a/d/l', 'f')], ['src/a/d/f', 'src/g'])
 	rc, output = run(['src/a/d', 'src', '-d', 'out/', '-e', 'a'], tmp_path)
 	assert rc == 0 and names(tmp_path / 'out') == ['d/f', 'd/l', 'src/g'], output[-2000:]
+
+
+# ---- a stored list of a source that ends in '..'
+
+@pytest.mark.parametrize('source', ['x/src/s/..', '..', 'x/src/s/../..'])
+def test_a_stored_list_of_a_folder_above_is_read_as_what_the_folder_holds(tmp_path, source):
+	# (It names '../f' for f: all was shown as added and as deleted.)
+	_linked(tmp_path, [('x/src/s/l', '../g'), ('x/src/m', 's/f:x')], ['x/src/s/f', 'x/src/g', 'x/src/s/in/h', 'x/gone'])
+	cwd = tmp_path / 'x/src/s' if source == '..' else tmp_path
+	top = 'src/' if source.endswith('../..') else ''
+	lst = str(tmp_path / 'LIST')
+	assert run([source, '-fl', lst], cwd)[0] == 0 and '../' in open(lst).read()
+	os.unlink(str(tmp_path / 'x/src/m'))
+	os.symlink('s', str(tmp_path / 'x/src/m'))
+	os.unlink(str(tmp_path / 'x/src/s/in/h'))
+	write(tmp_path / 'x/src/s/f', 'other')
+	write(tmp_path / 'x/src/s/new')
+	rc, output = run([source, '-fl', lst, '-dfl', str(tmp_path / 'rows')], cwd)
+	rows = [line.split('\t')[:2] for line in (tmp_path / 'rows').read_text().splitlines() if line[:2] in ('A\t', 'D\t', 'M\t')]
+	assert rc == 0 and rows == [['D', top + 's/in/h'], ['A', top + 's/new'], ['M', top + 'm'], ['M', top + 's/f']], (rows, output[-2000:])

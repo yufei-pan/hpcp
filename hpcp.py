@@ -15096,7 +15096,15 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 		states = _states_for_paths(set(new_map.values()), full_hash=full_hash, max_workers=workers)
 		new_states = {key: states[path] for key, path in new_map.items()}
 		new_entries = {key: _value_from_state(state) for key, state in new_states.items()}
-		base_entries = _parse_file_list_lines(load_file_list(file_list, new_entries), live_keys=new_entries)
+		if len(src_paths) == 1 and os.path.basename(src_paths[0]) == os.pardir and not _has_listed(src_paths):
+			# (The list of 'a/..' names its entries from a, '../f' for f: read so, and compared as what the source holds.)
+			up = os.path.relpath(os.path.dirname(src_paths[0]) or os.curdir, src_paths[0])
+			def renamed(entries, name):
+				return {name(key) + ('/' if key.endswith('/') else ''): value for key, value in entries.items()}
+			listed = renamed(new_entries, lambda key: os.path.relpath(key, up))
+			base_entries = renamed(_parse_file_list_lines(load_file_list(file_list, listed), live_keys=listed), lambda key: os.path.normpath(os.path.join(up, key)))
+		else:
+			base_entries = _parse_file_list_lines(load_file_list(file_list, new_entries), live_keys=new_entries)
 		# The line of the directory itself is in a list made of 's/' and in none made of '.': it is compared on neither side.
 		new_entries.pop('./', None)
 		base_entries.pop('./', None)

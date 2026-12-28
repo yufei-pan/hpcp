@@ -316,11 +316,11 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Revisit when:** somebody meets it.
 - **Approved:** 2026-12-25, chief's decision C1422 (not the user's words). The user did not ask for it; a review of 10.06 found it.
 
-### A comparison against a stored list misses a file that was written again within its second
+### A comparison against a stored list goes by the last 64 KiB of each file
 - **Kind:** deferred.
-- **What the operator sees:** `-cfl` or `-dfl` with a list (`-fl LIST`) says nothing of a file above 64 KiB that was written again a second or two after the list was made, with the same size and the same last 64 KiB, where times are whole seconds. Way out: make the list with `-fh`, and compare with `-fh`. Between two trees 10.10 ended it. 10.09 does the same.
-- **Why:** a list holds the time and the hash of the end that a file had, and there is nothing left to read the rest from.
-- **Revisit when:** 10.11: a list that notes that a time is a whole second, and the hash of the whole file for a young one.
+- **What the operator sees:** `-cfl` or `-dfl` with a list (`-fl LIST`) says nothing of a file above 64 KiB that was written again, at whatever time, with the same last 64 KiB: the list holds a hash of that end, and neither the size nor the time. Way out: make the list with `-fh`, and compare with `-fh`. A comparison of two trees goes by size and time too. As in every version.
+- **Why:** a hash of whole files reads all of a tree, and a line with more in it is one that hpcp 10.10 and older take for another file.
+- **Revisit when:** 10.12: a list that holds the size and the time of each such file.
 
 ### On a FAT a file that is written again within two seconds is taken for the same
 - **Kind:** known limitation.
@@ -363,12 +363,6 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Why:** the run has one set of patterns for all of its sources, and one that is a path on this host for `/data` says something else in the image.
 - **Revisit when:** somebody needs both in one run.
 - **Approved:** 2026-12-27, chief's decision C1631 (not the user's words). The user did not ask for it. To undo: "keep patterns for each source".
-
-### A stored list of a relative source that ends in `/..`
-- **Kind:** deferred.
-- **What the operator sees:** `hpcp x/src/s/.. -fl LIST` names its entries `../...`, and `-cfl` or `-dfl` with that list shows all as added and as deleted. Write the source without `..`. As in every version.
-- **Why:** a source keeps its spelling in the lists that it gives; other names could make `-rme -rf` with an old list take files for extra.
-- **Revisit when:** 10.11.
 
 ### An exclude that is a path to a link keeps the link, not what it leads to
 - **Kind:** known limitation.
