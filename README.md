@@ -30,7 +30,7 @@ Check your scripts:
 - **`-lt` ends with 162** (212 with `-rm` or `-rme`) where two links want two different things in one place, or where a link of the copy leads somewhere at the source and nowhere at the destination; each is named. What an exclude leaves out is no error now (10.10: 162 where it lies behind a copied link).
 - **What `-lt` brings is copied as the sources are:** in parallel, and with `-fh`, `-enes` and `-v` where they are given.
 
-Also changed: a comparison with a stored list of a source that ends in `/..` works, with old lists too; a new image that cannot be attached (a Mac has no `losetup`) leaves no empty file.
+Also changed: a relative source that ends in `/..` is compared right with a stored list that it made itself, alone, an old list too ([limitations](docs/limitations.md#a-stored-list-of-a-source-that-ends-in-)); a new image that cannot be attached (a Mac has no `losetup`) leaves no empty file.
 
 ## Upgrading to 10.10 from 10.09
 

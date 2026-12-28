@@ -576,6 +576,35 @@ def test_a_stored_list_of_a_folder_above_is_read_as_what_the_folder_holds(tmp_pa
 	assert rc == 0 and rows == [['D', top + 's/in/h'], ['A', top + 's/new'], ['M', top + 'm'], ['M', top + 's/f']], (rows, output[-2000:])
 
 
+# (list made as, in, compared as, in): 'full' holds g, s/f, s/in/h and s/l in x/src; 'lone' holds s alone, with s/f and a folder s in it
+SPELLINGS = [('x/src/', '', 'x/src/s/..', ''), ('.', 'x/src', '..', 'x/src/s'), ('{top}/x/src/s/..', '', 'x/src/s/..', ''), ('{top}/x/src/', '', '..', 'x/src/s'),
+	('x/src/s/..', '', 'x/src/s/..', ''), ('..', 'x/src/s', '..', 'x/src/s'), ('x/src/s/..', '', '..', 'x/src/s')]
+
+
+@pytest.mark.parametrize('made, made_in, compared, compared_in', SPELLINGS, ids=lambda value: value or '-')
+@pytest.mark.parametrize('tree', ['full', 'lone', 'lone-twin'])
+def test_a_stored_list_is_compared_right_however_it_and_the_source_are_spelled(tmp_path, tree, made, made_in, compared, compared_in):
+	# (A list of x/src/ compared as x/src/s/.. showed all as added and as deleted; so did a list of '..' made in the only folder of another, with no '../' line.)
+	write(tmp_path / 'x/src/s/f')
+	if tree == 'full':
+		write(tmp_path / 'x/src/g')
+		write(tmp_path / 'x/src/s/in/h')
+		os.symlink('../g', str(tmp_path / 'x/src/s/l'))
+	elif tree == 'lone-twin':
+		write(tmp_path / 'x/src/s/s/f', 'twin')
+	lst = str(tmp_path / 'LIST')
+	assert run([made.format(top=os.path.realpath(str(tmp_path))), '-fl', lst], tmp_path / made_in)[0] == 0
+	command = [compared, '-fl', lst, '-dfl', str(tmp_path / 'rows')]
+	def rows():
+		rc, output = run(command, tmp_path / compared_in)
+		assert rc == 0, output[-2000:]
+		return [line.split('\t')[:2] for line in (tmp_path / 'rows').read_text().splitlines() if line[:2] in ('A\t', 'D\t', 'M\t')]
+	assert rows() == []
+	write(tmp_path / 'x/src/s/f', 'other')
+	write(tmp_path / 'x/src/s/new')
+	assert rows() == [['A', 's/new'], ['M', 's/f']]
+
+
 # ---- a new image that cannot be attached
 
 @pytest.mark.parametrize('volumes', [1, 3])

@@ -439,3 +439,9 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **What the operator sees:** `hpcp -rm src/lb/x src -d out/`, where `src/lb` is a link to a folder, copies what `src/lb/x` holds and moves the link, but leaves those files at the source, mostly with exit code 0 and no word (now and then 192, with `not removing .../src/lb`). Way out: move the two sources in two runs, the inner one first. As in 10.10.
 - **Why:** the move removes the outer source, the link `src/lb` in it, and does not reach the inner source's files from there.
 - **Revisit when:** 10.12.
+
+### A stored list of a source that ends in `/..`
+- **Kind:** deferred.
+- **What the operator sees:** a list made of a relative `a/..` (`hpcp x/src/s/.. -fl LIST`) is compared right only with such a source, alone. Compared as `x/src/`, as `.`, by an absolute name or beside a second source, `-cfl` and `-dfl` show all as added and as deleted; so does a list that 10.05 or older made of an absolute `a/..`, whatever it is compared with. Way out: compare as the list was made, or make a list of the folder by its own name. As in 10.10.
+- **Why:** such a list names its entries from `a`, and no line of it says so.
+- **Revisit when:** 10.12, where the lines of a list change.
