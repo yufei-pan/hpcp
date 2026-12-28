@@ -3806,6 +3806,15 @@ def _leads_to(place, text):
 		path = os.path.normpath(os.path.join(os.path.realpath(root), os.path.relpath(folder, root), text))
 	return path
 
+def _excluded_on_the_way(link, exclude):
+	"""-lt: whether exclude names a folder that link goes into and leaves again by a '..' (cur/../lib/so with -e cur): the copy lacks it by the operator's own word."""
+	with contextlib.suppress(OSError):
+		above, parts = os.path.dirname(os.path.abspath(link)), os.readlink(link).split(os.sep)
+		for path in (os.path.normpath(os.path.join(above, *parts[:at])) for at, part in enumerate(parts) if part == os.pardir):
+			if _excluded_or_below(path, exclude, stop=os.path.commonpath([path, above]), directory=os.path.isdir(path) and not os.path.islink(path)):
+				return True
+	return False
+
 def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_tracked=None,dir_records=None,_placed=None,also=(),_asked=None):
 	"""Recreate symLinks ({src link: [dest paths]}; also: such pairs, of links that have a place there already). Returns a (target's destination path, target's source path, link's
 	destination path) triple for each relative link whose target is excluded, and with link tracking (-lt) for each one
@@ -3934,7 +3943,7 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 						_line(f"{pformat(src)} -> {pformat(linkedTargetFile)} goes through a symlinked directory: its target is not tracked\n")
 						if os.path.exists(linked):
 							real = os.path.realpath(linked)
-							_asked.append((src, None if exclude and _excluded_or_below(real, exclude, stop=os.path.commonpath([real, above])) else real, None, tuple(dests)))
+							_asked.append((src, None if exclude and _excluded_or_below(real, exclude, stop=os.path.commonpath([real, above]), directory=os.path.isdir(real)) else real, None, tuple(dests)))
 					elif keep_target:
 						note = f"{pformat(sourceLinkedFile)}, linked by {pformat(src)}, is excluded: not copying it"
 						_asked.append((src, None, None, ()))
@@ -4041,11 +4050,15 @@ Skipping...""")
 		print(f"\nNested Symbolic Links:   {len(nestedSymLinks)}")
 		tracked_targets |= create_sym_links(nestedSymLinks,exclude=exclude,link_tracking=link_tracking,link_dirs=link_dirs,_tracked=_tracked,
 			dir_records=dir_records,_placed=_placed,_asked=_asked)
+	# (Looked at last: a link made since, one of a linked folder too, may have brought it, or a folder have taken the place of a link on the way.)
+	dead = [entry for entry in _asked if entry[1] is not None and not any(map(os.path.exists, entry[3]))] if last else []
 	left_out = {src for src, target, _, _ in _asked if target is None}  # (links that lead to what an exclude leaves out, and those that lead through them: no error)
-	for src, target, behind, places in _asked if last else ():
-		if target is None or any(map(os.path.exists, places)):
-			continue  # (looked at last: a link made since, one of a linked folder too, may have brought it, or a folder have taken the place of a link on the way)
-		if not left_out.isdisjoint(_path_and_parents(target)):
+	if exclude:
+		left_out.update(entry[0] for entry in dead if _excluded_on_the_way(entry[0], exclude))
+	if left_out:  # (a link is asked behind those that it leads through: a linked folder can have brought them after it)
+		dead = [entry for _, entry in _targets_first([(entry[0], entry) for entry in dead])]
+	for src, target, behind, places in dead:
+		if src in left_out or not left_out.isdisjoint(_path_and_parents(target)):
 			left_out.add(src)
 		else:
 			eprint(f"Failed to bring what a link leads to: {pformat(src)} leads to {pformat(target)}, " + (f"behind the link {pformat(behind)}, and it is not there: "
@@ -16674,7 +16687,7 @@ def remove_moved_sources(src_paths, file_list, sym_links, single_thread=False, m
 	_end_line()
 	if left:
 		shown = ', '.join(pformat(path) for path in left[:10]) + (f' and {len(left) - 10} more' if len(left) > 10 else '')
-		eprint(f'Move left entries: {len(left)} source entries the copy did not list (written during the move, or special '
+		eprint(f'Move left entries: {len(left)} source entries the copy did not list (such as ones written during the move, or special '
 			f'files) are left in place: {shown}')
 	print(f"Time taken to remove files: {time.monotonic()-start_time:0.4f} seconds")
 	# The copy's listings (cached) still show the removed sources.
