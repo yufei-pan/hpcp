@@ -75,8 +75,8 @@ The user's rulings on how the cas repos are worked, one line each; a line change
   - (11) Agents' rule slips, nothing in the repo or on a machine affected: heredocs, foreground waits, `$(` inside double quotes.
 - **Calls to confirm from 10.08 (released 2026-12-26; no answer needed unless you would reverse one):**
   - (1) A mirror (`-rme`) into a variable that is not set (`-d "$DEST/"`) removed every empty folder of the system, unasked, with exit code 0, in 9.80 to 10.07 (seven of those versions were run). Where the destination was a link to `/`, or with a stored list held against `/`, the files went too. 10.08 refuses `/` (241). Until a host has it, write `"${DEST:?}/"`.
-  - (2) With you (U838): it refuses `hpcp opt -d / -rme` too, where only `/opt` is to be cleaned: write `hpcp opt/ -d /opt/ -rme`. That form removes the extra files, which the old one left: run it once without `-rf` and read what it names.
-  - (3) With you (U839): `-rme` asks before it removes folders too. A nightly mirror without `-rf` that ended with 0 can end with 147; `-rf` ends that, and then extra files go unasked too.
+  - (2) Answered (the user, 2026-12-27: "Refuse it (Recommended)"): it refuses `hpcp opt -d / -rme` too, where only `/opt` is to be cleaned: write `hpcp opt/ -d /opt/ -rme`. That form removes the extra files, which the old one left: run it once without `-rf` and read what it names.
+  - (3) Answered (the user, 2026-12-27: "Ask, as for files (Recommended)"): `-rme` asks before it removes folders too. A nightly mirror without `-rf` that ended with 0 can end with 147; `-rf` ends that, and then extra files go unasked too.
   - (4) A folder that keeps something (an excluded file, a FIFO, a mount) is neither named nor tried; nobody asked for it, but else such a mirror would end with 147 every night.
   - (5) A mirror of a list into an image removes folders only below what the list names, as with files.
   - (6) What was announced for 10.08 beside the mirror comes with 10.09.
