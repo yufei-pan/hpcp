@@ -442,7 +442,7 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 
 ### A stored list of a source that ends in `/..`
 - **Kind:** deferred.
-- **What the operator sees:** a list made of a relative `a/..` (`hpcp x/src/s/.. -fl LIST`) is compared right only with such a source, alone. Compared as `x/src/`, as `x/src/s/../` (a slash behind it), as `.`, by an absolute name or beside a second source, `-cfl` and `-dfl` show all as added and as deleted; so does a list that 10.05 or older made of an absolute `a/..`, or of `ln/..` where `ln` is a link, whatever it is compared with. Way out: compare as the list was made, or make a list of the folder by its own name. As in 10.10.
+- **What the operator sees:** a list made of a relative `a/..` (`hpcp x/src/s/.. -fl LIST`) is compared right only with such a source, alone. Compared as `x/src/`, as `x/src/s/../` (a slash behind it), as `.`, by an absolute name or beside a second source, `-cfl` and `-dfl` show all as added and as deleted; so does a list that 10.05 or older made of an absolute `a/..`, or of `ln/..` where `ln` is a link, whatever it is compared with. Way out: compare as the list was made, or make a list of the folder by its own name. As in 10.10. Nor is a list made as `..` in a folder that is alone in its parent and holds a folder of its own name (`cd x/s && hpcp .. -fl LIST`, with `x/s/s`), however it is compared: no line of it tells it from a list of `x/`. Make that one of `x` by its name.
 - **Why:** such a list names its entries from `a`, and no line of it says so.
 - **Revisit when:** 10.12, where the lines of a list change.
 

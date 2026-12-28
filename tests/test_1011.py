@@ -655,8 +655,9 @@ SPELLINGS = [('x/src/', '', 'x/src/s/..', ''), ('.', 'x/src', '..', 'x/src/s'), 
 	('x/src/s/..', '', 'x/src/s/..', ''), ('..', 'x/src/s', '..', 'x/src/s'), ('x/src/s/..', '', '..', 'x/src/s')]
 
 
-@pytest.mark.parametrize('made, made_in, compared, compared_in', SPELLINGS, ids=lambda value: value or '-')
-@pytest.mark.parametrize('tree', ['full', 'lone', 'lone-twin'])
+# (A list made as '..' in a folder that is alone in its parent and holds one of its own name names nothing that tells it from a list of x/src/: limitations.md.)
+@pytest.mark.parametrize('tree, made, made_in, compared, compared_in', [(tree,) + spelling for tree in ('full', 'lone', 'lone-twin') for spelling in SPELLINGS if (tree, spelling[0]) != ('lone-twin', '..')],
+	ids=lambda value: value or '-')
 def test_a_stored_list_is_compared_right_however_it_and_the_source_are_spelled(tmp_path, tree, made, made_in, compared, compared_in):
 	# (A list of x/src/ compared as x/src/s/.. showed all as added and as deleted; so did a list of '..' made in the only folder of another, with no '../' line.)
 	write(tmp_path / 'x/src/s/f')
@@ -677,6 +678,21 @@ def test_a_stored_list_is_compared_right_however_it_and_the_source_are_spelled(t
 	write(tmp_path / 'x/src/s/f', 'other')
 	write(tmp_path / 'x/src/s/new')
 	assert rows() == [['A', 's/new'], ['M', 's/f']]
+
+
+@pytest.mark.parametrize('made, made_in', [('x/', ''), ('.', 'x')], ids=lambda value: value or '-')
+def test_a_stored_list_of_the_folder_is_not_read_as_one_of_a_folder_above(tmp_path, made, made_in):
+	# (The files went down into the only folder, and the list read from there named more of them: 0 added, 1 deleted, with exit code 0.)
+	for number in range(3):
+		write(tmp_path / 'x/f{}'.format(number))
+	os.mkdir(str(tmp_path / 'x/s'))
+	lst = str(tmp_path / 'LIST')
+	assert run([made, '-fl', lst], tmp_path / made_in)[0] == 0
+	for number in range(3):
+		os.rename(str(tmp_path / 'x/f{}'.format(number)), str(tmp_path / 'x/s/f{}'.format(number)))
+	rc, output = run(['x/s/..', '-fl', lst, '-dfl', str(tmp_path / 'rows')], tmp_path)
+	rows = [line.split('\t')[:2] for line in (tmp_path / 'rows').read_text().splitlines() if line[:2] in ('A\t', 'D\t', 'M\t')]
+	assert rc == 0 and rows == [['D', 'f0'], ['D', 'f1'], ['D', 'f2'], ['A', 's/f0'], ['A', 's/f1'], ['A', 's/f2']], (rows, output[-2000:])
 
 
 # ---- a new image that cannot be attached

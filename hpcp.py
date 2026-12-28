@@ -15132,8 +15132,8 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 		new_states = {key: states[path] for key, path in new_map.items()}
 		new_entries = {key: _value_from_state(state) for key, state in new_states.items()}
 		if len(src_paths) == 1 and os.path.basename(src_paths[0]) == os.pardir and not _has_listed(src_paths):
-			# (The list of 'a/..' names its entries from a, '../f' for f, where one made of the folder by another spelling names them as the source holds them,
-			# and no line says which it is: read both ways, the one that names more of what is there is taken.)
+			# (The list of 'a/..' names its entries from a, '../f' for f, where one made of the folder by another spelling names them as the source holds them:
+			# read both ways, the one that names more of what is there is taken. But a list with a line 'a/' and none that begins with '../' is of the folder.)
 			up = os.path.relpath(os.path.dirname(src_paths[0]) or os.curdir, src_paths[0])
 			def renamed(entries, name):
 				return {name(key) + ('/' if key.endswith('/') else ''): value for key, value in entries.items()}
@@ -15143,7 +15143,7 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 			from_a = renamed(_parse_file_list_lines(lines, live_keys=listed), lambda key: os.path.normpath(os.path.join(up, key)))
 			def named(entries):
 				return sum(key in new_entries for key in entries if key != './')
-			if named(from_a) > named(base_entries):
+			if named(from_a) > named(base_entries) and (up + os.sep not in lines or any(line.startswith('../') for line in lines)):
 				base_entries = from_a
 		else:
 			base_entries = _parse_file_list_lines(load_file_list(file_list, new_entries), live_keys=new_entries)
