@@ -433,3 +433,9 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Why:** a disk that cannot hold old and new at once has a moment with neither, and a refusal would turn away patches that 10.08 applies.
 - **Revisit when:** somebody meets it.
 - **Approved:** 2026-12-27, chief's decision C1616 (not the user's words); that a stop does it too by C1622, the same day. The user did not ask for it. To undo: "refuse a patch that brings another C library where there is too little room".
+
+### A move of a source that lies behind a link of another source leaves what it holds
+- **Kind:** deferred.
+- **What the operator sees:** `hpcp -rm src/lb/x src -d out/`, where `src/lb` is a link to a folder, copies what `src/lb/x` holds and moves the link, but leaves those files at the source, mostly with exit code 0 and no word (now and then 192, with `not removing .../src/lb`). Way out: move the two sources in two runs, the inner one first. As in 10.10.
+- **Why:** the move removes the outer source, the link `src/lb` in it, and does not reach the inner source's files from there.
+- **Revisit when:** 10.12.

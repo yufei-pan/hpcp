@@ -534,6 +534,22 @@ def test_the_links_of_a_source_that_lies_in_another_come_with_both(tmp_path, sou
 	assert (tmp_path / 'src').exists() is not bool(move)
 
 
+@pytest.mark.parametrize('sources', [['src/a', 'src/a/'], ['src/a/', 'src/a']], ids=' '.join)
+@pytest.mark.parametrize('move', [[], ['-rm', '-rf']], ids=['copy', 'move'])
+def test_the_links_of_a_folder_that_is_given_twice_come_at_both_places(tmp_path, sources, move):
+	# (`out/a` or `out` was made without them, with exit code 0.)
+	_linked(tmp_path, [('src/a/l', 'f')], ['src/a/f'])
+	rc, output = run(sources + ['-d', 'out/'] + move, tmp_path)
+	assert rc == 0 and names(tmp_path / 'out') == ['a/f', 'a/l', 'f', 'l'], output[-2000:]
+
+
+def test_a_source_that_is_left_out_whole_gets_no_links_of_an_inner_one(tmp_path):
+	# (out/src/a/l was made for `src`, which the exclude leaves out: it took the place of the destination's own.)
+	_linked(tmp_path, [('src/a/l', 'f'), ('out/src/a/l', 'MINE')], ['src/a/f'])
+	rc, output = run(['src/a', 'src', '-d', 'out/', '-e', 'src/'], tmp_path)
+	assert rc == 0 and os.readlink(str(tmp_path / 'out/src/a/l')) == 'MINE' and names(tmp_path / 'out') == ['a/f', 'a/l', 'src/a/l'], output[-2000:]
+
+
 def test_an_exclude_leaves_a_link_out_of_the_source_that_it_fits(tmp_path):
 	_linked(tmp_path, [('src/a/d/l', 'f')], ['src/a/d/f', 'src/g'])
 	rc, output = run(['src/a/d', 'src', '-d', 'out/', '-e', 'a'], tmp_path)

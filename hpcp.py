@@ -17667,7 +17667,7 @@ def _settle_destinations(src_paths, dests, dest_image=None, directory_only=False
 	return dropped, replaced, in_place
 
 def _links_of_inner_sources(sym_links, src_paths, dests, dest_image, dropped, exclude):
-	"""[(link, its places)] where a source lies in another (hpcp src/a src -d out/): each of the two gives a link its place, and sym_links ({link: its places}) holds one of them."""
+	"""[(link, its places)] where a source lies in another (hpcp src/a src -d out/) or is given twice: each of the two gives a link its place, and sym_links ({link: its places}) holds one of them."""
 	tops, seen, jobs, found = set(map(os.path.abspath, src_paths)), set(), {}, {}
 	def inside(path):
 		for part in _path_and_parents(os.path.dirname(path)):
@@ -17677,11 +17677,13 @@ def _links_of_inner_sources(sym_links, src_paths, dests, dest_image, dropped, ex
 				return False
 			seen.add(part)
 	is_link = functools.lru_cache(maxsize=1 << 16)(os.path.islink)
-	if not any(map(inside, tops)):
+	if len(tops) == len(src_paths) and not any(map(inside, tops)):  # (one folder given twice gets its links at both places too)
 		return []
+	left_out = _excluded_roots(src_paths, exclude)  # (nothing of these is copied: neither are the links of another source that lie there)
 	for source in src_paths:
-		src, places, _ = _copy_job(source, dests, dest_image)
-		jobs.setdefault(os.path.abspath(source), []).append((src, places))
+		if os.path.abspath(source) not in left_out:
+			src, places, _ = _copy_job(source, dests, dest_image)
+			jobs.setdefault(os.path.abspath(source), []).append((src, places))
 	for link, places in sym_links.items():
 		for part in _path_and_parents(link):
 			for src, tops in jobs.get(part, ()):
