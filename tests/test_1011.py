@@ -565,6 +565,36 @@ def test_a_move_of_a_link_to_its_own_destination_leaves_it_out(tmp_path):
 	assert rc == 0 and b'Left out' in output and names(tmp_path / 'app') == ['current', 'releases/1/f'], output[-2000:]
 
 
+# ---- an image in which a folder and a link want one place
+
+@pytest.mark.parametrize('sources', [['app', 'app/current/'], ['app/current/', 'app'], ['app/*/', 'app/']], ids=' '.join)
+@pytest.mark.parametrize('move', [False, True], ids=['copy', 'move'])
+def test_an_image_gets_the_folder_where_a_link_with_a_slash_and_its_link_want_one_place(tmp_path, monkeypatch, capsys, reset_hpcp_globals, sources, move):
+	# (162 at every run, 212 for a move, where 10.10 ended with 0.)
+	_linked(tmp_path, [('app/current', 'releases/1')], ['app/releases/1/f', 'app/other/o', 'x.img'])
+	(tmp_path / 'mounted').mkdir()
+	monkeypatch.setattr(hpcp, 'get_dest_from_image', lambda *args, **how: (str(tmp_path / 'mounted') + '/', str(tmp_path / 'mounted')))
+	monkeypatch.setattr(hpcp.time, 'sleep', lambda seconds: None)  # (its pause for a runner who is not root)
+	if sources == ['app/*/', 'app/']:  # (as the shell expands it)
+		sources = ['app/current/', 'app/other/', 'app/releases/', 'app/']
+	sources = [str(tmp_path) + '/' + source for source in sources]
+	image = tmp_path / 'mounted' / str(tmp_path)[1:]
+	for number in range(1 if move else 2):  # (and again onto the same image)
+		rc = hpcp.hpcp(list(sources), dest_image=str(tmp_path / 'x.img'), single_thread=True, remove=move, remove_force=move)
+		assert rc == 0 and names(image) == ['app/current/f', 'app/other/o', 'app/releases/1/f'], capsys.readouterr()
+	if move:  # (the image has no place for the link: it stays, and is named)
+		assert names(tmp_path / 'app') == ['current'] and str(tmp_path / 'app/current') in capsys.readouterr().err
+
+
+def test_an_image_gets_the_link_where_the_folder_is_left_out(tmp_path, monkeypatch, reset_hpcp_globals):
+	_linked(tmp_path, [('app/current', 'releases/1')], ['app/releases/1/f', 'x.img'])
+	(tmp_path / 'mounted').mkdir()
+	monkeypatch.setattr(hpcp, 'get_dest_from_image', lambda *args, **how: (str(tmp_path / 'mounted') + '/', str(tmp_path / 'mounted')))
+	monkeypatch.setattr(hpcp.time, 'sleep', lambda seconds: None)
+	assert hpcp.hpcp([str(tmp_path / 'app'), str(tmp_path / 'app/current') + '/'], dest_image=str(tmp_path / 'x.img'), exclude=['current/'], single_thread=True) == 0
+	assert os.readlink(str(tmp_path / 'mounted' / str(tmp_path)[1:] / 'app/current')) == 'releases/1'
+
+
 # ---- a source that lies in another
 
 @pytest.mark.parametrize('sources', [['src/a', 'src'], ['src', 'src/a'], ['src/a/', 'src']], ids=' '.join)

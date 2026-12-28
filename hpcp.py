@@ -18785,6 +18785,10 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 																			full_hash=full_hash, files_per_job=files_per_job, parallel_file_listing=parallel_file_listing,
 																			exclude=copy_exclude,dest_image=dest_image,batch = batch,exit_not_enough_space = exit_not_enough_space,dropped = dropped,in_place = in_place)
 			_check_stop()
+			# (An image holds each source at its own path, so the folder that current/ brings has the place of the link current, which app brings too.)
+			for src in behind if dest_image else ():
+				if os.path.abspath(src) not in left_whole:
+					total_sym_links.pop(os.path.abspath(src), None)
 			if exclude and not (total_file_list or total_sym_links or directory_only or ERRORS[copy_error_start:]):
 				_say_all_left_out('no file and no link is copied', src_paths, exclude)
 			if verbose:
