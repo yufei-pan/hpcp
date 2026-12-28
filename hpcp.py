@@ -14566,6 +14566,22 @@ def _as_the_kernel_reads(src):
 		path.landing = src.landing
 	return path
 
+def _folder_behind(src):
+	"""The folder that source src leads to, by its own name and with a slash, where src is a link that was typed with a slash (or a dot) behind it: what the folder
+	holds is meant, as cp and rsync read it too. None for any other source, an entry of a list among them."""
+	path = os.path.abspath(src)
+	if isinstance(src, _ListedSource) or not src.endswith((os.sep, os.sep + os.curdir)) or not os.path.islink(path) or not os.path.isdir(path):
+		return None
+	return os.path.join(os.path.realpath(path), '')
+
+def _named_behind(exclude, behind):
+	"""exclude, with each pattern that goes on below a source of behind ({source: _folder_behind of it}) by the name of its folder too, as the listing has it."""
+	words = set(exclude or ())
+	for src, folder in behind.items():
+		name = os.path.join(os.path.abspath(src), '')
+		words.update(folder + pattern[len(name):] for pattern in exclude or () if pattern.startswith(name))
+	return frozenset(words)
+
 def _without_covered_sources(src_paths):
 	"""src_paths without a list's repeats and the entries a directory listed above them already covers (plain find lists
 	both), in order. Only by their spelling, so a covered entry would land where its directory's copy puts it anyway. A
@@ -16770,7 +16786,7 @@ def get_dest_from_image(dest_image,mount_points: list,loop_devices: list,read_on
 		dest = None
 	return dest , target_mount_point
 
-def get_dest_from_path(dest_path,src_paths: list,src_path,can_be_none = False):
+def get_dest_from_path(dest_path,src_paths: list,src_path,can_be_none = False,read_only = False):
 	dest = ''
 	src_path = list(src_path)
 	# How many sources were given, those that are not there too: where one lands does not hang on another's being there.
@@ -16845,7 +16861,9 @@ def get_dest_from_path(dest_path,src_paths: list,src_path,can_be_none = False):
 	if _has_listed(src_paths):
 		return dest if dest.endswith(os.path.sep) else dest + os.path.sep
 	several = given > 1 or len(src_paths) > 1
-	if not several and os.path.isdir(src_paths[0]) and not src_paths[0].endswith(os.path.sep) and not dest.endswith(os.path.sep):
+	# (A link to a directory is a link, as cp, mv and rsync take it: out/current, or `out` itself where nothing is there. A comparison is of what it leads to.)
+	if (not several and os.path.isdir(src_paths[0]) and not src_paths[0].endswith(os.path.sep) and not dest.endswith(os.path.sep)
+			and (read_only or not os.path.islink(src_paths[0]))):
 		return _TakesContents(dest + os.path.sep)
 	# A file named alone goes into a directory that exists (cp's rule), so the destination is that directory.
 	if (several or src_paths[0].endswith(os.path.sep) or os.path.isdir(dest)) and not dest.endswith(os.path.sep):
@@ -16888,11 +16906,11 @@ def get_dests(dest_paths,dest_image,mount_points: list,loop_devices: list,src_pa
 			print(f"Destination image {dest_image} does not exist, using dest_paths {dest_paths}")
 	if dest_paths:
 		for path in _path_words(dest_paths):
-			pathDest = get_dest_from_path(path,src_paths,src_path,can_be_none=can_be_none)
+			pathDest = get_dest_from_path(path,src_paths,src_path,can_be_none=can_be_none,read_only=read_only)
 			if pathDest:
 				dests.append(pathDest)
 	elif not target_mount_point:
-		pathDest = get_dest_from_path(None,src_paths,src_path,can_be_none=can_be_none)
+		pathDest = get_dest_from_path(None,src_paths,src_path,can_be_none=can_be_none,read_only=read_only)
 		if pathDest:
 			dests.append(pathDest)
 	# A directory named twice, by a link to it too, is one destination, by its first word (-d a -d a/): the door holds one way into it for
@@ -18502,6 +18520,10 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 			found, missing = _present_sources([held_back], exclude, absent)
 			src_paths.extend(found)
 			missing_sources.extend(missing)
+		if dests or target_mount_point:  # (a removal alone takes the link)
+			behind = {src: folder for src, folder in ((src, _folder_behind(src)) for src in src_paths) if folder}
+			src_paths[:] = [behind.get(src, src) for src in src_paths]
+			exclude = _named_behind(exclude, behind)
 		src_paths[:] = [_as_the_kernel_reads(src) for src in src_paths]
 		typed = exclude
 		if not (src_image_roots and (compare_file_list or diff_file_list)):

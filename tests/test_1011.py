@@ -166,3 +166,41 @@ def test_a_link_costs_a_few_looks(tmp_path, monkeypatch, reset_hpcp_globals):
 	assert len(hpcp._track_links([(link, places) for link, places in links.items()], None, True, None, None)[0]) == 200
 	assert len(looks) < 5 * 200, len(looks)  # (the link, its place, what it leads to and its place; and the few folders on the way)
 	assert len(os.listdir(str(tmp_path / 'out/shared/deep'))) == 200
+
+
+# ---- a source that is a link to a folder, with a slash behind it
+
+@pytest.mark.parametrize('typed', ['app/current/', 'app/current/.', '{top}/app/current/'])
+@pytest.mark.parametrize('dest', ['out/', 'out', 'new'])
+def test_a_link_with_a_slash_is_the_folder_that_it_leads_to(tmp_path, typed, dest):
+	# (It ended with 162, `out is a directory in the destination`, and nothing was copied.)
+	_linked(tmp_path, [('app/current', 'releases/1'), ('app/releases/1/l', 'd/g')], ['app/releases/1/f', 'app/releases/1/d/g', 'app/releases/1/d/x.log', 'out/extra'])
+	typed = typed.format(top=tmp_path)
+	log = str(tmp_path / 'app/current/d/*.log')
+	rc, output = run([typed, '-d', dest, '-e', log], tmp_path)
+	assert rc == 0 and [name for name in names(tmp_path / dest) if name != 'extra'] == ['d/g', 'f', 'l'], output[-2000:]
+	rc, output = run([typed, '-d', dest, '-dfl', 'rows'], tmp_path)
+	rows = [line.split('\t')[:2] for line in (tmp_path / 'rows').read_text().splitlines() if line[:2] in ('A\t', 'D\t', 'M\t') and not line.split('\t')[1].endswith('/')]
+	assert rc == 0 and rows == [['D', 'extra']] * dest.startswith('out') + [['A', 'd/x.log']], output[-2000:]
+	rc, output = run([typed, '-d', dest, '-rme', '-rf'], tmp_path)
+	assert rc == 0 and names(tmp_path / dest) == ['d/g', 'd/x.log', 'f', 'l'], output[-2000:]
+
+
+def test_a_move_of_a_link_with_a_slash_moves_the_folder(tmp_path):
+	_linked(tmp_path, [('app/current', 'releases/1')], ['app/releases/1/f', 'app/releases/2/f'])
+	rc, output = run(['app/current/', '-d', 'out/', '-rm', '-rf'], tmp_path)
+	assert rc == 0 and names(tmp_path / 'out') == ['f'] and names(tmp_path / 'app') == ['current', 'releases/2/f'], output[-2000:]
+
+
+def test_what_a_slash_behind_a_link_does_not_change(tmp_path):
+	_linked(tmp_path, [('app/current', 'releases/1'), ('gone', 'nowhere')], ['app/releases/1/f'])
+	for number, dest in enumerate(('out/', 'out', 'new')):  # (without a slash it is a link, as cp, mv and rsync take it: with `-d out` it ended with 162)
+		assert run(['app/current', '-d', dest], tmp_path)[0] == 0 and os.readlink(str(tmp_path / (dest if number == 2 else 'out/current'))) == 'releases/1'
+	assert run(['app/current', '-d', 'as-link', '-rm', '-rf'], tmp_path)[0] == 0 and names(tmp_path / 'app') == ['releases/1/f'] and os.readlink(str(tmp_path / 'as-link')) == 'releases/1'
+	_linked(tmp_path, [('app/current', 'releases/1')], ['there/f'])
+	rc, output = run(['app/current', '-d', 'there', '-cfl'], tmp_path)
+	assert rc == 0 and b'Added (in src, not in dest) count: 0' in output and b'Deleted (in dest, not in src) count: 0' in output, output[-2000:]
+	done = subprocess.run([sys.executable, hpcp.__file__, '-sfl', '-', '-d', 'listed/'], input=b'app/current/\n', cwd=str(tmp_path), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+	assert done.returncode == 0 and names(tmp_path / 'listed') == ['app/current'], done.stdout
+	rc, output = run(['-rf', 'app/current/'], tmp_path)
+	assert rc == 0 and names(tmp_path / 'app') == ['releases/1/f'], output[-2000:]  # (a removal takes the link)
