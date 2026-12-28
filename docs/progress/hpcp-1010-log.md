@@ -1,0 +1,13 @@
+# hpcp 10.10: its rows as they stood at the release
+
+Moved here word for word from docs/progress.md on 2026-12-27. What came of them: docs/progress-closed.md.
+
+### hpcp 10.10 (parts C, D, E, M, S and the deferrals of 10.09)
+State of all its rows: built 2026-12-27 (the copy, the Mac, what goes; patches, images, comparisons) on the code of 10.09, reviewed (twelve readers, a main reviewer, one on security) and mended; one thing that was built went out again (a folder that a stop leaves half changed, Q33). The release tree is ready: its last reading, the whole suites and the runs on the test machines are on, then the release. Part S closes at today's speed: multiCMD 1.86 has no way to run a command on the calling thread, and 10,000 files of 1 KiB take 2.36 s where 10.05 took 2.25 and 10.07 2.52.
+- **A patch's two folder gaps (deferred entries):** a folder that a stop leaves between its old and new owner, mode or xattrs is no conflict for the next run; a folder that becomes a file goes only once the file stands beside it. State: planned for 10.10. From: the reviews of 10.09, not asked.
+- **Part C, the copy:** `hpcp . -d out/ -lt` with a link beside `out` that leads into it copies other links from run to run (5 trees in 8 equal runs, exit code 0; 10.07 too; found by the review of 10.08, 2026-12-26); an equal link stays on a rerun (it is removed and made anew each time now; this ends what is left of the NFS row and half of the one from the Mac); `-nds` keeps empty folders; a mapped root in a read-only folder; one line on stderr where a run copies nothing, or an exclude leaves nothing of the sources; stdin closed; `x/src/.` in a comparison; the SELinux label of a link. State: planned, prototypes run.
+- **Part D, images and comparisons:** whole-second times in `-dfl`, `-cfl` and `-diff`; patterns of `-e` with `-si`; the warning on btrfs subvolumes; an image that is there is held while it is written. State: planned, prototypes run. It ends four deferred entries of docs/limitations.md.
+- **Part E, what goes:** the second copy loop, an unreachable branch, 48 lines of code in comments, a constant; one helper for "lies in". About 296 lines. State: planned, made and run once.
+- **Part M, the Mac:** an exclude typed with an `é`; a sentence in README on quarantined and compressed files. State: planned.
+- **Part S, small files:** 10.05 makes a first copy of 10,000 files of 1 KiB in about 0.88 of 10.07's time on a busy host; what is left is the thread that multiCMD 1.85 gives each command. State: waits for what multiCMD 1.86 can give (a command on the calling thread, stopped from a signal handler); if it cannot, the price stays.
+
