@@ -368,6 +368,159 @@ def test_what_a_slash_behind_a_link_does_not_change(tmp_path):
 	assert rc == 0 and names(tmp_path / 'app') == ['releases/1/f'], output[-2000:]  # (a removal takes the link)
 
 
+# ---- such a source keeps the name that was typed, in every step
+
+RELEASE = ['srv/rel[1]/f', 'srv/rel[1]/a.key', 'srv/rel[1]/k/s']
+
+
+@pytest.mark.parametrize('exclude', ['current/k', 'current/*.key', '*/current/k', 'srv/current/k', './srv/current/k/', '{top}/srv/current/k', '{top}/srv/current/*.key', '{top}/srv/rel[1]/k'])
+def test_an_exclude_holds_below_a_link_with_a_slash_by_the_name_that_was_typed(tmp_path, exclude):
+	# (It was held against the name of the folder behind the link: a move took what it names along, a mirror removed it at the destination, and a comparison listed it.)
+	_linked(tmp_path, [('srv/current', 'rel[1]')], RELEASE + ['out/k/old', 'out/b.key', 'out/extra'])
+	kept, mine = ('a.key', 'b.key') if exclude.endswith('.key') else ('k/s', 'k/old')
+	exclude = exclude.format(top=tmp_path)
+	rc, output = run(['srv/current/', '-d', 'out/', '-e', exclude, '-dfl', 'rows'], tmp_path)
+	rows = {line.split('\t')[1] for line in (tmp_path / 'rows').read_text().splitlines() if line[:2] in ('A\t', 'D\t', 'M\t')}
+	assert rc == 0 and rows - {'k/'} == {'f', 'extra', 'k/s', 'k/old', 'a.key', 'b.key'} - {kept}, output[-2000:]  # (what the destination has of its own is listed)
+	rc, output = run(['srv/current/', '-d', 'out/', '-e', exclude, '-rme', '-rf'], tmp_path)
+	assert rc == 0 and names(tmp_path / 'out') == sorted({'f', 'k/s', 'a.key', mine} - {kept}), output[-2000:]
+	rc, output = run(['srv/current/', '-d', 'moved/', '-e', exclude, '-rm', '-rf'], tmp_path)
+	assert rc == 0 and names(tmp_path / 'srv') == ['current', 'rel[1]/' + kept] and names(tmp_path / 'moved') == sorted({'f', 'k/s', 'a.key'} - {kept}), output[-2000:]
+
+
+@pytest.mark.parametrize('exclude', ['current/cache', 'current/cache/', 'app/current/cache/*', 'current/*ache'])
+def test_an_exclude_by_the_end_of_the_name_of_a_link_with_a_slash(tmp_path, exclude):
+	# (It was held against the name of the folder alone: a move took it along, and a mirror removed it at the destination.)
+	_linked(tmp_path, [('srv/app/current', 'rel/1')], ['srv/app/rel/1/f', 'srv/app/rel/1/cache/new', 'out/cache/old', 'elsewhere/x'])
+	source = str(tmp_path / 'srv/app/current') + '/'
+	rc, output = run([source, '-d', str(tmp_path / 'out') + '/', '-rme', '-rf', '-e', exclude], tmp_path / 'elsewhere')
+	assert rc == 0 and names(tmp_path / 'out') == ['cache/old', 'f'], output[-2000:]
+	rc, output = run([source, '-d', str(tmp_path / 'moved') + '/', '-rm', '-rf', '-e', exclude], tmp_path / 'elsewhere')
+	assert rc == 0 and names(tmp_path / 'srv/app') == ['current', 'rel/1/cache/new'], output[-2000:]
+
+
+@pytest.mark.parametrize('exclude', ['{top}/mnt/*', 'disk*', '.*'])
+def test_an_exclude_of_where_a_link_with_a_slash_leads_says_nothing_of_it(tmp_path, exclude):
+	# (`data/`, a link into /mnt, was left out by the '/mnt/*' of a general list: an empty backup, with exit code 0.)
+	_linked(tmp_path, [('data', '.pool/disk1' if exclude == '.*' else 'mnt/disk1')], ['mnt/disk1/f', '.pool/disk1/f'])
+	(tmp_path / 'out').mkdir()
+	exclude = exclude.format(top=tmp_path)
+	assert b'Added (in src, not in dest) count: 1' in run(['data/', '-d', 'out/', '-e', exclude, '-cfl'], tmp_path)[1]
+	rc, output = run(['data/', '-d', 'out/', '-e', exclude], tmp_path)
+	assert rc == 0 and names(tmp_path / 'out') == ['f'], output[-2000:]
+
+
+@pytest.mark.parametrize('exclude', ['apps/current', 'current', 'curr*', 'current/', '{top}/ext/x'])
+def test_a_link_with_a_slash_that_an_exclude_names_is_left_out(tmp_path, exclude):
+	# (The shell's `apps/*/` gives the link its slash. What it leads to was moved, or landed among the others.)
+	_linked(tmp_path, [('apps/current', '../ext/x')], ['apps/one/1', 'ext/x/p', 'out/p'])
+	exclude = exclude.format(top=tmp_path)
+	rc, output = run(['apps/current/', 'apps/one/', '-d', 'out/', '-e', exclude, '-rme', '-rf'], tmp_path)
+	assert rc == 0 and names(tmp_path / 'out') == ['1', 'p'] and (tmp_path / 'out/p').read_text() == 'out/p', output[-2000:]
+	rc, output = run(['apps/current/', 'apps/one/', '-d', 'moved/', '-e', exclude, '-rm', '-rf'], tmp_path)
+	assert rc == 0 and names(tmp_path / 'moved') == ['1'] and names(tmp_path / 'ext') == ['x/p'] and names(tmp_path / 'apps') == ['current'], output[-2000:]
+
+
+@pytest.mark.parametrize('there', ['folder', 'link'])
+@pytest.mark.parametrize('move', [[], ['-rm', '-rf']], ids=['copy', 'move'])
+def test_a_source_behind_a_link_and_a_dot_dot_is_the_one_that_the_kernel_finds(tmp_path, there, move):
+	# (home/proj/../data/ is scratch/data. It was read as home/data, a link to another folder: that one was copied, or moved, with exit code 0.)
+	_linked(tmp_path, [('home/data', '../archive'), ('home/proj', '../scratch/proj')] + ([('scratch/data', 'v1')] if there == 'link' else []),
+		['scratch/proj/x', 'scratch/{}/right'.format('v1' if there == 'link' else 'data'), 'archive/other'])
+	rc, output = run(['home/proj/../data/', '-d', 'out/'] + move, tmp_path)
+	assert rc == 0 and names(tmp_path / 'out') == ['right'] and names(tmp_path / 'archive') == ['other'], output[-2000:]
+
+
+def test_an_image_gets_a_link_with_a_slash_as_a_folder_of_its_name(tmp_path, monkeypatch, reset_hpcp_globals):
+	# (It got the folder by its real name, and nothing named `current`.)
+	_linked(tmp_path, [('app/current', 'releases/1')], ['app/releases/1/f', 'x.img'])
+	(tmp_path / 'mounted').mkdir()
+	monkeypatch.setattr(hpcp, 'get_dest_from_image', lambda *args, **how: (str(tmp_path / 'mounted') + '/', str(tmp_path / 'mounted')))
+	assert hpcp.hpcp([str(tmp_path / 'app/current') + '/'], dest_image=str(tmp_path / 'x.img'), single_thread=True) == 0
+	assert names(tmp_path / 'mounted' / str(tmp_path)[1:]) == ['app/current/f']
+
+
+def test_a_new_image_has_room_for_what_a_link_with_a_slash_leads_to(tmp_path, monkeypatch, reset_hpcp_globals):
+	_linked(tmp_path, [('app/current', 'releases/1')], [])
+	write(tmp_path / 'app/releases/1/f', 'x' * 100000)
+	sizes = []
+	def plan(size, room=0):
+		sizes.append(size)
+		raise RuntimeError('Seen: enough')
+	monkeypatch.setattr(hpcp, '_plan_dest_images', plan)
+	with pytest.raises(RuntimeError):
+		hpcp.create_image(str(tmp_path / 'x.img'), str(tmp_path), [], [str(tmp_path / 'app/current') + '/'], [])
+	assert sizes[0] > 100000
+
+
+def test_a_mirror_leaves_the_link_that_is_its_source(tmp_path):
+	# (It was extra in www, and went: the next run found no source.)
+	_linked(tmp_path, [('www/current', '../data/1')], ['data/1/f', 'www/old'])
+	for _ in range(2):
+		rc, output = run(['www/current/', '-d', 'www/', '-rme', '-rf'], tmp_path)
+		assert rc == 0 and names(tmp_path / 'www') == ['current', 'f'] and names(tmp_path / 'data') == ['1/f'], output[-2000:]
+
+
+def test_a_move_of_a_link_to_the_root_with_a_slash_is_refused(tmp_path):
+	os.symlink('/', str(tmp_path / 'r'))
+	for typed in ('/r/', '/r/.'):
+		with pytest.raises(RuntimeError, match='will not remove the filesystem root'):
+			hpcp._without_dot_names([str(tmp_path) + typed], move=True)
+	assert hpcp._without_dot_names([str(tmp_path / 'r')], move=True)  # (the link)
+
+
+@pytest.mark.parametrize('sources', [['app/current/', 'app'], ['app', 'app/current/'], ['app/current/', 'app/releases/1'], ['app/current/', 'app/current'], ['app/current', 'app/current/'], ['app/current/', 'app/current/d']], ids=' '.join)
+@pytest.mark.parametrize('move', [[], ['-rm', '-rf']], ids=['copy', 'move'])
+def test_a_link_with_a_slash_beside_a_source_that_it_shares_files_with(tmp_path, sources, move):
+	_linked(tmp_path, [('app/current', 'releases/1'), ('app/releases/1/l', 'f'), ('app/releases/1/d/m', '../f')], ['app/releases/1/f', 'app/releases/1/d/g'])
+	inside = ['d/g', 'd/m', 'f', 'l']
+	beside = {'app': ['app/current'] + ['app/releases/1/' + name for name in inside], 'app/releases/1': ['1/' + name for name in inside], 'app/current': ['current']}
+	for number in range(1 if move else 2):
+		rc, output = run(sources + ['-d', 'out/'] + move, tmp_path)
+		assert rc == 0 and names(tmp_path / 'out') == sorted(inside + [name for source in sources for name in beside.get(source, ())]), output[-2000:]
+	if move:
+		left = [name for name in names(tmp_path / 'app') if not name.endswith('/')]
+		assert left == ([] if 'app' in sources or 'app/current' in sources else ['current'])
+
+
+@pytest.mark.parametrize('sources', [['src/lb/x', 'src'], ['src/lb/x', 'src/lb']], ids=' '.join)
+def test_a_source_that_is_reached_through_a_link_of_another_leaves_that_link(tmp_path, sources):
+	# (The copy of the link became a folder that held a link which leads nowhere, with exit code 0.)
+	_linked(tmp_path, [('src/lb', '../far'), ('far/x/l', 'g')], ['far/x/g'])
+	for _ in range(2):
+		rc, output = run(sources + ['-d', 'out/'], tmp_path)
+		link = 'src/lb' if 'src' in sources else 'lb'
+		assert rc == 0 and names(tmp_path / 'out') == sorted([link, 'x/g', 'x/l']) and os.readlink(str(tmp_path / 'out' / link)) == '../far', output[-2000:]
+
+
+@pytest.mark.parametrize('by_path', [False, True], ids=['held', 'by-path'])
+@pytest.mark.parametrize('move', [False, True], ids=['copy', 'move'])
+def test_a_link_with_a_slash_that_is_led_elsewhere_while_it_is_copied_is_an_error(tmp_path, monkeypatch, capsys, reset_hpcp_globals, by_path, move):
+	# (A deploy that ends meanwhile. By path, as on macOS, the copy could be of both releases.)
+	_linked(tmp_path, [('current', '1')], ['1/a', '1/b', '2/a', '2/b'])
+	copy_file = hpcp.copy_file
+	def copied(src, *args, **how):
+		done = copy_file(src, *args, **how)
+		if os.readlink(str(tmp_path / 'current')) == '1':
+			os.unlink(str(tmp_path / 'current'))
+			os.symlink('2', str(tmp_path / 'current'))
+		return done
+	monkeypatch.setattr(hpcp, 'copy_file', copied)
+	if by_path:
+		monkeypatch.setattr(hpcp, '_PATH_FDS', False)
+	rc = hpcp.hpcp([str(tmp_path / 'current') + '/'], [str(tmp_path / 'out') + '/'], single_thread=True, remove=move, remove_force=move)
+	assert rc == (212 if move else 190) and 'leads elsewhere now' in capsys.readouterr().err and names(tmp_path / '1') == names(tmp_path / '2') == ['a', 'b']
+
+
+@pytest.mark.parametrize('source, at, own', [('app/current/', 'w/', ['w/e/g', 'w/e/up', 'w/e/x/f', 'w/e/x/up']), ('app/current/x/', '', ['w/e/f', 'w/e/up'])], ids=['the-link', 'below-it'])
+def test_what_a_link_in_a_linked_source_leads_to_comes_as_the_folder_that_it_is(tmp_path, source, at, own):
+	# (Where that was the folder behind the source's own link, that link was copied in its place, and the folder beside it.)
+	_linked(tmp_path, [('app/current', 'rel/1'), ('app/rel/1/x/up', '../../1'), ('app/rel/1/up', '../2')], ['app/rel/1/x/f', 'app/rel/1/g', 'app/rel/2/h'])
+	for _ in range(2):
+		rc, output = run([source, '-d', 'q/w/e/', '-lt'], tmp_path)
+		assert rc == 0 and names(tmp_path / 'q') == sorted(own + [at + name for name in ('1/g', '1/up', '1/x/f', '1/x/up', '2/h')]), (names(tmp_path / 'q'), output[-2000:])
+
+
 # ---- a source that lies in another
 
 @pytest.mark.parametrize('sources', [['src/a', 'src'], ['src', 'src/a'], ['src/a/', 'src']], ids=' '.join)
