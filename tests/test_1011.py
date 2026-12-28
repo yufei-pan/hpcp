@@ -632,3 +632,22 @@ def test_an_image_that_cannot_be_attached_leaves_another_s_file(tmp_path, monkey
 	with pytest.raises(RuntimeError):
 		hpcp.create_image(str(tmp_path / 'patch.img'), str(tmp_path), [], [], [], init_size=1000)
 	assert (tmp_path / 'patch.img').read_text() == 'mine'
+
+
+@pytest.mark.parametrize('there', [False, True], ids=['new', 'there-before'])
+def test_a_dd_image_that_cannot_be_attached_leaves_no_new_file(tmp_path, monkeypatch, reset_hpcp_globals, there):
+	# (As create_image's: a new -dd image stayed behind.)
+	monkeypatch.setattr(hpcp, 'get_partition_infos', lambda source: {source: {'size': 0, 'disk_identifier': 'x', 'sector_size': 512}, '1': {'size': 1 << 20}})
+	monkeypatch.setattr(hpcp, '_partition_table_type', lambda source: 'gpt')
+	monkeypatch.setattr(hpcp, 'run_command_in_multicmd_with_path_check', lambda command, **how: [''])
+	monkeypatch.setattr(hpcp, '_write_area', lambda *args: None)
+	def refuse(path, **how):
+		raise RuntimeError('Command not found: losetup')
+	monkeypatch.setattr(hpcp, 'create_loop_device', refuse)
+	image = tmp_path / 'clone.img'
+	if there:
+		image.write_bytes(b'old')
+	with pytest.raises(RuntimeError):
+		hpcp.create_dd_dest_part_table('/dev/fake', dest_path=str(image))
+	assert os.listdir(str(tmp_path)) == ['clone.img'] * there
+

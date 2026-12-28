@@ -17894,6 +17894,12 @@ def create_dd_dest_part_table(dd_src,dd_resize = [],src_path = None, dest_path =
 		if held is not None:
 			os.ftruncate(held, partition_infos[disk_name]['size'])
 		delayed_commands, loop_device = create_partition_table(dest_path,partition_infos,sorted_partitions,held)
+	except BaseException:
+		if new and held is not None:  # (it holds nothing yet: as create_image's)
+			with contextlib.suppress(OSError):
+				if os.path.samestat(os.lstat(dest_path), os.fstat(held)):
+					os.unlink(dest_path)
+		raise
 	finally:
 		if held is not None:
 			os.close(held)
