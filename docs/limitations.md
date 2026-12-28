@@ -445,3 +445,17 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **What the operator sees:** a list made of a relative `a/..` (`hpcp x/src/s/.. -fl LIST`) is compared right only with such a source, alone. Compared as `x/src/`, as `.`, by an absolute name or beside a second source, `-cfl` and `-dfl` show all as added and as deleted; so does a list that 10.05 or older made of an absolute `a/..`, whatever it is compared with. Way out: compare as the list was made, or make a list of the folder by its own name. As in 10.10.
 - **Why:** such a list names its entries from `a`, and no line of it says so.
 - **Revisit when:** 10.12, where the lines of a list change.
+
+### A link typed with a slash that is led elsewhere while the run goes
+- **Kind:** known limitation.
+- **What the operator sees:** `hpcp current/ -d backup/` while a deploy leads `current` to another release: hpcp names it and ends with 190 (212 for a move or a mirror, nothing removed). Until a second run the copy can lack files; on a Mac it can hold files of both releases. Way out: run it again.
+- **Why:** the source keeps the name that was typed in every step, so it is read through the link as the link stands then. To take the folder at the start gives excludes, messages and images another name than the typed one; to hold the folder open adds state to each worker.
+- **Revisit when:** it hits somebody's nightly run.
+- **Approved:** 2026-12-28, chief's decision C1726 (not the user's words). The user did not ask for it. To undo: "hpcp takes the real folder at the start" or "hpcp holds the source folder open".
+
+### `-lt` keeps the old file of a release link where the new release has the same file names
+- **Kind:** known limitation.
+- **What the operator sees:** with `app/tool -> ../rel/current/tool`, `hpcp srv/app -d backup/ -lt` keeps the old `tool` after a release with the same file names, exit code 0, as 10.10 does. Way out: name the folder as a source too (`hpcp srv/app srv/rel -d backup/`).
+- **Why:** nothing at the destination changes where nothing is missing: what is there is taken as it is.
+- **Revisit when:** somebody meets it.
+- **Approved:** 2026-12-28, chief's decision C1727 (not the user's words). The user did not ask for it. To undo: "with -lt a link on the way always becomes what the source says".
