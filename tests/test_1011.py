@@ -1,4 +1,5 @@
 '''hpcp 10.11: what -lt brings for the links of a copy, a source that is a link with a slash behind it, one source in another, and what a refused image leaves.'''
+import argparse
 import os
 import subprocess
 import sys
@@ -9,7 +10,7 @@ import hpcp
 import links_oracle
 from test_1006_names import names
 from test_1010x import SEEDS, _linked
-from test_landings import run, write
+from test_landings import root_only, run, write
 
 pytestmark = pytest.mark.skipif(os.name != 'posix', reason='POSIX')
 
@@ -593,6 +594,43 @@ def test_an_image_gets_the_link_where_the_folder_is_left_out(tmp_path, monkeypat
 	monkeypatch.setattr(hpcp.time, 'sleep', lambda seconds: None)
 	assert hpcp.hpcp([str(tmp_path / 'app'), str(tmp_path / 'app/current') + '/'], dest_image=str(tmp_path / 'x.img'), exclude=['current/'], single_thread=True) == 0
 	assert os.readlink(str(tmp_path / 'mounted' / str(tmp_path)[1:] / 'app/current')) == 'releases/1'
+
+
+# ---- a move behind a link of another user's
+
+@pytest.mark.parametrize('link, folder, theirs', [(0, 7, False), (7, 7, False), (5, 7, False), (6, 7, True), (6, 0, True)])
+def test_whose_link_a_move_goes_by(tmp_path, monkeypatch, link, folder, theirs):
+	# (link, folder: whose they are; 5 is who runs it.)
+	os.mkdir(str(tmp_path / 'far'))
+	os.symlink('far', str(tmp_path / 'current'))
+	monkeypatch.setattr(os, 'geteuid', lambda: 5)
+	monkeypatch.setattr(os, 'lstat', lambda path, real=os.lstat: argparse.Namespace(st_uid=link) if str(path).endswith('/current') else real(path))
+	monkeypatch.setattr(os, 'stat', lambda path, real=os.stat, **how: argparse.Namespace(st_uid=folder) if str(path).endswith('/far') else real(path, **how))
+	found = hpcp._anothers_link(str(tmp_path / 'current') + '/', str(tmp_path / 'far'))
+	monkeypatch.undo()
+	assert found is theirs
+
+
+@pytest.mark.parametrize('beside', ['in/other', 'in'])
+def test_a_move_takes_nothing_away_behind_a_link_of_another_user(tmp_path, monkeypatch, capsys, reset_hpcp_globals, beside):
+	# (The folder was moved, exit code 0. 10.10: 212, and nothing was touched. Also where another source holds the link.)
+	_linked(tmp_path, [('in/current', '../far')], ['far/f', 'far/sub/g', 'in/other/h'])
+	monkeypatch.setattr(hpcp, '_anothers_link', lambda src, folder: True)
+	assert hpcp.hpcp([str(tmp_path / 'in/current') + '/', str(tmp_path / beside)], [str(tmp_path / 'out') + '/'], remove=True, remove_force=True, single_thread=True) == 212
+	done, said = capsys.readouterr()
+	assert 'Removing the {} files and links'.format(2 if beside == 'in' else 1) in done, done  # (nothing below the link is counted, or asked about)
+	assert 'the link is neither' in said and 'Remove process exception' not in said and 'Remove directory failed' not in said, said
+	assert names(tmp_path / 'far') == ['f', 'sub/g'] and names(tmp_path / 'in') == (['current'] if beside == 'in/other' else [])
+
+
+@root_only
+@pytest.mark.parametrize('link, folder, rc', [(65534, 0, 212), (65534, 65534, 0), (0, 65534, 0)], ids=['another-users', 'one-owner', 'roots'])
+def test_a_move_by_root_behind_the_link_of_a_user(tmp_path, link, folder, rc):
+	_linked(tmp_path, [('in/current', '../far')], ['far/f'])
+	os.lchown(str(tmp_path / 'in/current'), link, link)
+	os.chown(str(tmp_path / 'far'), folder, folder)
+	got, output = run(['in/current/', '-d', 'out/', '-rm', '-rf'], tmp_path)
+	assert got == rc and names(tmp_path / 'out') == ['f'] and (tmp_path / 'far/f').exists() == (rc == 212), output[-2000:]
 
 
 # ---- a source that lies in another

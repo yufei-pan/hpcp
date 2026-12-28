@@ -14613,6 +14613,13 @@ def _folder_behind(src):
 	path = os.path.abspath(src)
 	return os.path.realpath(path) if os.path.islink(path) and os.path.isdir(path) else None
 
+def _anothers_link(src, folder):
+	"""Whether the link that source src was typed by is neither root's, nor the runner's, nor that of the owner of folder, which it leads to: a move takes nothing away behind such a link."""
+	try:
+		return os.name == 'posix' and os.lstat(os.path.abspath(src)).st_uid not in (0, os.geteuid(), os.stat(folder).st_uid)
+	except OSError:
+		return True
+
 def _is_folder(src):
 	"""Whether source src is a directory, as the copy takes it: a link to one is a link, but for one that was typed as its folder (_folder_behind)."""
 	return os.path.isdir(src) and (not os.path.islink(os.path.abspath(src)) or _folder_behind(src) is not None)
@@ -16701,6 +16708,7 @@ def remove_moved_sources(src_paths, file_list, sym_links, single_thread=False, m
 	dests, dest_image, began_ns: where the copy went, and when it began; given, each file and link whose landing does not hold it
 	stays, as a 'Destination clash' (_not_held)."""
 	roots, holders = [], {}  # (holders: each root that is a directory, with the one that is removed: itself, or what a link typed as its folder leads to)
+	left_behind = []  # (each typed link that nothing is taken away behind, with a slash: what was listed below it stays, with another source that holds it too)
 	for src in src_paths:
 		path = os.path.abspath(src)
 		if not os.path.lexists(path):
@@ -16709,9 +16717,14 @@ def remove_moved_sources(src_paths, file_list, sym_links, single_thread=False, m
 		if exclude and is_excluded(path, exclude, folder):
 			print(f'Skipping excluded path: {path}')
 			continue
+		behind = _folder_behind(src)
+		if behind and _anothers_link(src, behind):
+			eprint(f"Remove skipped: not removing what {path} leads to: the link is neither root's, yours nor that of the owner of {behind}. It is copied; to move it, name that folder itself")
+			left_behind.append(os.path.join(path, ''))
+			continue
 		roots.append(path)
 		if folder:
-			holders[path] = _folder_behind(src) or path
+			holders[path] = behind or path
 	root_ids = {root: (root_ids or {}).get(root, _directory_identity(root) if root_ids is None else None) for root in [*roots, *holders.values()]}
 	# Each listed entry with the outermost source root it lies below, so its removal is checked from there down: a
 	# lookup of the entry's ancestors (-sfl gives one root per file). Only a root that is a directory holds what lies below
@@ -16728,12 +16741,12 @@ def remove_moved_sources(src_paths, file_list, sym_links, single_thread=False, m
 				found = candidate
 				if holders[candidate] != candidate:  # (the tree above holds the link alone)
 					return found
-	pairs = []
+	pairs, left_behind = [], tuple(left_behind)
 	for path in set(file_list) | set(sym_links or ()):
 		if not os.path.isabs(path):
 			path = os.path.abspath(path)
 		root = outermost_root(path)
-		if root is not None:
+		if root is not None and not path.startswith(left_behind):
 			pairs.append((path, root))
 	kept = _not_held([path for path, _ in pairs], src_paths, dests, dest_image, 1 if single_thread else max_workers, began_ns=began_ns) if dests else {}
 	for path in sorted(kept):
