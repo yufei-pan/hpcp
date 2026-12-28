@@ -3964,8 +3964,8 @@ def _track_links(links, exclude, tracking, copier, dir_records):
 		jobs += [(link, [place for place in places if place not in also], first)] + [(link, [place], place) for place in also]
 	return jobs + [(link, [names(place)[0]], '') for place, link in sorted(needed.items())], keep, asked
 
-def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,dir_records=None,copier=None):
-	"""Recreate symLinks ({src link: [dest paths]}). Returns a (target's destination path, target's source path, link's
+def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,dir_records=None,copier=None,also=()):
+	"""Recreate symLinks ({src link: [dest paths]}; also: such pairs, of links that have a place there already). Returns a (target's destination path, target's source path, link's
 	destination path) triple for each relative link whose target is excluded, and with link tracking (-lt) for each one
 	whose target exists at the source (copied now or already there), and for each link on the way to it: -rme keeps those, except
 	where the copy itself covers them (_kept_paths). link_dirs (a set, in a move): each directory a link was made in is added, for the
@@ -3979,10 +3979,10 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,di
 	if len(symLinks) == 0:
 		return set()
 	counter = 0
-	print(f"\nFound Symbolic Links:   {len(symLinks)}")
+	print(f"\nFound Symbolic Links:   {len(symLinks) + len(also)}")
 	start_time = time.monotonic()
 	links = []  # (sorted: one order for every run)
-	for src, dests in sorted(symLinks.items()):
+	for src, dests in sorted([*symLinks.items(), *also]):
 		if exclude and is_excluded(os.path.normpath(src),exclude):
 			_line(f"{pformat(os.path.normpath(src))} is excluded, skipping...\n", sys.stdout)
 		else:
@@ -17612,6 +17612,29 @@ def _settle_destinations(src_paths, dests, dest_image=None, directory_only=False
 					kept.setdefault((index, key), []).append((order, landings))
 	return dropped, replaced, in_place
 
+def _links_of_inner_sources(sym_links, src_paths, dests, dest_image, dropped, exclude):
+	"""[(link, its places)] where a source lies in another (hpcp src/a src -d out/): each of the two gives a link its place, and sym_links ({link: its places}) holds one of them."""
+	tops, seen, jobs, found = set(map(os.path.abspath, src_paths)), set(), {}, {}
+	def inside(path):
+		for part in _path_and_parents(os.path.dirname(path)):
+			if part in tops:
+				return True
+			if part in seen:
+				return False
+			seen.add(part)
+	if not any(map(inside, tops)):
+		return []
+	for source in src_paths:
+		src, places, _ = _copy_job(source, dests, dest_image)
+		jobs.setdefault(os.path.abspath(source), []).append((src, places))
+	for link, places in sym_links.items():
+		for part in _path_and_parents(link):
+			for src, tops in jobs.get(part, ()):
+				at = [_below(top, _path_below(link, src)) for top in tops]
+				if at != places and link not in dropped.get((src, tuple(tops)), ()) and not _excluded_or_below(link, exclude, stop=part):
+					found[link, tuple(at)] = at
+	return [(link, at) for (link, _), at in found.items()]
+
 def process_copy(src_paths: list, dests:list = [], single_thread = False, max_workers = multiprocessing.cpu_count(),verbose = False, 
 				directory_only = False,no_directory_sync = False, full_hash = False, files_per_job = 1, parallel_file_listing = False,
 				exclude=None,dest_image = None,batch = False, exit_not_enough_space = False, dropped = None, in_place = ()):
@@ -18698,7 +18721,8 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 			link_targets = create_sym_links(total_sym_links,exclude=copy_exclude,link_tracking=link_tracking and not no_link_tracking,link_dirs=link_dirs,
 				dir_records=None if no_directory_sync or NO_CREATE_DIR else dir_records,
 				copier=functools.partial(copy_scheduler, max_workers=1 if single_thread else max_workers, full_hash=full_hash, verbose=verbose, files_per_job=files_per_job,
-					parallel_file_listing=parallel_file_listing, exclude=copy_exclude, exit_not_enough_space=exit_not_enough_space))
+					parallel_file_listing=parallel_file_listing, exclude=copy_exclude, exit_not_enough_space=exit_not_enough_space),
+				also=_links_of_inner_sources(total_sym_links, src_paths, dests, dest_image, dropped, copy_exclude))
 			_check_stop()
 			if not remove:
 				# The move's backstop, at the end of a copy: two sources that landed in one file, where the destination took their

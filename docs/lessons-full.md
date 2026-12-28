@@ -737,3 +737,9 @@ entries go last, in the same commit as the change:
 - Why we had to change: "where does this link lead at the destination" was asked link by link, while links and folders were still being made. The answer hung on what was there by then: a folder took the place of a link, a half folder was taken for a whole one, a file went beside where its link leads. Four forms for 10.10 each cured what the last review had found, and each next review found another tree.
 - Original design was wrong because: the place of a file was worked out from the text of one link, and the state that corrected it (what is copied, what is placed, which link comes first) had to be kept as the run went on. The source holds the whole answer from the start, and nothing changes there.
 - Lesson: where each step changes what the next one looks at, look at everything first, from the side that does not change, then act. When each cure of an order needs a new rule on the order, take the order out of the question.
+
+## 2026-12-27 One name can have two places
+- Changed: with a source that lies in another (`hpcp src/a src -d out/`) each of the two gives its links their places. They came to one of them only, with exit code 0.
+- Why we had to change: the links of a run were kept in a dict from a link to its places, so the second source that held a link took the entry of the first. Files are kept by source, and were right.
+- Original design was wrong because: a path at the source was taken for a job. The job is the path and the source that brings it.
+- Lesson: before a dict is keyed by a thing, ask whether one thing can have two entries; test the route that merges with two inputs that overlap.

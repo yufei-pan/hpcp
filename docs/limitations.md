@@ -370,12 +370,6 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Why:** a source keeps its spelling in the lists that it gives; other names could make `-rme -rf` with an old list take files for extra.
 - **Revisit when:** 10.11.
 
-### Links of a source that lies in another source of the same run
-- **Kind:** deferred.
-- **What the operator sees:** `hpcp src/a src -d out/` makes `out/a` without its links, with exit code 0; its files are there, and `out/src/a` is whole. Way out: a run for each. 10.09 does the same.
-- **Why:** a run notes where each link goes once, by its path at the source, and the second source takes the place of the first.
-- **Revisit when:** 10.11.
-
 ### An exclude that is a path to a link keeps the link, not what it leads to
 - **Kind:** known limitation.
 - **What the operator sees:** `hpcp -rf app/releases -e app/current` removes the release that `current` leads to, with a slash at the end of the exclude too, as 10.05 does. Way out: `-e "$(realpath app/current)"` keeps the release.

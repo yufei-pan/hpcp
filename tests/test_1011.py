@@ -204,3 +204,22 @@ def test_what_a_slash_behind_a_link_does_not_change(tmp_path):
 	assert done.returncode == 0 and names(tmp_path / 'listed') == ['app/current'], done.stdout
 	rc, output = run(['-rf', 'app/current/'], tmp_path)
 	assert rc == 0 and names(tmp_path / 'app') == ['releases/1/f'], output[-2000:]  # (a removal takes the link)
+
+
+# ---- a source that lies in another
+
+@pytest.mark.parametrize('sources', [['src/a', 'src'], ['src', 'src/a'], ['src/a/', 'src']], ids=' '.join)
+@pytest.mark.parametrize('move', [[], ['-rm', '-rf']], ids=['copy', 'move'])
+def test_the_links_of_a_source_that_lies_in_another_come_with_both(tmp_path, sources, move):
+	# (`out/a` was made without them, with exit code 0.)
+	_linked(tmp_path, [('src/a/l', 'f'), ('src/a/d/m', '../f'), ('src/top', 'a')], ['src/a/f', 'src/a/d/g'])
+	rc, output = run(sources + ['-d', 'out/'] + move, tmp_path)
+	inner = [name if sources[0].endswith('/') else 'a/' + name for name in ('d/g', 'd/m', 'f', 'l')]
+	assert rc == 0 and names(tmp_path / 'out') == sorted(inner + ['src/a/d/g', 'src/a/d/m', 'src/a/f', 'src/a/l', 'src/top']), output[-2000:]
+	assert (tmp_path / 'src').exists() is not bool(move)
+
+
+def test_an_exclude_leaves_a_link_out_of_the_source_that_it_fits(tmp_path):
+	_linked(tmp_path, [('src/a/d/l', 'f')], ['src/a/d/f', 'src/g'])
+	rc, output = run(['src/a/d', 'src', '-d', 'out/', '-e', 'a'], tmp_path)
+	assert rc == 0 and names(tmp_path / 'out') == ['d/f', 'd/l', 'src/g'], output[-2000:]
