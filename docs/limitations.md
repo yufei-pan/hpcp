@@ -376,24 +376,6 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Why:** a run notes where each link goes once, by its path at the source, and the second source takes the place of the first.
 - **Revisit when:** 10.11.
 
-### `-lt` with a link inside a linked tree that another link leads through
-- **Kind:** deferred.
-- **What the operator sees:** `b -> ../../sw/lib64/f` and `a -> ../../sw` in the source, where `lib64` in `sw` is a link to `lib`: the first run ends 162 (`.../sw/lib64 is a directory in the destination`), and a move removes nothing; a rerun goes through and leaves `lib64` a folder. So too with `l -> ../../sw/lib64` beside a link to a file in `sw/lib64`. Way out: copy `sw` first, in a run of its own. 10.09 did so in some runs and left files out in others.
-- **Why:** the links inside a linked tree are made after the source's own, which make the folders on the way to their files.
-- **Revisit when:** 10.11.
-
-### `-lt` where something is missing behind a link that is copied too
-- **Kind:** deferred.
-- **What the operator sees:** `conf -> current/new` and `current -> ../shared` in the source, and a `shared` at the destination without `new`: the run says `Failed to bring what a link leads to` and ends with 162 (212 where it is to move or to clean), and `conf` leads nowhere. Where `conf` lies in a tree that another link brought along, only the first run says so. Way out: copy `shared` as well, or, where `-e` leaves it out, leave `conf` out too. With `-rds` a file can go to another destination than the link on its way: then each run ends so. Where `conf` leads to a folder and another link of the run brings a part of it, nothing is said, and the rest of that folder is missing there (a copy of `shared` brings it). 10.09 put a folder with this one file in the place of `current`.
-- **Why:** the file belongs where `current` leads. Following the links to it was built three times for 10.10 and taken out again: each review found a tree that it got wrong.
-- **Revisit when:** 10.11.
-
-### `-lt` where a link that is at the destination already is on the way
-- **Kind:** deferred.
-- **What the operator sees:** `etc/vi -> ../bin/vi`, with `bin -> usr/bin` beside `etc` and at the destination, whose `usr/bin` has no `vi`: `hpcp etc -d out/ -lt` puts a folder with `vi` alone in the place of `out/bin`, with a `Note` and exit code 0, and a link such as `etc/sh -> ../bin/sh` leads nowhere until the next run. Way out: copy `usr/bin` first. As in 10.09.
-- **Why:** `bin` is no link of this run, so it is taken for what the destination has at the place of a folder.
-- **Revisit when:** 10.11.
-
 ### An exclude that is a path to a link keeps the link, not what it leads to
 - **Kind:** known limitation.
 - **What the operator sees:** `hpcp -rf app/releases -e app/current` removes the release that `current` leads to, with a slash at the end of the exclude too, as 10.05 does. Way out: `-e "$(realpath app/current)"` keeps the release.
