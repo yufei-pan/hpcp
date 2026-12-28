@@ -521,6 +521,32 @@ def test_what_a_link_in_a_linked_source_leads_to_comes_as_the_folder_that_it_is(
 		assert rc == 0 and names(tmp_path / 'q') == sorted(own + [at + name for name in ('1/g', '1/up', '1/x/f', '1/x/up', '2/h')]), (names(tmp_path / 'q'), output[-2000:])
 
 
+# ---- a source that an exclude leaves out whole
+
+@pytest.mark.parametrize('exclude, into', [('r2/', 'r2'), ('r2*', 'r2'), ('r2/*', 'r2'), ('r2/', 'r2/sub')])
+@pytest.mark.parametrize('move', [[], ['-rm', '-rf']], ids=['copy', 'move'])
+def test_a_link_that_leads_into_a_source_that_is_left_out_whole_is_left_out_with_it(tmp_path, exclude, into, move):
+	# (`runs/*/ -e r2/` with latest -> r2: a move took the files of r2 through latest/, with exit code 0.)
+	_linked(tmp_path, [('runs/latest', into)], ['runs/r1/a', 'runs/r2/b', 'runs/r2/sub/s'])
+	rc, output = run(['latest/', 'r1/', 'r2/', '-d', '../arch/', '-e', exclude] + move, tmp_path / 'runs')
+	assert rc == 0 and names(tmp_path / 'arch') == ['a'], output[-2000:]
+	assert names(tmp_path / 'runs') == (['latest', 'r2/b', 'r2/sub/s'] if move else ['latest', 'r1/a', 'r2/b', 'r2/sub/s']), output[-2000:]
+
+
+@pytest.mark.parametrize('move', [False, True], ids=['copy', 'move'])
+def test_a_link_with_a_slash_that_is_left_out_and_led_elsewhere_is_no_error(tmp_path, monkeypatch, capsys, reset_hpcp_globals, move):
+	# (`app/*/ -e current` with a deploy meanwhile ended with 190, a move with 212 and nothing removed, though nothing of current/ was copied.)
+	_linked(tmp_path, [('app/current', '1')], ['app/1/a', 'app/2/b', 'app/other/o'])
+	create_sym_links = hpcp.create_sym_links
+	def deployed(*args, **how):
+		os.unlink(str(tmp_path / 'app/current'))
+		os.symlink('2', str(tmp_path / 'app/current'))
+		return create_sym_links(*args, **how)
+	monkeypatch.setattr(hpcp, 'create_sym_links', deployed)
+	rc = hpcp.hpcp([str(tmp_path / 'app/current') + '/', str(tmp_path / 'app/other') + '/'], [str(tmp_path / 'out') + '/'], exclude=['current'], single_thread=True, remove=move, remove_force=move)
+	assert rc == 0 and 'leads elsewhere' not in capsys.readouterr().err and names(tmp_path / 'out') == ['o'] and names(tmp_path / 'app/1') == ['a']
+
+
 # ---- a source that lies in another
 
 @pytest.mark.parametrize('sources', [['src/a', 'src'], ['src', 'src/a'], ['src/a/', 'src']], ids=' '.join)

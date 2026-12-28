@@ -18640,10 +18640,13 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 							exclude=exclude,dest_image=dest_image,diff_file_list=diff_file_list,tar_diff_file_list=tar_diff_file_list,append_hash=append_hash_to_file_list,full_hash=full_hash,src_image_roots=src_image_roots)
 			raise _Finished("Exiting after comparing file list.")
 
-		# {each source that is a link typed as its folder: that folder}. (One is left out whole where an exclude names it, or by a path what it leads to.)
+		# {each source that is a link typed as its folder: that folder}. One is left out whole where an exclude names it, or by a path what it leads to, or
+		# where it leads into a source that is left out whole (runs/*/ -e r2/ with latest -> r2: those are the files of r2); nothing is asked of it then.
 		behind = {src: folder for src, folder in zip(src_paths, map(_folder_behind, src_paths)) if folder}
+		gone = [os.path.realpath(path) for path in _excluded_roots([src for src in src_paths if behind and exclude and not os.path.islink(os.path.abspath(src))], exclude)]
 		exclude = exclude.union(glob.escape(os.path.abspath(src)) + '/' for src, folder in behind.items()
-			if is_excluded(os.path.abspath(src), exclude) or is_excluded(folder, _paths(exclude)))
+			if is_excluded(os.path.abspath(src), exclude) or is_excluded(folder, _paths(exclude)) or any(_lies_in(root, folder) for root in gone))
+		left_whole = _excluded_roots(behind, exclude)
 
 		# Nothing below names a path through the working directory: sources and destinations are resolved, and one that needed
 		# it has already failed. Python 3.14 starts its workers through os.getcwd(), so a removed one would stop the first pool.
@@ -18815,7 +18818,7 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 						eprint(f'Destination clash: {path} failed to copy, and {why}')
 				_check_stop()
 			for src, folder in behind.items():
-				if _folder_behind(src) != folder:
+				if _folder_behind(src) != folder and src in src_paths and os.path.abspath(src) not in left_whole:
 					eprint(f'Copy failed: {src} led to {folder} when the run began, and leads elsewhere now: its copy may be of both; run again')
 			# A copy that reported errors is incomplete: removing the sources (a move) would lose what was not copied,
 			# and an unlisted source subtree would make its destination counterpart look extra.
