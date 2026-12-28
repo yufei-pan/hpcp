@@ -30,7 +30,7 @@ Check your scripts:
 - **A link below the destination that says something else than the source** (your own `out/shared -> /big/shared`, or `current` of the last release) stays while all that the copy's links need is behind it. Where something is missing, what the source has takes its place, a folder or the link, with all that the copy's links need; what it led to is not touched. 10.10 made a folder there with the missing file alone, and other links led nowhere until the next run. Name the folder as a source too (`hpcp app shared -d out/`) if it is to be a full copy.
 - **What `-lt` brings is copied as the sources are:** in parallel, and with `-fh`, `-enes` and `-v` where they are given.
 
-Also changed: a relative source that ends in `/..` is compared right with a stored list that it made itself, alone, an old list too ([limitations](docs/limitations.md#a-stored-list-of-a-source-that-ends-in-)); a new image that cannot be attached (a Mac has no `losetup`) leaves no empty file.
+Also changed: a relative source that ends in `/..` is compared right with a stored list that it made itself, alone, an old list too ([limitations](docs/limitations.md#a-stored-list-of-a-source-that-ends-in-) names the pairs and the old lists that are not); a new image that cannot be attached (a Mac has no `losetup`) leaves no empty file.
 
 ## Upgrading to 10.10 from 10.09
 
