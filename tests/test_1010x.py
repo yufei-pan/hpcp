@@ -475,11 +475,11 @@ def test_a_mirror_keeps_a_link_behind_which_something_was_missing(tmp_path, sour
 		assert not (tmp_path / 'out/app/extra').exists() and (tmp_path / 'out/shared/old').exists() is (sources != ['src/'])
 
 
-def test_a_link_of_the_destination_that_says_something_else_stays(tmp_path):
-	# (A folder took its place, and what is behind it was gone from there.)
+def test_a_link_of_the_destination_that_says_something_else_gives_way_where_something_is_missing(tmp_path):
+	# (A folder took its place in 10.10. It is made anew, as a link in a source is.)
 	_linked(tmp_path, [('src/a/l', '../b/z/f'), ('src/b/z', 'd'), ('out/b/z', '../elsewhere')], ['src/b/d/f', 'out/elsewhere/g'])
 	rc, output = run(['src/a', '-d', 'out/', '-lt'], tmp_path)
-	assert rc == 0 and (tmp_path / 'out/a/l').read_text() == 'src/b/d/f' and names(tmp_path / 'out') == ['a/l', 'b/z', 'elsewhere/f', 'elsewhere/g'], output[-2000:]
+	assert rc == 0 and (tmp_path / 'out/a/l').read_text() == 'src/b/d/f' and names(tmp_path / 'out') == ['a/l', 'b/d/f', 'b/z', 'elsewhere/g'] and os.readlink(str(tmp_path / 'out/b/z')) == 'd', output[-2000:]
 
 
 @pytest.mark.parametrize('links', [[('src/app/conf', '../shared/new')], [('src/app/d/conf', '../up'), ('src/app/up', '../shared/new')]], ids=['a-link', 'a-link-to-a-link'])

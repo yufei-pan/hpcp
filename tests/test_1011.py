@@ -52,12 +52,32 @@ def test_a_link_that_the_destination_has_already_stays_a_link(tmp_path):
 
 def test_a_link_on_the_way_that_is_in_no_source_comes_as_a_link(tmp_path):
 	# (A folder took its place, so a copy of `app` later ended with 162.)
-	_linked(tmp_path, [('app/current', 'releases/1'), ('bin/tool', '../app/current/bin/tool'), ('bin/far', '../data/in'), ('data', str(tmp_path / 'disk'))], ['app/releases/1/bin/tool', 'app/releases/1/more', 'disk/in'])
+	_linked(tmp_path, [('app/current', 'releases/1'), ('bin/tool', '../app/current/bin/tool')], ['app/releases/1/bin/tool', 'app/releases/1/more'])
 	for sources in (['bin'], ['bin'], ['app', 'bin']):
 		rc, output = run(sources + ['-d', 'out/', '-lt'], tmp_path)
-		assert rc == 0 and _says(tmp_path / 'out', 'app/current', 'data') == {'app/current': 'releases/1', 'data': str(tmp_path / 'disk')}, output[-2000:]
-		assert (tmp_path / 'out/bin/tool').read_text() == 'app/releases/1/bin/tool' and (tmp_path / 'out/bin/far').read_text() == 'disk/in'
+		assert rc == 0 and _says(tmp_path / 'out', 'app/current') == {'app/current': 'releases/1'} and (tmp_path / 'out/bin/tool').read_text() == 'app/releases/1/bin/tool', output[-2000:]
 	assert names(tmp_path / 'out/app') == ['current', 'releases/1/bin/tool', 'releases/1/more']
+
+
+@pytest.mark.parametrize('move', [[], ['-rm', '-rf']], ids=['copy', 'move'])
+def test_an_absolute_link_on_the_way_comes_as_a_folder(tmp_path, move):
+	# (The link leads back to the source: nothing was copied behind it, and after a move into which it led conf led nowhere, exit code 0. As the last step it is a link, like one inside a source.)
+	disk, inside = str(tmp_path / 'disk'), str(tmp_path / 'src/app/v1')
+	_linked(tmp_path, [('src/data', disk), ('src/now', inside), ('src/app/far', '../data/deep/in'), ('src/app/conf', '../now/conf.yml'), ('src/app/all', '../data')][:4 if move else 5], ['disk/deep/in', 'disk/other', 'src/app/v1/conf.yml'])
+	rc, output = run(['src/app', '-d', 'out/', '-lt'] + move, tmp_path)
+	assert rc == 0, output[-2000:]
+	os.rename(str(tmp_path / 'src'), str(tmp_path / 'gone'))
+	assert (tmp_path / 'out/app/conf').read_text() == 'src/app/v1/conf.yml' and (tmp_path / 'out/app/far').read_text() == 'disk/deep/in'
+	if move:
+		assert names(tmp_path / 'out/data') == ['deep/in'] and names(tmp_path / 'out/now') == ['conf.yml']
+
+
+def test_an_absolute_link_that_is_what_a_link_leads_to_stays_one(tmp_path):
+	os.makedirs(str(tmp_path / 'src/x'), 0o700)
+	_linked(tmp_path, [('src/x/set', str(tmp_path / 'disk')), ('src/app/data', '../x/set')], ['disk/a'])
+	rc, output = run(['src/app', '-d', 'out/', '-lt'], tmp_path)
+	assert rc == 0 and _says(tmp_path / 'out', 'x/set') == {'x/set': str(tmp_path / 'disk')} and names(tmp_path / 'out') == ['app/data', 'x/set'], output[-2000:]
+	assert (tmp_path / 'out/x').stat().st_mode & 0o777 == 0o700  # (0755: a folder made for such a link alone had the defaults)
 
 
 @pytest.mark.parametrize('seed', SEEDS[:3], ids=lambda seed: seed['PYTHONHASHSEED'])
@@ -112,28 +132,147 @@ def test_a_folder_that_a_link_leaves_again_is_made(tmp_path, flags):
 		assert names(tmp_path / 'out/tool') == ['bin/', 'lib/x'] and ('-nds' in flags or (tmp_path / 'out/tool/bin').stat().st_mode & 0o777 == 0o750)
 
 
-def test_the_destination_s_own_link_is_followed(tmp_path):
-	# (A folder took the place of `shared`, and what is behind it was gone from there: exit code 0.)
-	_linked(tmp_path, [('src/app/conf', '../shared/new'), ('out/shared', '../big/shared')], ['src/shared/new', 'big/shared/old'])
+@pytest.mark.parametrize('mirror', [[], ['-rme', '-rf']], ids=['copy', 'mirror'])
+def test_a_link_of_the_destination_s_own_stays_while_all_is_behind_it(tmp_path, mirror):
+	# (A mirror removed it, and conf led nowhere: exit code 0.)
+	_linked(tmp_path, [('src/app/conf', '../shared/old'), ('out/shared', 'big')], ['src/shared/old', 'out/big/old', 'other/x'])
+	rc, output = run(['src/app', 'other/', '-d', 'out/', '-lt'] + mirror, tmp_path)
+	assert rc == 0 and (tmp_path / 'out/app/conf').read_text() == 'out/big/old' and os.readlink(str(tmp_path / 'out/shared')) == 'big', output[-2000:]
+
+
+@pytest.mark.parametrize('mirror', [[], ['-rme', '-rf']], ids=['copy', 'mirror'])
+def test_a_link_of_the_destination_s_own_gives_way_to_a_folder_of_the_source_s(tmp_path, mirror):
+	# (Where something is missing behind it. It is not written through: 10.10 put a folder with that file alone in the link's place, and `old` led nowhere until the next run, exit code 0.)
+	_linked(tmp_path, [('src/app/a', '../shared/old'), ('src/app/conf', '../shared/new'), ('src/app/z', '../shared/old'), ('out/shared', '../big/shared')], ['src/shared/old', 'src/shared/new', 'src/shared/more', 'big/shared/old', 'other/x'])
+	for _ in range(2):
+		rc, output = run(['src/app', 'other/', '-d', 'out/', '-lt'] + mirror, tmp_path)
+		assert rc == 0 and [(tmp_path / 'out/app' / name).read_text() for name in ('a', 'conf', 'z')] == ['src/shared/old', 'src/shared/new', 'src/shared/old'], output[-2000:]
+		assert names(tmp_path / 'big') == ['shared/old'] and names(tmp_path / 'out/shared') == ['new', 'old']
+
+
+@pytest.mark.parametrize('mirror', [[], ['-rme', '-rf']], ids=['copy', 'mirror'])
+def test_a_link_on_the_way_moves_on_with_the_source_s(tmp_path, mirror):
+	# (The new file went into the old release; as root where the link is another user's: 162 at each run. A mirror removed `current`, and tool led nowhere: exit code 0.)
+	_linked(tmp_path, [('src/app/tool', '../rel/current/tool'), ('src/rel/current', 'v1')], ['src/rel/v1/tool', 'src/rel/v2/tool', 'src/rel/v2/new', 'other/x'])
+	command = ['src/app', 'other/', '-d', 'out/', '-lt'] + mirror
+	assert run(command, tmp_path)[0] == 0 and (tmp_path / 'out/app/tool').read_text() == 'src/rel/v1/tool'
+	os.remove(str(tmp_path / 'src/rel/current'))
+	os.symlink('v2', str(tmp_path / 'src/rel/current'))
+	rc, output = run(command, tmp_path)
+	assert rc == 0 and (tmp_path / 'out/app/tool').read_text() == 'src/rel/v1/tool', output[-2000:]  # (nothing is missing: taken as it is)
+	os.symlink('../rel/current/new', str(tmp_path / 'src/app/new'))
+	for _ in range(2):
+		rc, output = run(command, tmp_path)
+		assert rc == 0 and _says(tmp_path / 'out', 'rel/current') == {'rel/current': 'v2'}, output[-2000:]
+		assert [(tmp_path / 'out/app' / name).read_text() for name in ('tool', 'new')] == ['src/rel/v2/tool', 'src/rel/v2/new'] and not (tmp_path / 'out/rel/v1/new').exists()
+
+
+def test_nothing_is_put_behind_a_link_of_the_destination_s_own(tmp_path):
+	# (What the way ends at was there, and a link on the way was made where the destination's own link leads.)
+	_linked(tmp_path, [('src/app/l', '../rel/v1/conf'), ('src/rel/v1/conf', '../../shared/etc'), ('out/rel/v1', '../gone')], ['src/shared/etc/f', 'src/rel/v1/g', 'shared/etc/f'])
 	rc, output = run(['src/app', '-d', 'out/', '-lt'], tmp_path)
+	assert rc == 0 and (tmp_path / 'out/app/l/f').read_text() == 'src/shared/etc/f' and names(tmp_path / 'out') == ['app/l', 'rel/v1/conf', 'shared/etc/f'], output[-2000:]
+
+
+def test_beside_the_destination_no_link_is_replaced(tmp_path):
+	# (Only below what -d names is anything the copy's. What is missing goes where the link there leads, as in 10.10.)
+	_linked(tmp_path, [('src/app/conf', '../shared/new'), ('out/shared', '../big/shared')], ['src/shared/new', 'big/shared/old'])
+	rc, output = run(['src/app/', '-d', 'out/app/', '-lt'], tmp_path)
 	assert rc == 0 and (tmp_path / 'out/app/conf').read_text() == 'src/shared/new', output[-2000:]
 	assert names(tmp_path / 'big') == ['shared/new', 'shared/old'] and os.readlink(str(tmp_path / 'out/shared')) == '../big/shared'
 
 
-def test_a_root_run_does_not_follow_another_user_s_link_at_the_destination(tmp_path, reset_hpcp_globals, monkeypatch, capsys):
-	link = tmp_path / 'link'
-	link.symlink_to('there')
-	mine = os.lstat(str(link)).st_uid
-	monkeypatch.setattr(os, 'geteuid', lambda: 0)
-	assert hpcp._may_follow(str(link)) is (mine == 0) and hpcp._may_follow(str(tmp_path / 'none')) is True
-	monkeypatch.setattr(os, 'geteuid', lambda: 1000)
-	assert hpcp._may_follow(str(link)) is True
-	monkeypatch.undo()
-	monkeypatch.setattr(hpcp, '_may_follow', lambda link: False)
-	_linked(tmp_path, [('src/app/conf', '../shared/new'), ('out/shared', '../big/shared')], ['src/shared/new', 'big/shared/old'])
-	assert hpcp.hpcp([str(tmp_path / 'src/app')], [str(tmp_path / 'out') + '/'], link_tracking=True, single_thread=True) == 162
-	assert 'Failed to bring what a link leads to' in capsys.readouterr().err and names(tmp_path / 'big') == ['shared/old']
-	assert os.readlink(str(tmp_path / 'out/shared')) == '../big/shared' and os.readlink(str(tmp_path / 'out/app/conf')) == '../shared/new'
+@pytest.mark.parametrize('there', [[], ['big/a/b/l']], ids=['', 'a-file-of-its-name'])
+@pytest.mark.parametrize('flags', [['-nds'], ['-nds', '-s'], []], ids=lambda flags: ' '.join(flags) or 'plain')
+def test_the_place_of_a_link_goes_by_its_names(tmp_path, flags, there):
+	# (The destination has a link where the copy makes a folder: below a destination a place is looked up by its names, so that link is not the way to it.)
+	_linked(tmp_path, [('src/app/sub/l', '../../lib/x'), ('out/app/sub', '../../big/a/b')], ['src/lib/x', 'src/app/top', 'big/a/b/old'] + there)
+	rc, output = run(['src/app', '-d', 'out/', '-lt'] + flags, tmp_path)
+	assert rc == 0 and (tmp_path / 'out/app/sub/l').read_text() == 'src/lib/x', output[-2000:]
+	assert names(tmp_path / 'big') == ['a/b/l'] * bool(there) + ['a/b/old'] and names(tmp_path / 'out') == ['app/sub/l', 'app/top', 'lib/x']
+
+
+def test_a_folder_of_the_copy_that_is_a_link_by_now_leads_nothing_elsewhere(tmp_path, reset_hpcp_globals, monkeypatch):
+	# (The folder is a link by the time the links are looked at: nothing is written through it.)
+	_linked(tmp_path, [('src/app/l', '../lib/x')], ['src/lib/x', 'src/app/f', 'big/a/b/old'])
+	track = hpcp._track_links
+	def swapped(*args):
+		os.rename(str(tmp_path / 'out/app'), str(tmp_path / 'out/aside'))
+		os.symlink(str(tmp_path / 'big/a/b'), str(tmp_path / 'out/app'))
+		return track(*args)
+	monkeypatch.setattr(hpcp, '_track_links', swapped)
+	assert hpcp.hpcp([str(tmp_path / 'src/app')], [str(tmp_path / 'out') + '/'], link_tracking=True, single_thread=True) == 213
+	assert names(tmp_path / 'big') == ['a/b/old'] and (tmp_path / 'out/lib/x').read_text() == 'src/lib/x'
+
+
+@pytest.mark.parametrize('where', ['far', '../../far'], ids=['absolute', 'relative'])
+def test_a_link_of_another_source_does_not_choose_the_place(tmp_path, where):
+	# (Two sources whose folders have one name: a link of the second is not the way to a place of the first.)
+	_linked(tmp_path, [('one/app/l', '../lib/x/new'), ('two/lib/x', str(tmp_path / 'far') if where == 'far' else where)], ['one/lib/x/new', 'far/old'])
+	rc, output = run(['one/app', 'two/lib', '-d', 'out/', '-lt'], tmp_path)
+	assert rc == 162 and b'Failed to bring what a link leads to' in output and names(tmp_path / 'far') == ['old'], output[-2000:]
+
+
+@pytest.mark.parametrize('first', ['one', 'two'])
+def test_a_link_of_one_source_and_a_folder_of_the_other_on_the_way(tmp_path, first):
+	# (162, and one of the two led nowhere.)
+	_linked(tmp_path, [('one/a/l', '../lnk/f'), ('one/z/l', '../lnk/f'), ('one/lnk', 'dir1'), ('two/m/l', '../lnk/g')], ['one/dir1/f', 'two/lnk/g'])
+	rc, output = run(['one/a' if first == 'one' else 'one/z', 'two/m', '-d', 'out/', '-lt'], tmp_path)
+	assert rc == 0 and (tmp_path / 'out' / ('a' if first == 'one' else 'z') / 'l').read_text() == 'one/dir1/f' and (tmp_path / 'out/m/l').read_text() == 'two/lnk/g', output[-2000:]
+
+
+def test_parts_of_two_folders_of_one_name_go_into_one(tmp_path):
+	# (162: "p/shared/2 has its place", which there is not.)
+	_linked(tmp_path, [('p/a/x', '../shared'), ('q/b/y', '../shared/2')], ['p/shared/1', 'q/shared/2', 'q/shared/3'])
+	rc, output = run(['p/a', 'q/b', '-d', 'out/', '-lt'], tmp_path)
+	assert rc == 0 and names(tmp_path / 'out') == ['a/x', 'b/y', 'shared/1', 'shared/2'], output[-2000:]
+
+
+@pytest.mark.parametrize('kind', ['file', 'folder', 'part'])
+def test_two_sites_with_the_same_shared_thing(tmp_path, kind):
+	# (162 for the second, though what is there is what it wants. A file more in one of the two folders, and it is not.)
+	for site in ('one', 'two'):
+		_linked(tmp_path, [(site + '/' + site[0] + 'app/l', '../shared' + '/conf' * (kind == 'file')), (site + '/shared/cur', 'conf')], [])
+		write(tmp_path / site / 'shared/conf', 'same')
+	rc, output = run(['one/oapp', 'two/tapp', '-d', 'out/', '-lt'], tmp_path)
+	assert rc == 0 and (tmp_path / 'out/tapp/l' / ('conf' * (kind != 'file'))).read_text() == 'same', output[-2000:]
+	if kind == 'part':
+		write(tmp_path / 'two/shared/more', 'more')
+		rc, output = run(['one/oapp', 'two/tapp', '-d', 'new/', '-lt'], tmp_path)
+		assert rc == 162 and b'which another link leads to, has its place' in output, output[-2000:]
+
+
+def test_two_links_of_one_place_that_say_two_things(tmp_path):
+	# (The second took the place of the first, which gave the file of the other source then: exit code 0.)
+	_linked(tmp_path, [('one/app/l', '../cur/f'), ('one/cur', 'v1'), ('two/lib/l', '../cur/f'), ('two/cur', 'v2')], ['one/v1/f', 'two/v2/f'])
+	rc, output = run(['one/app', 'two/lib', '-d', 'out/', '-lt'], tmp_path)
+	assert rc == 162 and b'which another link leads to, has its place' in output and (tmp_path / 'out/app/l').read_text() == 'one/v1/f', output[-2000:]
+
+
+def test_a_mirror_keeps_the_folder_that_a_way_leaves_again(tmp_path):
+	# (At every second run it was removed, and x led nowhere: exit code 0.)
+	_linked(tmp_path, [('src/app/x', '../tool/bin/../lib/x')], ['src/tool/bin/run', 'src/tool/lib/x', 'other/b'])
+	for _ in range(3):
+		rc, output = run(['src/app', 'other/', '-d', 'out/', '-lt', '-rme', '-rf'], tmp_path)
+		assert rc == 0 and (tmp_path / 'out/app/x').read_text() == 'src/tool/lib/x', output[-2000:]
+
+
+def test_what_links_bring_goes_where_there_is_room_for_all_of_it(tmp_path, reset_hpcp_globals, monkeypatch):
+	# (Each was held against the same free space: 190, and the second destination stayed empty.)
+	_linked(tmp_path, [('src/app/l{}'.format(i), '../shared/{}'.format(i)) for i in range(5)], ['src/shared/{}'.format(i) for i in range(5)])
+	room = {'one': 2 * hpcp._allocated_size(os.lstat(str(tmp_path / 'src/shared/0'))), 'two': 1 << 30}
+	monkeypatch.setattr(hpcp, 'get_free_space_bytes', lambda path, reserved=False: room['one' if '/one' in path else 'two'])
+	assert hpcp.hpcp([str(tmp_path / 'src/app')], [str(tmp_path / 'one') + '/', str(tmp_path / 'two') + '/'], link_tracking=True, single_thread=True) == 0
+	assert [names(tmp_path / dest / 'shared') for dest in ('one', 'two')] == [['0', '1'], ['2', '3', '4']]
+
+
+def test_folders_that_many_links_leave_are_noted_once(tmp_path, reset_hpcp_globals):
+	# (Each was held again for each link: it is held once.)
+	top = tmp_path.resolve()
+	_linked(top, [('src/app/l{}'.format(i), '../far/' + 'd/../' * 150 + 'f') for i in range(30)], ['src/far/f', 'src/far/d/g'])
+	assert len(hpcp._follow(str(top / 'src/app/l0'), str(top / 'out/app/l0'), hpcp._text_at, hpcp._text_at)[2]) == 3
+	jobs, keep, asked = hpcp._track_links([(str(top / 'src/app' / 'l{}'.format(i)), [str(top / 'out/app' / 'l{}'.format(i))]) for i in range(30)], None, True, None, None)
+	assert len(jobs) == len(asked) == 30 and len(keep) == 60 and names(top / 'out/far') == ['d/', 'f']
 
 
 def test_two_links_that_want_two_things_in_one_place_say_so(tmp_path):
@@ -166,6 +305,29 @@ def test_a_link_costs_a_few_looks(tmp_path, monkeypatch, reset_hpcp_globals):
 	assert len(hpcp._track_links([(link, places) for link, places in links.items()], None, True, None, None)[0]) == 200
 	assert len(looks) < 5 * 200, len(looks)  # (the link, its place, what it leads to and its place; and the few folders on the way)
 	assert len(os.listdir(str(tmp_path / 'out/shared/deep'))) == 200
+
+
+def test_a_run_that_is_stopped_leaves_one_folder_begun(tmp_path, monkeypatch, reset_hpcp_globals):
+	# (All folders that links lead to were made before the first file went in, and the next run took each for whole: exit code 0, and nearly all was missing.)
+	_linked(tmp_path, [('src/app/' + name, '../data/' + name) for name in 'abcd'], ['src/data/{}/in/f'.format(name) for name in 'abcd'])
+	real = hpcp.copy_file
+	def copy_file(src, *args, **how):
+		if '/data/b/' in src:
+			raise KeyboardInterrupt
+		return real(src, *args, **how)
+	monkeypatch.setattr(hpcp, 'copy_file', copy_file)
+	assert hpcp.hpcp([str(tmp_path / 'src/app')], [str(tmp_path / 'out') + '/'], link_tracking=True, single_thread=True) == 130
+	monkeypatch.undo()
+	rc, output = run(['src/app', '-d', 'out/', '-lt'], tmp_path)
+	assert rc == 0 and names(tmp_path / 'out/data') == ['a/in/f', 'b/in/', 'c/in/f', 'd/in/f'], output[-2000:]
+
+
+@pytest.mark.parametrize('move', [[], ['-rm', '-rf']], ids=['copy', 'move'])
+def test_an_exclude_of_all_that_a_linked_folder_holds_is_no_error(tmp_path, move):
+	# (162 at each run, 212 for a move.)
+	_linked(tmp_path, [('src/app/current', '../shared')], ['src/shared/new', 'src/app/a'])
+	rc, output = run(['src/app', '-d', 'out/', '-lt', '-e', str(tmp_path / 'src/shared/*')] + move, tmp_path)
+	assert rc == 0 and names(tmp_path / 'out') == ['app/a', 'app/current', 'shared/'] and (tmp_path / 'out/app/current').is_dir(), output[-2000:]
 
 
 # ---- a source that is a link to a folder, with a slash behind it

@@ -34,6 +34,8 @@ def walk(fs, path, root):
 		if part == '..':
 			if here == '':
 				return '..', met  # (out of the world: what is there nobody looks at)
+			if fs.get(here, ('x',))[0] != 'd':
+				return None, met  # (x/.. of a file is nowhere)
 			here = os.path.dirname(here)
 			continue
 		if fs.get(here, ('x',))[0] != 'd':
@@ -95,6 +97,11 @@ def judge(before, after, sources, dests, flags, root, rc, says):
 			if before[full][0] == 'l':
 				jobs.append((full, at, True))
 	flaws, allowed, done = [], set(mine), set()
+	# notes: what is right by the words above, and an operator may still want to know of. rooms: the destinations. needy: the places on the way of each link that led nowhere, had the copy's own links alone been made
+	notes, needy, rooms = [], set(), [named(before, d.rstrip('/'), root) for d in dests]
+	brought, back = set(), []  # (what comes in a folder that a link leads to: its links are links as those of a source)
+	virtual = dict(before)
+	virtual.update((p, after[p]) for p in mine if p in after)
 	def flaw(kind, link, *more):
 		flaws.append((kind, link) + more)
 	while jobs:
@@ -118,6 +125,9 @@ def judge(before, after, sources, dests, flags, root, rc, says):
 			continue
 		good, why = False, []
 		for p in there:
+			if walk(virtual, p, root)[0] is None:
+				needy.update(walk(after, p, root)[1])
+		for p in there:
 			got, met = walk(after, p, root)
 			allowed.update(met)
 			if got is None and '-rm' in flags and walk(dict(before, **after), p, root)[0] == want:
@@ -127,12 +137,19 @@ def judge(before, after, sources, dests, flags, root, rc, says):
 				why.append('DEAD')
 				continue
 			if got in (want, '..'):
+				# (The source's own. Right where the link itself leads there, or what was there before; not where an absolute link does that this run put on the way by itself.)
+				new = [m for m in met if m not in before and m not in mine and after.get(m, ('x',))[0] == 'l']
 				good = True
+				if got == want and new:
+					notes.append(('BACK', p))
+					back += [(link, p, m) for m in new if after[m][1].startswith('/') and walk(after, m, root)[0] != got]
 				continue
-			if own.get(got, want) != want or got in before and got not in own:
+			if own.get(got, want) != want or before.get(got, ('l',))[0] != 'l' and got not in own:  # (a link that was there is gone: what is there now has come)
 				# It is another source's place, or it was there (taken as it is).
 				if got in own or before[got][0] == before[want][0]:
 					good = True
+					if got not in own and any(a in before and before[a][0] == 'f' and before[a][1].startswith('s/') and before[a] != before[b] for a, b in ((got, want), *((got + '/' + r, want + '/' + r) for r in below(before, want))) if before[b][0] == 'f'):
+						notes.append(('STALE', p, got))
 				else:
 					why.append('KIND')
 				continue
@@ -148,6 +165,7 @@ def judge(before, after, sources, dests, flags, root, rc, says):
 			lacks = [rel for rel in below(before, want) if not left_out(rel) and after.get(got + '/' + rel if got else rel, ('x',)) != before[want + '/' + rel]
 				and not (got + '/' + rel in before or any(got + '/' + part in before and before[got + '/' + part][0] != 'd' for part in parents(rel)))]
 			allowed.update(got + '/' + rel for rel in below(before, want))
+			brought.update(got + '/' + rel for rel in below(before, want))
 			if lacks and not (len(dests) > 1 and (want in own.values() or any(o == want or want.startswith(o + '/') or o.startswith(want + '/') for o in own.values()))):
 				why.append('PART ' + ' '.join(sorted(lacks)[:3]))
 				continue
@@ -157,6 +175,9 @@ def judge(before, after, sources, dests, flags, root, rc, says):
 					jobs.append((want + '/' + rel, [got + '/' + rel], False))
 		if not good:
 			flaw(why[0].split()[0], link, there, ' | '.join(why))
+	for link, p, m in back:
+		if m not in brought:
+			flaw('BACK', link, p, m)
 	# Links that were at the destination, and what else has changed
 	rme = '-rme' in flags
 	tops = [p for s, ps in lands if before[s][0] == 'd' for p in ps]
@@ -172,7 +193,11 @@ def judge(before, after, sources, dests, flags, root, rc, says):
 			continue
 		if rme and p not in after and any(p.startswith(t + '/') for t in tops):
 			continue
-		flaw('LINKGONE' if entry[0] == 'l' else 'CHANGED', p)
+		# (Below a named destination what stands in the way of a part of the copy is replaced by it; where nothing was missing nothing is.)
+		if entry[0] == 'l' and p in needy and any(p.startswith(r + '/') for r in rooms):
+			notes.append(('RELINKED' if after.get(p, ('x',))[0] == 'l' else 'REPLACED', p))
+			continue
+		flaw(('RELINKED' if after.get(p, ('x',))[0] == 'l' else 'LINKGONE') if entry[0] == 'l' else 'CHANGED', p)
 	for p, entry in after.items():
 		if p in before or p == 's' or p.startswith('s/') or p.startswith('o/'):
 			continue
@@ -191,10 +216,11 @@ def judge(before, after, sources, dests, flags, root, rc, says):
 			base = os.path.dirname(p)
 			for rel in below(before, up):
 				q = base + '/' + rel
-				if before[up + '/' + rel][0] == 'l' and after.get(q) == ('d',) and q not in before:
+				if before[up + '/' + rel][0] == 'l' and after.get(q) == ('d',) and q not in before and not before[up + '/' + rel][1].startswith('/') and not any(
+						before.get(os.path.dirname(other) + '/' + rel, ('x',))[0] == 'd' for other, _ in lands if '/' in other):
 					flaw('FOLDER', up + '/' + rel, q)
-	unsaid = [f for f in flaws if f[0] in ('SOURCE', 'CHANGED', 'LINKGONE', 'STRAY', 'WAYDEAD', 'FOLDER') or rc and f[1] not in says]
-	return flaws, unsaid
+	unsaid = [f for f in flaws if f[0] in ('SOURCE', 'CHANGED', 'LINKGONE', 'RELINKED', 'STRAY', 'WAYDEAD', 'FOLDER') or rc and f[1] not in says]
+	return flaws, unsaid, notes
 
 def parents(rel):
 	while '/' in rel:
@@ -203,7 +229,7 @@ def parents(rel):
 
 # ---- the trees
 
-FOLDERS = ['s/app', 's/app/etc', 's/app/bin', 's/shared', 's/shared/etc', 's/rel/v1', 's/rel/v1/etc', 's/rel/v2', 's/lib', 's/usr/lib', 's/usr/bin', 'o/far', 'o/far/x/y']
+FOLDERS = ['s/app', 's/app/etc', 's/app/bin', 's/shared', 's/shared/etc', 's/rel/v1', 's/rel/v1/etc', 's/rel/v2', 's/lib', 's/usr/lib', 's/usr/bin', 'o/far', 'o/far/x/y']  # (each with files)
 
 class World:
 	def __init__(self, seed, root):
@@ -225,7 +251,7 @@ class World:
 		draw = self.draw
 		for _ in range(number):
 			self.count += 1
-			folder = draw.choice(FOLDERS[:3] * 4 + FOLDERS)
+			folder = draw.choice(FOLDERS[:3] * 4 + FOLDERS + ['s/app/on'] * 2 + ['s/shared/on'])  # (the last hold links alone)
 			name = '%s/%s%s%d' % (folder, draw.choice(['a', 'cur', 'l', 'z']), tag, self.count)
 			roll = draw.random()
 			if roll < .05:
@@ -256,16 +282,28 @@ class World:
 			for n in ['f', 'g', 'h'][:draw.randint(1, 3)]:
 				self.write(f + '/' + n)
 		for name, text in (('s/lib64', 'usr/lib'), ('s/usr/lib64', 'lib'), ('s/app/current', '../rel/v1'), ('s/rel/v1/conf', '../../shared/etc'), ('s/app/data', '../shared'), ('s/app/conf', 'current/etc'),
-				('s/rel/stable', 'v1'), ('s/now', 'app'), ('s/shared/far', '../../o/far')):
+				('s/rel/stable', 'v1'), ('s/now', 'app'), ('s/shared/far', '../../o/far'), ('s/abs', self.root + '/s/shared')):
 			if draw.random() < .35:
 				self.link(name, text)
 		self.grow(draw.randint(1, 6))
+		self.owners()
+	def owners(self):
+		"""A run by root: what the sources hold is a user's, and a link at the destination is root's, that user's or another's."""
+		if os.geteuid():
+			return
+		for top in ('s', 'o', 't'):
+			for path, dirs, files in os.walk(self.real(top)):
+				for p in [path] + [os.path.join(path, n) for n in dirs + files]:
+					uid = 1000 if top != 't' else self.draw.choice([0, 1000, 1001]) if os.path.islink(p) else 0
+					if top != 't' or os.path.islink(p) and os.lstat(p).st_uid == 0:
+						os.lchown(p, uid, uid)
 	def option(self):
 		draw = self.draw
-		sources = draw.choice([['s/app'], ['s/app'], ['s/app'], ['s/app/'], ['s/app/'], ['s/'], ['s/app', 's/shared'], ['s/app', 's/rel'], ['s/app/etc', 's/app/bin'], ['s/rel/v1', 's/usr'], ['s'], ['s/shared/', 's/app/etc'], ['s/app/etc/']])
+		sources = draw.choice([['s/app'], ['s/app'], ['s/app'], ['s/app/'], ['s/app/'], ['s/'], ['s/app', 's/shared'], ['s/app', 's/rel'], ['s/app/etc', 's/app/bin'], ['s/rel/v1', 's/usr'], ['s'], ['s/shared/', 's/app/etc'], ['s/app/etc/'],
+			['s/shared/', 's/app'], ['s/usr/', 's/app/on'] if os.path.isdir(self.real('s/app/on')) else ['s/usr/', 's/app/bin'], ['s/app/etc', 's/rel/v1/etc'], ['s/app/bin', 's/usr/bin', 's/shared/etc']])
 		if draw.random() < .05 and self.links:
 			sources = [draw.choice(self.links)]
-		flags = draw.choice([[], [], [], [], [], ['-rme', '-rf'], ['-rme', '-rf'], ['-nds'], ['-co'], ['-rm', '-rf'], ['-e', 'shared'], ['-e', 'g'], ['-e', 'rel'], ['-j', '2']])
+		flags = draw.choice([[], [], [], [], [], ['-rme', '-rf'], ['-rme', '-rf'], ['-rme', '-rf'], ['-nds'], ['-nds'], ['-co'], ['-rm', '-rf'], ['-rm', '-rf'], ['-e', 'shared'], ['-e', 'g'], ['-e', 'rel'], ['-j', '2']])
 		if '-j' not in flags:
 			flags = flags + ['-s']
 		kind = draw.choice(['fresh', 'fresh', 'plain', 'plain', 'plain', 'link', 'link', 'link2', 'deep', 'two', 'two-rds', 'two-link', 'inside'])
@@ -301,12 +339,12 @@ class World:
 					except OSError:
 						pass
 			if what in ('links', 'both'):
-				l = draw.choice(['lib64', 'usr/lib64', 'rel/stable', 'shared', 'usr', 'app/current', 'rel'])
+				l = draw.choice(['lib64', 'usr/lib64', 'rel/stable', 'shared', 'shared', 'usr', 'app/current', 'rel', 'app/on', 'on', 'app/etc', 'etc', 'rel/v1', 'lib', 'abs'])
 				p = self.real(top + '/' + l)
 				if not os.path.lexists(p):
 					try:
 						os.makedirs(os.path.dirname(p), exist_ok=True)
-						aim = draw.choice(['mine', 'rel/v1', 'usr/lib', 'big', 'gone'])
+						aim = draw.choice(['mine', 'rel/v1', 'rel/v2', 'usr/lib', 'big', 'gone', '../else/deep'])
 						if aim != 'gone':
 							os.makedirs(self.real(top + '/' + aim), exist_ok=True)
 						os.symlink(os.path.relpath(self.real(top + '/' + aim), os.path.dirname(p)), p)
@@ -315,7 +353,7 @@ class World:
 		return what
 	def change(self):
 		draw = self.draw
-		what = draw.choice(['same', 'files', 'links', 'both', 'retarget'])
+		what = draw.choice(['same', 'files', 'links', 'both', 'retarget', 'retarget', 'swap'])
 		if what in ('files', 'both'):
 			for f in draw.sample(FOLDERS, 4):
 				if os.path.isdir(self.real(f)):
@@ -328,11 +366,26 @@ class World:
 				os.remove(self.real(l))
 				self.links.remove(l)
 				self.link(l, os.path.relpath(draw.choice(['s/rel/v2', 's/shared/f', 's/usr/lib']), os.path.dirname(l)))
+		if what == 'swap':  # (a link becomes a folder, or a folder a link)
+			found = [l for l in self.links if os.path.islink(self.real(l)) and os.path.isdir(self.real(l))]
+			if found and draw.random() < .6:
+				l = draw.choice(found)
+				os.remove(self.real(l))
+				self.links.remove(l)
+				self.write(l + '/f')
+				self.write(l + '/new')
+			else:
+				f = draw.choice(['s/shared/etc', 's/rel/v1/etc', 's/app/etc', 's/lib', 's/usr/bin'])
+				if os.path.isdir(self.real(f)) and not os.path.islink(self.real(f)):
+					os.rename(self.real(f), self.real(f) + '.d')
+					self.links = [f + '.d' + l[len(f):] if l.startswith(f + '/') else l for l in self.links]
+					self.link(f, os.path.basename(f) + '.d')
 		return what
 
-def one(root, seed, run, olds=()):
+def one(root, seed, run, olds=(), stop=False):
 	"""[(stage, kind, what the destination had or what changed, exit code, flaws, those that nothing said, lines of the output, the words of the command, the links, what is new)]
-	of the tree of this seed in the new folder root, copied twice by run(argv, root): (exit code, output). olds: other forms of run, one of which can make the first copy."""
+	of the tree of this seed in the new folder root, copied twice by run(argv, root): (exit code, output). olds: other forms of run, one of which can make the first copy.
+	stop: each copy is stopped at one of its first files (run's third argument) and then made again."""
 	top, root = root, os.path.join(root, '1/2/3')  # (some links lead out of it)
 	os.makedirs(root)
 	told = []
@@ -343,30 +396,40 @@ def one(root, seed, run, olds=()):
 		if not all(os.path.lexists(world.real(s.rstrip('/'))) for s in sources):
 			return told
 		old = world.old(dests, kind)
+		world.owners()
 		by = world.draw.choice([None] * 3 + [0, 1])  # (who makes the first copy)
 		first = olds[by] if olds and by is not None else None
 		argv = sources + [a for d in dests for a in ('-d', d)] + ['-lt'] + flags + (['-rds'] if kind == 'two-rds' else [])
 		for stage in (1, 2):
 			what = old if stage == 1 else world.change()
-			if any(not os.path.lexists(world.real(s.rstrip('/'))) for s in sources):
+			world.owners()
+			after_files = world.draw.randint(1, 12)
+			if any(not os.path.lexists(world.real(s.rstrip('/'))) or s.endswith('/') and os.path.islink(world.real(s[:-1])) for s in sources):
 				break
 			before = snap(root)
+			if any(s.rstrip('/') not in before for s in sources):
+				break  # (it lies behind a link by now)
+			if stop and '-s' in flags:
+				(first if first and stage == 1 else run)(argv, root, after_files)
 			rc, says = (first if first and stage == 1 else run)(argv, root)
 			after = snap(root)
 			says = says.decode(errors='replace').replace('\r', '\n')
 			if first and stage == 1:
 				continue
-			flaws, unsaid = judge(before, after, sources, dests, flags, root, rc, says)
+			flaws, unsaid, notes = judge(before, after, sources, dests, flags, root, rc, says)
 			told.append((stage, kind + (' first' if stage == 1 else ' upgrade' if first else ' rerun'), what, rc, flaws, unsaid,
 				[l[:300] for l in says.split('\n') if any(w in l for w in ('Failed', 'was a link', 'Traceback', 'rror', 'Note', 'clash', 'replaced', 'excluded'))][:8], argv,
-				{k: v[1] for k, v in before.items() if v[0] == 'l'}, sorted(k + ('->' + v[1] if v[0] == 'l' else '/' if v[0] == 'd' else '') for k, v in after.items() if not k.startswith(('s/', 'o/')) and k not in before)))
+				{k: v[1] for k, v in before.items() if v[0] == 'l'}, sorted(k + ('->' + v[1] if v[0] == 'l' else '/' if v[0] == 'd' else '') for k, v in after.items() if not k.startswith(('s/', 'o/')) and k not in before), notes))
 	finally:
 		shutil.rmtree(top, ignore_errors=True)
 	return told
 
 def verdict(entry):
-	'''right; silent (exit code 0, and it is not so); said; unsaid (another exit code, but not which link, or something else has changed); false (another exit code, and all is right).'''
+	'''right; folder (exit code 0, and all that is not so is a folder where the source has a link that is no part of the copy); silent (exit code 0, and it is not so); said; unsaid (another exit code, but not
+	which link, or something else has changed); false (another exit code, and all is right).'''
 	rc, flaws, unsaid = entry[3:6]
+	if not rc and flaws and all(f[0] == 'FOLDER' for f in flaws):
+		return 'folder'
 	if unsaid:
 		return 'unsaid' if rc else 'silent'
 	if flaws:

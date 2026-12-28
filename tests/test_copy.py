@@ -615,7 +615,7 @@ def test_link_tracking_honours_absolute_excludes_inside_the_tracked_tree(tmp_pat
 
 
 def test_a_link_through_an_absolute_one_and_dotdot_goes_where_the_kernel_goes(tmp_tree, hpcp_mod, reset_hpcp_globals, require_linux):
-	"""src/l -> sub/../t with sub an absolute link: the kernel reaches elsewhere/t from both, the spelling says src/t. sub comes along."""
+	"""src/l -> sub/../t with sub an absolute link: the kernel reaches elsewhere/t, the spelling says src/t. The copy leads to a copy of it, through a folder sub."""
 	elsewhere = tmp_tree.root / 'elsewhere'
 	(elsewhere / 'deep').mkdir(parents=True)
 	(elsewhere / 't').write_text('kernel target')
@@ -624,8 +624,8 @@ def test_a_link_through_an_absolute_one_and_dotdot_goes_where_the_kernel_goes(tm
 	link = tmp_tree.add_symlink('l', 'sub/../t')
 	hpcp_mod.create_sym_links({link: [str(tmp_tree.dst / 'l')]}, link_tracking=True)
 	assert os.readlink(tmp_tree.dst / 'l') == 'sub/../t' and (tmp_tree.dst / 'l').read_text() == 'kernel target'
-	assert os.readlink(tmp_tree.dst / 'sub') == str(elsewhere / 'deep')
-	assert not (tmp_tree.dst / 't').exists()
+	assert not (tmp_tree.dst / 'sub').is_symlink() and os.listdir(str(tmp_tree.dst / 'sub')) == []
+	assert (tmp_tree.dst / 't').read_text() == 'kernel target'
 
 
 def _refuse_chown(hpcp_mod, monkeypatch):

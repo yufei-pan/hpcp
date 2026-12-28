@@ -3742,20 +3742,6 @@ def is_device(path):
 #%% -- Symbolic Links --
 _LINKS_HAVE_KINDS = os.name == 'nt'  # a link to a directory is made as one (os.symlink's target_is_directory)
 
-def _sync_parents(source, landings):
-	"""-lt: the directories on the way to landings, where source, a link's target, is copied to, that are missing there, as a listed source's are given
-	(_sync_implied_parents): by the names that source has there too, each with its source's owner, mode and xattrs. Returns the finish's records (finish_directories)."""
-	records = []
-	for landing in landings:
-		missing = []
-		above, below = os.path.dirname(source), os.path.dirname(landing)
-		while not os.path.lexists(below) and os.path.basename(above) == os.path.basename(below):
-			missing.append((above, below))
-			above, below = os.path.dirname(above), os.path.dirname(below)
-		for above, below in reversed(missing):
-			records += _sync_directory(os.path.realpath(above) if os.path.islink(above) else above, [below])[3]
-	return records
-
 def _settle_link(base, name, src, st, text=None):
 	"""Give the link at name in base (the door's result for its directory: _at) the owner and group (as cp -a keeps them,
 	_chown_like_cp), the SELinux label and the times of its source (src, st its lstat), each only where it differs, on Linux with /proc:
@@ -3788,13 +3774,12 @@ def _text_at(path):
 	except OSError:
 		return None
 
-def _follow(link, place, text_at, text_there):
-	"""(what link leads to, what its copy at place leads to, [(each link on the way, its place)], [(each folder that a '..' leaves, its place)] where nothing is there yet): followed one step at a time, as the kernel goes, with the same step taken
-	from place. Both lie in real folders, and so does what each step gives, so '..' is the folder above it on both sides. text_at and text_there say what is at a path of the
-	source and of the destination (_text_at). A link on the way that the destination has too, or has nothing in the place of (its copy comes there), is followed on both sides.
-	Else each side goes its own way: into the destination's own folder, or where its own link leads. None: that is nowhere, or a link of another user's for a run by root."""
-	here, there, left, met, text, hops = os.path.dirname(link), os.path.dirname(place), [], [], text_at(link), 0
-	passed, now = [], None
+def _follow(link, place, text_at, text_there, own_end=None):
+	"""Follow link at the source one step at a time, as the kernel goes, and take each step from place at the destination too: (what link leads to, the place of that, {the place of each step: what the
+	source has for it}, {each link of the destination's that leads elsewhere than the source goes: what the source has in its place}); None past 40 links. Both lie in real folders, and so does what each
+	step gives, so '..' is the folder above it on both sides. text_at and text_there say what is at a path of the source, and what will be at one of the destination (_text_at); own_end follows such a link there.
+	A link of the source's that is there too, or has nothing in its place, is followed on both sides: it comes. But not an absolute one on the way, which leads back to the source: a folder comes in its place."""
+	here, there, left, steps, others, text, hops = os.path.dirname(link), os.path.dirname(place), [], {}, {}, text_at(link), 0
 	while text or left:
 		if text:
 			hops += 1
@@ -3807,39 +3792,39 @@ def _follow(link, place, text_at, text_there):
 			continue
 		part = left.pop()
 		if part == os.pardir:
-			if now == '':
-				passed.append((here, there))
-			here, there, now = os.path.dirname(here), os.path.dirname(there), None
+			here, there = os.path.dirname(here), os.path.dirname(there)
 			continue
 		at, to = os.path.join(here, part), os.path.join(there, part)
 		text, now = text_at(at), text_there(to)
+		if text and left and os.path.isabs(text) and now != text:
+			at, text = os.path.realpath(at), None
 		if text and now in (text, ''):
-			met.append((at, to))
+			steps[to] = at
 			continue
 		if now:
-			own = _follow(to, to, text_there, text_there)
-			if own is None or not all(map(_may_follow, [to] + [link for link, _ in own[2]])):
+			others[to] = at
+			end = own_end(to) if own_end else _follow(to, to, text_there, text_there)
+			if end is None:
 				return None
-			to = own[1]
+			others.update(dict.fromkeys(way for way in end[2] if text_there(way)))
+			to = end[1]
 		here, there, text = os.path.realpath(at) if text else at, to, None
-	return here, there, met, passed
-
-def _may_follow(link):
-	"""Whether this run follows link, one of the destination's own, to write what is missing behind it: not as root where it is another user's, who would choose the place."""
-	try:
-		return os.name != 'posix' or os.geteuid() != 0 or os.lstat(link).st_uid == 0
-	except OSError:
-		return True  # (not there yet: this run makes it)
+		steps[there] = here
+	return here, there, steps, others
 
 def _track_links(links, exclude, tracking, copier, dir_records):
 	"""For create_sym_links, of links, [(link, its places)]: [(link, its places, the one of them from which it leads to its target, or '')], what it makes; what -rme keeps for
 	them; and [(link, its target, its places)], what has to be so at the end. With tracking (-lt) what they lead to is copied first where the destination lacks it, and each
-	link on the way there is among those to make. All is looked at before the first copy: a folder that is there is taken for whole, and one that this run begins is not."""
+	link on the way there is among those to make. All is looked at before the first copy: a folder that is there is taken for whole, and one that this run begins is not.
+	Below a named destination no link of its own is written through, as in any copy: it stays while all that the copy's links need is behind it, else what the source has comes in its place."""
+	def left_out(path, above, directory=False):
+		"""Whether an exclude names path, or a folder on the way to it from where above lies too."""
+		stop = os.path.commonpath([path, above]) if os.path.splitdrive(path)[0] == os.path.splitdrive(above)[0] else None  # (on Windows a link can lead to another drive)
+		return _excluded_or_below(path, exclude, stop=stop, directory=directory)
 	def named(link):
 		"""Whether an exclude names what link leads to, by the words of the link."""
-		above = os.path.dirname(os.path.abspath(link))
-		path = os.path.normpath(os.path.join(above, _text_at(link) or ''))
-		return _excluded_or_below(path, exclude, stop=os.path.commonpath([path, above]))
+		above, text = os.path.dirname(os.path.abspath(link)), _text_at(link) or ''
+		return left_out(os.path.normpath(os.path.join(above, text)), above)
 	plain = set() if tracking else {link for link, places in links if len(places) == 1 and not named(link)}  # (nothing is asked for these)
 	if len(plain) == len(links):
 		return [(link, places, '') for link, places in links], set(), []
@@ -3851,118 +3836,171 @@ def _track_links(links, exclude, tracking, copier, dir_records):
 	roots = sorted(((os.path.realpath(root), root) for root in NAMED_DESTS), key=lambda pair: len(pair[0]), reverse=True)
 	def names(path):
 		return [_below(root, _path_below(path, real)) for real, root in roots if _lies_in(real, path)] or [path]
-	made, missing, queue, looked, asked = {}, {}, list(links), [], []  # (made: {place: what the link says that this run makes there})
+	@functools.lru_cache(maxsize=1 << 16)
+	def home(above):
+		"""The real folder that links go into: below a named destination by its names alone, as the door makes it (_dest_directory)."""
+		root = _named_root(above)
+		return _below(folder(root), _path_below(above, root)) if root else folder(above)
+	def own(to):
+		"""Whether a link at to is one of a named destination's own, below it: not one that this run makes, nor one beside the destinations."""
+		return to not in made and to not in plan and any(_lies_in(root, to) for root, _ in roots)
+	def spot(place):
+		return os.path.join(home(os.path.dirname(place)), os.path.basename(place))
+	# What this run puts at the destination beside the copy's files and folders. made: {place: what a link of the copy, or of a folder that is brought, says}; plan: {place: the source's link, folder or file
+	# on the way of one}; whole: {those that come with all that they hold: (what the source has, its name there, the link that leads to it, how many files and folders)}
+	made, plan, whole = {}, {}, {}
+	chosen, asked, keep, used, given = {}, {}, set(), set(), Counter()
+	queue, through = list(links), {}  # (through: {a link of the destination's own: those of queue that lead through it})
 	def text_there(path):
-		return made.get(path) or text_at(path)
+		if path in made:
+			return made[path]
+		if path in plan:
+			return text_at(plan[path])
+		above = os.path.dirname(path)
+		return text_at(path) if folder(above) == above else ''  # (else a link stands in the way, and a folder takes its place)
+	ended = functools.lru_cache(maxsize=1 << 16)(lambda to, _: _follow(to, to, text_there, text_there))
+	def own_end(to):
+		return ended(to, len(made) + len(plan))  # (once for all the links that lead through it, until this run puts something more there)
 	def comes(path):
-		"""What this run brings to path, by itself or in a folder; None for nothing."""
+		"""What this run brings to path in a folder, or the file that it puts in the way of it; None for nothing."""
 		for part in _path_and_parents(path):
-			if part in missing:
-				return missing[part][0] + path[len(part):]
+			if part in whole:
+				other = whole[part][0] + path[len(part):]
+				return other if os.path.lexists(other) or not os.path.isdir(whole[part][0]) else None
 		return None
+	@functools.lru_cache(maxsize=1 << 16)
+	def alike(one, other):
+		"""Whether what two sources have for one place is the same, as where two sites have a copy each of what they share. (Read to its end, and only then.)"""
+		if one == other or not one:
+			return one == other
+		if os.path.isdir(one) and os.path.isdir(other) and not text_at(one) and not text_at(other):
+			inside = [{_path_below(path, top): path for path in itertools.chain(*get_file_list(top, exclude=exclude, parallel_file_listing=False)[:2])} for top in map(_listed_root, (one, other))]
+			return inside[0].keys() == inside[1].keys() and all(alike(path, inside[1][name]) for name, path in inside[0].items())
+		with contextlib.suppress(OSError):
+			return text_at(one) == text_at(other) and (text_at(one) is not None or os.path.isfile(one) and os.path.isfile(other) and os.path.getsize(one) == os.path.getsize(other) and _same_contents(one, other))
+		return False
 	def clash(link, target, other, place):
 		eprint(f"Failed to bring what a link leads to: {pformat(link)} leads to {pformat(target)}, but {pformat(other)}, which another link leads to, has its place {pformat(place)}")
 	for link, places in links:
-		for place in map(at, places):
-			if text_at(place) is not None:
+		for place in map(spot, places):
+			if text_there(place) is not None:
 				made[place] = text_at(at(link))
-	for link, places in queue:  # (it grows by the links of each folder that is brought)
+	for link, places in queue:  # (it grows by the links of each folder that is brought, and by those that led through a link that goes)
 		_check_stop()
-		above, text, ways, target, bring = os.path.dirname(os.path.abspath(link)), text_at(at(link)), [], None, False
-		pick = None  # (the way from the place that the link gets)
-		spelled = os.path.normpath(os.path.join(above, text or ''))
-		# (An absolute link leads to one place from both. One that is gone or cannot be made is said where it is made.)
-		if link not in plain and text and not os.path.isabs(text) and all(text_at(at(place)) is not None for place in places):
-			ways = [_follow(at(link), at(place), text_at, text_there) for place in places]
-			real = next((way[0] for way in ways if way), None) or os.path.realpath(link)
-			# By the names of the listing, where the source was named through a link: excludes are written for those too. And as the link itself spells it.
-			base, name = folder(above), above
-			while base != name and os.path.basename(base) == os.path.basename(name):
-				base, name = os.path.dirname(base), os.path.dirname(name)
-			def called(path):
-				return _below(name, _path_below(path, base)) if base != name and _lies_in(base, path) else path
-			found = {called(real), *(called(met) for way in ways if way for met, _ in way[2])} if exclude else ()
-			if exclude and spelled not in found and os.path.realpath(spelled) == real:
-				found.add(spelled)
-			excluded = any(_excluded_or_below(path, exclude, stop=os.path.commonpath([path, above]),
-				directory=tracking and os.path.isdir(path) and not os.path.islink(path)) for path in found)
-			bring = tracking and not excluded and os.path.exists(link)
-			# (Of several destinations the one that has the target already, with the links on the way: those of this run are made wherever one leads through them.)
-			there = [way for way in ways if way and (text_there(way[1]) != '' or comes(way[1]) == real) and (bring or all(text_there(to) != '' for _, to in way[2]))]
-			pick = there[0] if there else ways[0] if len(places) == 1 and (bring or excluded) else None
-			if excluded or bring:
-				target = called(real)
-			if tracking and not bring and not there:
-				# A dangling link is copied as it is: a note, not an error (eprint would record any path with a ':').
-				_line(f"{pformat(target)}, linked by {pformat(link)}, is excluded: not copying it\n" if excluded else
-					f"File {called(real)} which is linked by {link} doesn't exist! \nSkipping copying original file...\n")
-			landings = [way[1] for way in ways if way] if bring and not there else ()
-			other = next(((comes(landing), landing) for landing in landings if comes(landing)), None)
-			if other:
-				clash(link, target, *other)
-			elif landings:
-				inside, size = (), 0
-				if os.path.isdir(target):
-					_, inside, size, _ = get_file_list(_listed_root(target), exclude=exclude, parallel_file_listing=False)
-				landing = landings[0]
-				if len(places) > 1:  # (in one destination, with room for it: the link has to go to the same one)
-					size = size or _allocated_size(os.lstat(real))
-					room = [landing for landing in landings if get_free_space_bytes(os.path.dirname(landing)) >= size] or landings
-					landing = random.choice(room) if RANDOM_DESTINATION_SELECTION else room[0]
-					pick = next(way for way in ways if way and way[1] == landing)
-				missing[landing] = real, target, link
-				for inner in sorted(inside):
-					place = _below(landing, _path_below(inner, _listed_root(target)))
-					made.setdefault(place, text_at(at(inner)))
-					queue.append((inner, [names(place)[0]]))
-			if bring and not other:
-				asked.append((link, target, places))
-		looked.append((link, places, pick, places[ways.index(pick)] if pick else '', target, bring))
-	if missing:
-		copies = (copier or functools.partial(copy_scheduler, max_workers=1, exclude=exclude))()
-		for landing, (real, target, link) in sorted(missing.items()):
-			other = comes(os.path.dirname(landing))
-			if other == os.path.dirname(real):
-				continue  # (it comes with the folder that it lies in)
-			if other:
-				clash(link, target, other, os.path.dirname(landing))
+		text, key = text_at(at(link)), (link, places[0])
+		chosen[key] = link, places, ''
+		if link in plain or not text or os.path.isabs(text) or any(text_there(spot(place)) is None for place in places):
+			continue  # (An absolute link leads to one place from both. One that is gone or cannot be made is said where it is made.)
+		ways = [_follow(at(link), spot(place), text_at, text_there, own_end) for place in places]
+		real = next((way[0] for way in ways if way), None) or os.path.realpath(link)
+		# By the names of the listing, where the source was named through a link: excludes are written for those too. And as the link itself spells it.
+		above = os.path.dirname(os.path.abspath(link))
+		base, name = folder(above), above
+		while base != name and os.path.basename(base) == os.path.basename(name):
+			base, name = os.path.dirname(base), os.path.dirname(name)
+		def called(path):
+			return _below(name, _path_below(path, base)) if base != name and _lies_in(base, path) else path
+		found = {called(real), *(called(met) for way in ways if way for met in way[2].values() if text_at(met))} if exclude else ()
+		spelled = os.path.normpath(os.path.join(above, text))
+		if exclude and spelled not in found and os.path.realpath(spelled) == real:
+			found.add(spelled)
+		excluded = any(left_out(path, above, tracking and os.path.isdir(path) and not os.path.islink(path)) for path in found)
+		bring = tracking and not excluded and os.path.exists(link)
+		target = called(real)
+		def there(way):
+			"""Whether way leads to its target already. (Through a link of a named destination's own only where all of the way is there: nothing is put behind it.)"""
+			return way and (way[1] not in plan and text_there(way[1]) != '' or alike(comes(way[1]), real)) and (not any(map(own, way[3])) or all(text_there(to) != '' for to in way[2]))
+		# (Of several destinations the one that has the target already, with the links on the way: those of this run are made wherever one leads through them.)
+		first = next((i for i, way in enumerate(ways) if there(way) and (bring or all(text_there(to) != '' for to, met in way[2].items() if text_at(met)))), None)
+		if tracking and not bring and first is None:
+			# A dangling link is copied as it is: a note, not an error (eprint would record any path with a ':').
+			_line(f"{pformat(target)}, linked by {pformat(link)}, is excluded: not copying it\n" if excluded else
+				f"File {target} which is linked by {link} doesn't exist! \nSkipping copying original file...\n")
+		if first is None and any(ways) and (bring or excluded and len(places) == 1):
+			room = [i for i, way in enumerate(ways) if way]
+			if len(places) > 1:  # (in one destination, with room for it: the link has to go to the same one)
+				size = os.path.isdir(target) and get_file_list(_listed_root(target), exclude=exclude, parallel_file_listing=False)[2] or _allocated_size(os.lstat(real))
+				room = [i for i in room if get_free_space_bytes(os.path.dirname(ways[i][1])) - given[i] >= size] or room
+			first = random.choice(room) if RANDOM_DESTINATION_SELECTION else room[0]
+			given[first] += size if len(places) > 1 else 0
+		if bring:
+			asked[key] = link, target, places
+		while bring and first is not None and ways[first] and not there(ways[first]):
+			_, landing, _, others = ways[first]
+			# (The first link in the way that is not written through: one of a named destination's own gives way to what the source has there, as in any copy; one of another source's is not followed.)
+			other = next((to for to, met in others.items() if met and (own(to) or to in made or to in plan and os.path.isabs(text_there(to)))), None)
+			if other and own(other):
+				plan[other] = others[other]
+				queue += through.pop(other, ())
+				ways[first] = _follow(at(link), spot(places[first]), text_at, text_there, own_end)
 				continue
-			places = names(landing)[:1]
-			if dir_records is not None:
-				dir_records += _sync_parents(target, places)
-				if os.path.isdir(target):
-					copies.add_dir_sync(_listed_root(target), places)
-			elif os.path.isdir(target) and not NO_CREATE_DIR:
-				_make_bare_directories(target, places, exclude)
-			copies.add_copy(_listed_root(target), places)
-		records = copies.process()[2]
+			if other:
+				break  # (said at the end, where the link leads nowhere)
+			if comes(landing):
+				clash(link, target, comes(landing), landing)
+				del asked[key]
+				break
+			files, inside, _, folders = get_file_list(_listed_root(target), exclude=exclude, parallel_file_listing=False) if os.path.isdir(target) else ((), (), 0, ())
+			whole[landing] = real, target, link, len(files) + len(folders)
+			for inner in sorted(inside):
+				place = _below(landing, _path_below(inner, _listed_root(target)))
+				made.setdefault(place, text_at(at(inner)))
+				queue.append((inner, [names(place)[0]]))
+		if first is None or not (ways[first] and excluded or there(ways[first])):
+			continue
+		_, landing, steps, others = ways[first]
+		chosen[key] = link, places, places[first]
+		for to in others:
+			through.setdefault(to, []).append((link, places))
+		for to, met in steps.items():
+			if to in made:
+				used.add(to)
+			elif bring and text_there(to) == '':
+				plan[to] = met
+		if bring or excluded:  # (For -rme: what it leads to, the links on the way, and each folder that a '..' leaves again: the kernel goes through it.)
+			ends = [(to, met) for to, met in steps.items() if to == landing or text_at(met) or not _lies_in(to, landing)]
+			keep.update((name, met or to, os.path.abspath(places[first])) for to, met in ends + [*others.items()] for name in names(to))
+	if plan:
+		scheduler = copier or functools.partial(copy_scheduler, max_workers=1, exclude=exclude)
+		pool, few = scheduler(), scheduler(max_workers=1)
+		for place, source in sorted(plan.items()):
+			above, (real, target, link, count) = comes(os.path.dirname(place)), whole.get(place, (source, None, source, 0))
+			if above == os.path.dirname(source):
+				continue  # (it comes with the folder that it lies in)
+			other = above and os.path.join(above, os.path.basename(place))
+			if other and os.path.lexists(other) and (target or text_at(other) != text_at(source)):
+				if not alike(other, real):
+					clash(link, target or source, other, place)
+				continue
+			landing = names(place)[:1]
+			if os.path.isdir(source) and not text_at(source):
+				if dir_records is not None:
+					dir_records += _sync_directory(source, landing)[3]
+				elif not NO_CREATE_DIR:
+					_make_dest_directory(source, landing[0])
+			if not target:
+				continue
+			if os.path.isdir(real):
+				copies = few if count <= 20 else pool  # (a pool starts in about the time that some 20 files take: 0.2 s and 10 ms on 16 busy threads)
+				if dir_records is not None:
+					copies.add_dir_sync(_listed_root(target), landing)
+				elif not NO_CREATE_DIR:
+					_make_bare_directories(target, landing, exclude)
+				copies.add_copy(_listed_root(target), landing)
+				copies.process()  # (each folder in a turn: one that a stopped run leaves begun is taken for whole by the next, so never more than one)
+				_check_stop()
+			else:
+				pool.add_copy(target, landing)
+		records = pool.process()[2] + few.dir_records
 		if dir_records is not None:
 			dir_records += records
-	keep, needed, chosen = set(), {}, []
-	for link, places, way, first, target, bring in looked:
-		chosen.append((link, places, first))
-		if not way:
-			continue
-		on_way = [(met, to) for met, to in way[2] if met != to]
-		needed.update((to, met) for met, to in on_way if to in made or bring and text_at(to) == '')
-		if target:
-			keep.update((name, met, os.path.abspath(first)) for met, to in on_way + way[3] + [way[:2]] for name in names(to))
-		for here, there in way[3] if bring and not NO_CREATE_DIR else ():
-			# (The kernel goes through it: `../s/bin/../lib` needs a `bin`.)
-			with contextlib.suppress(OSError, _Refused):  # (said at the end, where the link leads nowhere)
-				if os.path.isdir(there):
-					continue
-				if dir_records is None:
-					_dest_directory(names(there)[0], source=here)
-				else:
-					dir_records += _sync_parents(os.path.join(here, 'x'), [os.path.join(names(there)[0], 'x')])
 	jobs = []
-	for link, places, first in chosen:
-		also = [place for place in places if needed.pop(at(place), None)] if needed else []
+	for link, places, first in chosen.values():
+		also = [place for place in places if spot(place) in used] if len(places) > 1 else []
 		first = first or next(iter(also), '')
 		also = [place for place in also if place != first]
 		jobs += [(link, [place for place in places if place not in also], first)] + [(link, [place], place) for place in also]
-	return jobs + [(link, [names(place)[0]], '') for place, link in sorted(needed.items())], keep, asked
+	return jobs + [(source, names(place)[:1], '') for place, source in sorted(plan.items()) if text_at(source) and place not in made], keep, [*asked.values()]
 
 def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,dir_records=None,copier=None,also=()):
 	"""Recreate symLinks ({src link: [dest paths]}; also: such pairs, of links that have a place there already). Returns a (target's destination path, target's source path, link's
