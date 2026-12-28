@@ -547,6 +547,24 @@ def test_a_link_with_a_slash_that_is_left_out_and_led_elsewhere_is_no_error(tmp_
 	assert rc == 0 and 'leads elsewhere' not in capsys.readouterr().err and names(tmp_path / 'out') == ['o'] and names(tmp_path / 'app/1') == ['a']
 
 
+# ---- a link to the destination
+
+@pytest.mark.parametrize('flags', [['-rm', '-rf'], ['-rm', '-rme', '-rf'], ['-rm', '-rf', '-d', 't2/'], ['-rme', '-rf']], ids=' '.join)
+def test_a_link_that_a_glob_brings_and_that_leads_to_the_destination_is_left_out(tmp_path, flags):
+	# (`proj/*/ -d target/ -rm` ended with 241 and moved nothing, where 10.10 left that one out and moved the rest.)
+	_linked(tmp_path, [('proj/latest', '../target')], ['proj/a/fa', 'proj/b/fb', 'target/ft'])
+	rc, output = run(['proj/a/', 'proj/b/', 'proj/latest/', '-d', 'target/'] + flags, tmp_path)
+	assert rc == 0 and b'Left out' in output and names(tmp_path / 'target') == ['fa', 'fb', 'ft'], output[-2000:]
+	assert names(tmp_path / 'proj') == (['latest'] if '-rm' in flags else ['a/fa', 'b/fb', 'latest']), output[-2000:]
+
+
+def test_a_move_of_a_link_to_its_own_destination_leaves_it_out(tmp_path):
+	# (241, where 10.10 did nothing and ended with 0.)
+	_linked(tmp_path, [('app/current', 'releases/1')], ['app/releases/1/f'])
+	rc, output = run(['app/current/', '-d', 'app/releases/1/', '-rm', '-rf'], tmp_path)
+	assert rc == 0 and b'Left out' in output and names(tmp_path / 'app') == ['current', 'releases/1/f'], output[-2000:]
+
+
 # ---- a source that lies in another
 
 @pytest.mark.parametrize('sources', [['src/a', 'src'], ['src', 'src/a'], ['src/a/', 'src']], ids=' '.join)

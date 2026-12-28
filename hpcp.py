@@ -14919,10 +14919,10 @@ def _inside_destinations(src_paths, dests, places):
 				_source_dest(src, dest) != os.path.abspath(dest) for dest in dests):
 			left_out.append(path)
 			continue
-		if not directory and os.path.islink(path) and _identity_or_none(path) in root_ids:
-			# A link to the destination, named or listed, is that destination: copied, it would be a link to its own directory,
-			# and -rme would keep all that it leads to. Asked by identity: a link whose way cannot be searched is not the
-			# destination, and is copied as a link.
+		if os.path.islink(path) and _identity_or_none(path) in root_ids:
+			# A link to the destination, named or listed, is that destination, with a slash behind it too: copied, it would be a link
+			# to its own directory, and -rme would keep all that it leads to; a move of the folder behind it lands on itself. Asked
+			# by identity: a link whose way cannot be searched is not the destination, and is copied as a link.
 			left_out.append(path)
 			continue
 		if directory:
