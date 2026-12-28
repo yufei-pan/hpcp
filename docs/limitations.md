@@ -453,9 +453,15 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Revisit when:** it hits somebody's nightly run.
 - **Approved:** 2026-12-28, chief's decision C1726 (not the user's words). The user did not ask for it. To undo: "hpcp takes the real folder at the start" or "hpcp holds the source folder open".
 
-### `-lt` keeps the old file of a release link where the new release has the same file names
+### `-lt` brings what is missing once, and follows no link of the copy
 - **Kind:** known limitation.
-- **What the operator sees:** with `app/tool -> ../rel/current/tool`, `hpcp srv/app -d backup/ -lt` keeps the old `tool` after a release with the same file names, exit code 0, as 10.10 does. Way out: name the folder as a source too (`hpcp srv/app srv/rel -d backup/`).
-- **Why:** nothing at the destination changes where nothing is missing: what is there is taken as it is.
-- **Revisit when:** somebody meets it.
-- **Approved:** 2026-12-28, chief's decision C1727 (not the user's words). The user did not ask for it. To undo: "with -lt a link on the way always becomes what the source says".
+- **What the operator sees:** `-lt` makes the links of a copy lead somewhere; it keeps nothing up to date. The way out is the same for all that follows: name the folder that the links lead to as a source too (`hpcp srv/app srv/shared -d out/`), or copy it first; then it comes whole, and later runs bring what is new.
+  - `conf -> current/new` and `current -> ../shared` in the source, and a `shared` at the destination without `new`: each run names `conf` and ends with 162 (212 where it is to move or to clean). With `-rds` a file can go to another destination than the link on its way: then each run ends so.
+  - `a -> ../sw` and `b -> ../sw/lib64/f`, where `lib64` in `sw` is a link to `lib`: the first run ends with 162, a second goes through and leaves `lib64` a folder.
+  - `etc/vi -> ../bin/vi`, with `bin -> usr/bin` at the destination and no `vi` there: a folder `bin` with `vi` alone takes that link's place, with a `Note`. Links that led through it (`etc/sh -> ../bin/sh`) are named, 162, and the next run brings what they need.
+  - A link that goes through a folder and up again (`../tool/bin/../lib/so`, or `cur/../lib/so` where `cur` is a link) is named at each run, 162, where that folder is not at the destination.
+  - What is there is taken as it is, with exit code 0: a linked folder does not get the files that are new in it, nor those that a stopped run or a full disk left out, and with `tool -> ../rel/current/tool` a release with the same file names keeps the old `tool`. Where a folder that `-lt` made stands in the place of a link (`rel/current`), a copy that names `rel` ends with 162 until you move it aside.
+- **Why:** to follow each link through what the destination has was built five times, for 10.10 and 10.11. Each review found trees that came out worse, some with exit code 0. A look at the end, whether each link leads somewhere, needs none of that.
+- **Revisit when:** somebody's nightly run needs it.
+- **Approved:** (the user's OK is asked)
+

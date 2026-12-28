@@ -415,71 +415,81 @@ def test_a_link_is_made_behind_those_on_the_way_to_its_target(tmp_path, links):
 	assert {name: os.readlink(str(tmp_path / 'out' / name)) for name, _ in links} == dict(links) and names(tmp_path / 'out') == names(tmp_path / 'src')
 
 
+def test_the_order_keeps_each_link_also_in_two_spellings(tmp_path, monkeypatch, hpcp_mod):
+	_linked(tmp_path, [('src/x', 'lib64/f'), ('src/lib64', 'lib')], ['src/lib/f'])
+	monkeypatch.chdir(str(tmp_path))
+	assert [link for link, _ in hpcp_mod._targets_first([(link, []) for link in ('src/x', './src/x', 'src/gone', 'src/lib64')])] == ['src/lib64', 'src/x', './src/x', 'src/gone']
+
+
 def test_a_link_that_leads_through_itself_costs_no_memory(tmp_path, hpcp_mod):
 	# (Each step put its whole target in front of what was left: 40 of them, each with the names of all folders above, took hundreds of MB.)
 	for name in 'ab':
 		os.symlink(name + '/x' * 500, str(tmp_path / name))  # (XFS holds 1,023 bytes)
+	links = [(str(tmp_path / name), []) for name in 'ab']
 	tracemalloc.start()
 	try:
-		for name in 'ab':
-			assert hpcp_mod._follow(str(tmp_path / name), str(tmp_path / 'out' / name), hpcp_mod._text_at, hpcp_mod._text_at) is None and tracemalloc.get_traced_memory()[1] < 20 << 20
+		assert sorted(hpcp_mod._targets_first(links)) == links and tracemalloc.get_traced_memory()[1] < 20 << 20
 	finally:
 		tracemalloc.stop()
 
 
-def test_each_link_is_followed_to_where_the_kernel_goes(tmp_path, hpcp_mod):
-	# (Random links through each other: what each leads to at the source, and the same place in the copy, before one link is there.)
-	top = tmp_path.resolve()
+def test_tracking_copies_a_tree_that_holds_all_its_targets_as_it_is(tmp_path, hpcp_mod):
+	# (Random links through each other: made in the order that _targets_first gives, no target is missing when its link's turn comes.)
 	for seed in range(300):
-		draw, root = random.Random(seed), top / str(seed)
+		draw, root = random.Random(seed), tmp_path / str(seed)
 		folders = [''] + ['{}/'.format(name) for name in 'abc'] + ['{}/{}/'.format(*draw.choice([('a', 'd'), ('b', 'd'), ('c', 'e')]))]
 		_linked(root, [], [folder + 'f' for folder in folders])
 		links = []
 		for number in range(draw.randint(3, 9)):
 			name = draw.choice(folders) + 'l{}'.format(number)
 			way = draw.choice(folders + [link + '/' for link in links if os.path.isdir(str(root / link))]) + draw.choice(['f', ''] + ['l{}'.format(i) for i in range(number)])
-			os.symlink(os.path.relpath(way or '.', os.path.dirname(name) or '.') + draw.choice(['', '/..']) * os.path.isdir(str(root / way)), str(root / name))
+			os.symlink(os.path.relpath(way or '.', os.path.dirname(name) or '.'), str(root / name))
 			links.append(name)
-		made = {str(root / 'out' / link): os.readlink(str(root / link)) for link in links}
+		order = [os.path.relpath(link, str(root)) for link, _ in hpcp_mod._targets_first([(str(root / link), []) for link in sorted(links)])]
+		assert sorted(order) == sorted(links), seed
+		texts = {link: os.readlink(str(root / link)) for link in links}
+		leads = {link: os.path.exists(str(root / link)) for link in links}
 		for link in links:
-			path = str(root / link)
-			found = hpcp_mod._follow(path, str(root / 'out' / link), hpcp_mod._text_at, lambda path: made.get(path) or hpcp_mod._text_at(path))
-			if os.path.exists(path):
-				assert found[0] == os.path.realpath(path), (seed, link)
-				assert os.path.relpath(found[1], str(root / 'out')) == os.path.relpath(found[0], str(root)), (seed, link)
+			os.unlink(str(root / link))
+		for link in order:
+			os.symlink(texts[link], str(root / link))
+			assert os.path.exists(str(root / link)) == leads[link], (seed, link, order, texts)
 
 
 @pytest.mark.parametrize('state', ['the folder is there', 'the link too', 'the link leads to the folder of the source'])
 @pytest.mark.parametrize('name', ['conf', 'zconf'])
 @pytest.mark.parametrize('move', [[], ['-rm', '-rf']], ids=['copy', 'move'])
-def test_what_is_missing_behind_a_copied_link_goes_where_the_link_leads(tmp_path, state, name, move):
-	# (A folder with this one file took the place of `current` up to 10.09, exit code 0, and all else behind it was gone; 10.10 named the file, 162.)
+def test_what_is_missing_behind_a_copied_link_is_said_and_the_link_stays(tmp_path, state, name, move):
+	# (The file was put at the path as the link spells it, so a folder with this one file took the place of `current`: exit code 0, and all else behind it was gone.)
 	up = state.endswith('source')
 	target = '..' if up else '../shared'
 	_linked(tmp_path, [('src/app/current', target), ('src/app/' + name, 'current/new')], ['src/new' if up else 'src/shared/new', 'src/app/a', 'out/old' if up else 'out/shared/old'])
 	if state == 'the link too':
 		_linked(tmp_path, [('out/app/current', target)], [])
 	rc, output = run(['src/app', '-d', 'out/', '-lt'] + move, tmp_path)
-	assert rc == 0 and (tmp_path / 'out/app' / name).read_text() == ('src/new' if up else 'src/shared/new'), output[-2000:]
+	assert rc == (212 if move else 162) and b'Failed to bring what a link leads to' in output, output[-2000:]
 	assert os.readlink(str(tmp_path / 'out/app/current')) == target and os.readlink(str(tmp_path / 'out/app' / name)) == 'current/new'
-	assert (tmp_path / 'out/app/current/old').exists() and (tmp_path / 'src/app').exists() is not bool(move)
+	assert (tmp_path / 'out/app/current/old').exists() and names(tmp_path / 'src/app') == sorted(['a', 'current', name])
+	assert run(['src/new' if up else 'src/shared', '-d', 'out/'], tmp_path)[0] == 0
+	rc, output = run(['src/app', '-d', 'out/', '-lt'] + move, tmp_path)
+	assert rc == 0 and (tmp_path / 'out/app' / name).read_text() == ('src/new' if up else 'src/shared/new'), output[-2000:]
+	assert (tmp_path / 'src/app').exists() is not bool(move)
 
 
-@pytest.mark.parametrize('sources', [['src/app'], ['src/app', 'src/b'], ['src/']], ids=['app', 'app-b', 'src'])
-def test_a_mirror_keeps_a_link_behind_which_something_was_missing(tmp_path, sources):
+@pytest.mark.parametrize('sources, code', [(['src/app'], 212), (['src/app', 'src/b'], 212), (['src/'], 0)], ids=['app', 'app-b', 'src'])
+def test_a_mirror_keeps_a_link_behind_which_something_is_missing(tmp_path, sources, code):
 	# (The link was gone and the run ended with 193, or a folder stood in its place.)
 	_linked(tmp_path, [('src/app/current', '../shared'), ('src/app/conf', 'current/new')], ['src/shared/new', 'src/app/a', 'src/b/b', 'out/app/extra', 'out/shared/old'])
 	for _ in range(2):
 		rc, output = run(sources + ['-d', 'out/', '-lt', '-rme', '-rf'], tmp_path)
-		assert rc == 0 and os.readlink(str(tmp_path / 'out/app/current')) == '../shared' and (tmp_path / 'out/app/conf').read_text() == 'src/shared/new', output[-2000:]
-		assert not (tmp_path / 'out/app/extra').exists() and (tmp_path / 'out/shared/old').exists() is (sources != ['src/'])
+		assert rc == code and os.readlink(str(tmp_path / 'out/app/current')) == '../shared', output[-2000:]
+		assert (tmp_path / 'out/app/extra').exists() is (tmp_path / 'out/shared/old').exists() is bool(code)
 
 
-def test_a_link_of_the_destination_that_says_something_else_gives_way_where_something_is_missing(tmp_path):
-	# (A folder took its place in 10.10. It is made anew, as a link in a source is.)
+def test_a_link_of_the_destination_alone_is_not_followed(tmp_path):
 	_linked(tmp_path, [('src/a/l', '../b/z/f'), ('src/b/z', 'd'), ('out/b/z', '../elsewhere')], ['src/b/d/f', 'out/elsewhere/g'])
 	rc, output = run(['src/a', '-d', 'out/', '-lt'], tmp_path)
-	assert rc == 0 and (tmp_path / 'out/a/l').read_text() == 'src/b/d/f' and names(tmp_path / 'out') == ['a/l', 'b/d/f', 'b/z', 'elsewhere/g'] and os.readlink(str(tmp_path / 'out/b/z')) == 'd', output[-2000:]
+	assert rc == 0 and (tmp_path / 'out/a/l').read_text() == 'src/b/d/f' and names(tmp_path / 'out/elsewhere') == ['g'], output[-2000:]
 
 
 @pytest.mark.parametrize('links', [[('src/app/conf', '../shared/new')], [('src/app/d/conf', '../up'), ('src/app/up', '../shared/new')]], ids=['a-link', 'a-link-to-a-link'])
@@ -502,7 +512,7 @@ def test_a_link_of_a_linked_tree_puts_no_folder_in_the_place_of_one_of_the_sourc
 	# (Its target took the place of `current`: that link was made by the run, but not among those of the linked tree.)
 	_linked(tmp_path, [('src/app/current', '../shared'), ('src/app/data', '../ext'), ('src/ext/conf', '../app/current/new')], ['src/shared/new', 'src/app/a', 'out/shared/old'])
 	rc, output = run(['src/app', '-d', 'out/', '-lt'], tmp_path)
-	assert rc == 0 and names(tmp_path / 'out') == ['app/a', 'app/current', 'app/data', 'ext/conf', 'shared/new', 'shared/old'], output[-2000:]
+	assert rc == 162 and names(tmp_path / 'out') == ['app/a', 'app/current', 'app/data', 'ext/conf', 'shared/old'], output[-2000:]
 
 
 def test_a_source_behind_a_link_brings_what_its_links_lead_to(tmp_path):
@@ -529,7 +539,9 @@ def test_what_a_later_link_brings_is_not_missing(tmp_path, links, files, move):
 def test_what_is_left_out_behind_a_link_is_no_error(tmp_path):
 	_linked(tmp_path, [('src/app/current', 'releases/2'), ('src/app/conf', 'current/conf.yml')], ['src/app/releases/2/conf.yml', 'src/app/a'])
 	rc, output = run(['src/app', '-d', 'out/', '-lt', '-e', 'releases'], tmp_path)
-	assert rc == 0 and output.count(b'is excluded: not copying it') == 2 and names(tmp_path / 'out/app') == ['a', 'conf', 'current'], output[-2000:]
+	assert rc == 0 and b'is excluded: not copying it' in output and names(tmp_path / 'out/app') == ['a', 'conf', 'current'], output[-2000:]
+	rc, output = run(['src/app', '-d', 'new/', '-lt', '-e', 'releases', '-e', 'conf'], tmp_path)
+	assert rc == 0 and names(tmp_path / 'new/app') == ['a', 'current'], output[-2000:]
 
 
 @pytest.mark.parametrize('dests', [['way/a/', 'way/b/'], ['way/a/', 'way/']], ids=['beside', 'inside'])

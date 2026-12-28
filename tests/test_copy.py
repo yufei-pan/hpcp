@@ -614,18 +614,18 @@ def test_link_tracking_honours_absolute_excludes_inside_the_tracked_tree(tmp_pat
 	assert not (backup / 'other' / 'private').exists()
 
 
-def test_a_link_through_an_absolute_one_and_dotdot_goes_where_the_kernel_goes(tmp_tree, hpcp_mod, reset_hpcp_globals, require_linux):
-	"""src/l -> sub/../t with sub an absolute link: the kernel reaches elsewhere/t, the spelling says src/t. The copy leads to a copy of it, through a folder sub."""
+def test_link_through_a_symlinked_directory_and_dotdot_is_not_tracked(tmp_tree, hpcp_mod, reset_hpcp_globals, require_linux):
+	"""src/l -> sub/../t with sub a symlink: the kernel reaches elsewhere/t, the spelling says src/t. Not tracked."""
 	elsewhere = tmp_tree.root / 'elsewhere'
 	(elsewhere / 'deep').mkdir(parents=True)
 	(elsewhere / 't').write_text('kernel target')
 	tmp_tree.add_file('t', 'lexical twin')
 	tmp_tree.add_symlink('sub', str(elsewhere / 'deep'))
 	link = tmp_tree.add_symlink('l', 'sub/../t')
-	hpcp_mod.create_sym_links({link: [str(tmp_tree.dst / 'l')]}, link_tracking=True)
-	assert os.readlink(tmp_tree.dst / 'l') == 'sub/../t' and (tmp_tree.dst / 'l').read_text() == 'kernel target'
-	assert not (tmp_tree.dst / 'sub').is_symlink() and os.listdir(str(tmp_tree.dst / 'sub')) == []
-	assert (tmp_tree.dst / 't').read_text() == 'kernel target'
+	tracked = hpcp_mod.create_sym_links({link: [str(tmp_tree.dst / 'l')]}, link_tracking=True)
+	assert tracked == set()
+	assert os.readlink(tmp_tree.dst / 'l') == 'sub/../t'
+	assert not (tmp_tree.dst / 't').exists()
 
 
 def _refuse_chown(hpcp_mod, monkeypatch):
@@ -683,6 +683,18 @@ def test_chown_like_cp_reports_the_ids_the_path_ends_up_with(hpcp_mod, monkeypat
 	monkeypatch.setattr(hpcp_mod.os, 'stat', lambda path: SimpleNamespace(
 		st_uid=1001 if now_uid_matches else 1000, st_gid=2002 if now_gid_matches else 1000))
 	assert hpcp_mod._chown_like_cp('/some/path', st) == (now_uid_matches, now_gid_matches)
+
+
+def test_symlinked_directory_note_prints_even_when_the_target_is_there(tmp_tree, hpcp_mod, reset_hpcp_globals, require_linux, capsys):
+	elsewhere = tmp_tree.root / 'elsewhere'
+	(elsewhere / 'deep').mkdir(parents=True)
+	(elsewhere / 't').write_text('t')
+	tmp_tree.add_symlink('sub', str(elsewhere / 'deep'))
+	link = tmp_tree.add_symlink('l', 'sub/../t')
+	os.symlink(str(elsewhere / 'deep'), str(tmp_tree.dst / 'sub'))
+	hpcp_mod.create_sym_links({link: [str(tmp_tree.dst / 'l')]}, link_tracking=True)
+	assert 'goes through a symlinked directory' in capsys.readouterr().err
+
 
 
 def test_relative_directory_link_is_recreated_as_one_whatever_the_cwd(tmp_tree, hpcp_mod, reset_hpcp_globals, require_linux, monkeypatch):
