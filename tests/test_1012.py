@@ -1,0 +1,403 @@
+'''hpcp 10.12: a stored list (-fl) holds each file's size and time beside its hash, in lines that every older version passes over.'''
+import os
+import random
+import shutil
+import subprocess
+
+import pytest
+
+import hpcp
+from test_1006_names import first_lines, names
+from test_1010x import _linked
+from test_1011 import _climbing_tree
+from test_landings import run, write
+
+pytestmark = pytest.mark.skipif(os.name != 'posix', reason='POSIX')
+
+T = 1700000000 * 10**9
+LARGE = 100000  # (above HASH_SIZE: a hash of its end alone)
+
+MODES = pytest.mark.parametrize('mode', [{'single_thread': True}, {'max_workers': 2}, {'max_workers': 2, 'parallel_file_listing': True}], ids=['serial', 'pool', 'pfl'])
+
+
+def _file(path, content='x', ns=T + 123456789):
+	write(path, content)
+	os.utime(str(path), ns=(ns, ns))
+
+
+def _many(folder):
+	# (The hashes of fewer files than 256 are read without a pool.)
+	for number in range(260):
+		_file(folder / 'f{}'.format(number), str(number))
+
+
+def _hash(path):
+	return hpcp.hash_file.__wrapped__(str(path), os.path.getsize(str(path)))
+
+
+@pytest.fixture
+def here(tmp_path, monkeypatch, reset_hpcp_globals):
+	monkeypatch.chdir(tmp_path)
+	return tmp_path
+
+
+def _store(source, lst='L', **how):
+	assert hpcp.hpcp([source] if isinstance(source, str) else source, target_file_list=lst, **dict({'single_thread': True, 'hash_size': 65536}, **how)) == 0, hpcp.ERRORS
+
+
+def _rows(source, lst='L', rows='rows', **how):
+	assert hpcp.hpcp([source] if isinstance(source, str) else source, target_file_list=lst, diff_file_list=rows, **dict({'single_thread': True, 'hash_size': 65536}, **how)) == 0, hpcp.ERRORS
+	return [(row.op, row.path) for row in hpcp.read_changes(rows)]
+
+
+def _clean(source, lst='L', **how):
+	return hpcp.hpcp([source], target_file_list=lst, remove_extra=True, remove_force=True, **dict({'single_thread': True, 'hash_size': 65536}, **how))
+
+
+def _older(lst='L', to='L'):
+	"""The list as hpcp 10.11 wrote it: without the second lines."""
+	write(os.path.abspath(to), b''.join(os.fsencode(line) + b'\n' for line in first_lines(lst)))
+
+
+# ---- the lines of a list
+
+@MODES
+def test_a_list_is_the_older_ones_lines_and_one_more_for_each_file(here, mode):
+	_file(here / 's/big', b'A' * LARGE, T)
+	_file(here / 's/sub/deep/f')
+	_file(here / 's/top', 'y', T + 5)
+	os.symlink('../a', str(here / 's/ln'))
+	_many(here / 's/z')
+	_store('s', **mode)
+	first = [b's/', b's/big:' + _hash(here / 's/big').encode(), b's/ln:../a', b's/sub/', b's/sub/deep/', b's/sub/deep/f:' + _hash(here / 's/sub/deep/f').encode(),
+		b's/top:' + _hash(here / 's/top').encode(), b's/z/'] + ['s/z/f{}:{}'.format(n, _hash(here / 's/z/f{}'.format(n))).encode() for n in range(260)]
+	second = [b's/:big\t100000\t1700000000000000000', b's/:sub/deep/f\t1\t1700000000123456789', b's/:top\t1\t1700000000000000005'] + [
+		's/:z/f{}\t{}\t1700000000123456789'.format(n, len(str(n))).encode() for n in range(260)]
+	assert (here / 'L').read_bytes() == b'\n'.join(first + second) + b'\n'
+	assert _rows('s', **mode) == []
+	_store('s/', **mode)
+	lines = (here / 'L').read_bytes().split(b'\n')
+	assert lines[0] == b'./' and b'top:' + _hash(here / 's/top').encode() in lines and b'./:top\t1\t1700000000000000005' in lines and b'sub/:deep/f\t1\t1700000000123456789' in lines
+	assert _rows('s/', **mode) == []
+
+
+@pytest.mark.parametrize('how', [{'append_hash_to_file_list': False}, {'hash_size': 0}], ids=['names-alone', 'without-a-hash'])
+def test_a_list_of_names_alone_stays_one_and_one_without_hashes_has_size_and_time(here, how):
+	_file(here / 's/f')
+	_store('s/', **how)
+	assert (here / 'L').read_bytes() == (b'./\nf\n' if 'hash_size' not in how else b'./\nf:\n./:f\t1\t1700000000123456789\n')
+
+
+# ---- what a comparison with a list says
+
+@MODES
+@pytest.mark.parametrize('source', ['s', 's/'])
+def test_a_large_file_written_again_with_the_same_end_is_named(here, mode, source):
+	# (The list held a hash of the last 64 KiB alone: nothing was said of the file, exit code 0.)
+	top = '' if source.endswith('/') else 's/'
+	_file(here / 's/d/big', b'A' * LARGE)
+	_file(here / 's/d/same', b'A' * LARGE)
+	_file(here / 's/other', b'A' * LARGE)
+	_many(here / 's/z')
+	_store(source, **mode)
+	_file(here / 's/d/big', b'B' + b'A' * (LARGE - 1), T + 60 * 10**9)
+	_file(here / 's/other', b'A' * (LARGE + 1))  # (another size, at the same time)
+	assert _rows(source, **mode) == [('M', top + 'd/big'), ('M', top + 'other')]
+
+
+def test_a_touched_file_is_named(here):
+	_file(here / 's/f')
+	_file(here / 's/g')
+	_store('s')
+	os.utime(str(here / 's/f'), ns=(T, T + 10**12))
+	os.chmod(str(here / 's/g'), 0o600)
+	assert _rows('s') == [('M', 's/f')]  # (as beside a copy, which a run would write again; a mode is not in the list)
+
+
+@pytest.mark.parametrize('fat', [False, True], ids=['', 'fat'])
+def test_times_that_are_whole_seconds(here, monkeypatch, fat):
+	monkeypatch.setattr(hpcp, '_keeps_even_seconds_only', lambda path, dev: fat)
+	_file(here / 's/big', b'A' * LARGE, T)
+	_file(here / 's/small', 'x', T)
+	_store('s/')
+	found = []
+	for seconds in range(4):
+		_file(here / 's/big', b'B' + b'A' * (LARGE - 1), T + seconds * 10**9)
+		os.utime(str(here / 's/small'), ns=(T, T + seconds * 10**9))
+		found.append([path for _, path in _rows('s/')])
+	assert found == [[], [] if fat else ['big'], ['big'], ['big', 'small']]
+
+
+def test_without_a_hash_size_and_time_are_compared(here):
+	_file(here / 's/f', 'one')
+	_file(here / 's/g', 'one')
+	_file(here / 's/to-link')
+	_file(here / 's/same')
+	os.symlink('f', str(here / 's/to-file'))
+	_store('s/', hash_size=0)
+	assert _rows('s/', hash_size=0) == []
+	_file(here / 's/f', 'other')
+	_file(here / 's/g', 'two', T + 10**12)
+	os.unlink(str(here / 's/to-link'))
+	os.symlink('f', str(here / 's/to-link'))
+	os.unlink(str(here / 's/to-file'))
+	_file(here / 's/to-file')
+	assert _rows('s/', hash_size=0) == [('M', name) for name in ('f', 'g', 'to-file', 'to-link')]
+
+
+ODD_NAMES = [' ', ' lead', 'trail ', 'tab\tin', 'cr\r', 'two\nlines', 'two\\nlines', 'back\\slash', ':', ':x', 'x:', 'a:b', 'a:b:0123456789abcdef', '0123456789abcdef', '-dash', '\u00fc',
+	':b\t1\t2', ':b\t1\t2\t3', ':b\\t1\\t2\\t3', os.fsdecode(b'latin\xe9')]
+
+
+@pytest.mark.parametrize('where', ['s/', 's/d/', 's/d/e/'])
+@pytest.mark.parametrize('kind', ['file', 'link', 'folder'])
+def test_any_name_reads_back(here, kind, where):
+	made = []
+	for name in ODD_NAMES:
+		path = here / (where + name)
+		try:
+			if kind == 'file':
+				_file(path, name.encode('utf-8', 'surrogateescape'))
+			elif kind == 'link':
+				_linked(here, [(where + name, 'a:b')], [])
+			else:
+				_file(path / 'f')
+		except OSError:
+			continue  # (a filesystem that takes UTF-8 names alone)
+		made.append(name)
+	assert len(made) >= len(ODD_NAMES) - 1
+	before = names(here / 's')
+	for source in ('s', 's/'):
+		_store(source)
+		assert _rows(source) == []
+		assert _clean(source) == 0 and names(here / 's') == before
+	# (Each is told from the others: one that goes is named, and no other.)
+	for name in made:
+		gone = here / (where + name)
+		os.rename(str(gone), str(here / 'aside'))
+		rows = _rows('s/')
+		assert rows and all(op == 'D' and ('s/' + path).startswith(where + name) for op, path in rows), (name, rows)
+		os.rename(str(here / 'aside'), str(gone))
+
+
+@pytest.mark.parametrize('target, other', [('../../x', '../x'), ('a/../b', 'b'), ('x//y', 'x/y'), ('./f', 'f'), ('a:b', 'a:c'), ('sha:0123456789abcdef', 'sha:0123456789abcdee'),
+	('0123456789abcdef', '0123456789abcdee'), ('tab\tin', 'tab'), ('two\nlines', 'two'), ('x:', 'x')])
+def test_any_target_reads_back(here, target, other):
+	_file(here / 's/d/f')
+	links = ['s/d/l', 's/l', 's/d/l:m']
+	_linked(here, [(link, target) for link in links], [])
+	for how in ({}, {'hash_size': 0}):
+		_store('s', **how)
+		assert _rows('s', **how) == []
+		for link in links:
+			os.unlink(str(here / link))
+			os.symlink(other, str(here / link))
+			assert _rows('s', **how) == [('M', link)]
+			os.unlink(str(here / link))
+			os.symlink(target, str(here / link))
+
+
+def test_list_and_tree_say_the_same(here):
+	# (One set of changes, asked of the list and of a copy that was made with it.)
+	how = random.Random(1012)
+	for number in range(60):
+		_file(here / 's/d{}/f{}'.format(number % 7, number), b'A' * how.choice([0, 5, LARGE]), T + how.choice([0, 123456789]))
+	for number in range(10):
+		os.symlink('f{}'.format(number), str(here / 's/d{}/l{}'.format(number % 7, number)))
+	subprocess.check_call(['cp', '-a', 's', 'copy'])
+	_store('s/')
+	for path, _, files in list(os.walk('s')):
+		for name in sorted(files):
+			path_, what = os.path.join(path, name), how.randrange(10)
+			if what == 0:
+				os.unlink(path_)
+			elif what == 1:
+				os.unlink(path_)
+				os.symlink('elsewhere', path_)
+			elif what == 2:
+				os.unlink(path_)
+				_file(here / path_, 'new')
+			elif os.path.islink(path_):
+				continue
+			elif what in (3, 4, 5):
+				time = os.stat(path_).st_mtime_ns + {3: 0, 4: 10**9, 5: 10**11}[what]
+				content = open(path_, 'rb').read()
+				_file(here / path_, b'B' + content[1:] if what != 5 else content, time)
+	_file(here / 's/d1/more')
+	def said(rows):  # (a file where a link was is two rows beside a tree, one beside a list; a folder's time and mode are not in a list)
+		by_name = {}
+		for op, name in rows:
+			by_name.setdefault(name, set()).add(op)
+		return {(name, 'M' if len(ops) > 1 else min(ops)) for name, ops in by_name.items() if not name.endswith('/')}
+	by_list = said(_rows('s/'))
+	assert hpcp.hpcp(['s/'], ['copy/'], compare_file_list=True, diff_file_list='rows', single_thread=True, hash_size=65536) == 0
+	assert by_list == said((row.op, row.path) for row in hpcp.read_changes('rows')) and len(by_list) > 20
+
+
+# ---- a list that hpcp 10.11 or older wrote
+
+@pytest.mark.parametrize('how, says', [({}, 1), ({'full_hash': True}, 0), ({'append_hash_to_file_list': False}, 0), ({'hash_size': 0}, 0)], ids=['hashed', 'full-hash', 'names-alone', 'without-a-hash'])
+def test_an_older_list_says_once_that_it_has_no_size_and_time(here, capsys, how, says):
+	_file(here / 's/big', b'A' * LARGE)
+	_file(here / 's/big2', b'A' * LARGE)
+	_file(here / 's/small')
+	_store('s/', **how)
+	assert _rows('s/', **how) == [] and 'has no size and time' not in capsys.readouterr().out
+	if 'append_hash_to_file_list' not in how:
+		_older()
+	os.utime(str(here / 's/small'), ns=(T, T + 60 * 10**9))
+	assert _rows('s/', **how) == []
+	captured = capsys.readouterr()
+	assert captured.out.count('2 file(s) above 65536 bytes compared by their last 65536 bytes alone: L has no size and time for them') == says
+	assert captured.out.count('has no size and time') == says and 'no size' not in captured.err
+
+
+def test_an_older_list_of_small_files_says_nothing_of_it(here, capsys):
+	# (As 10.11: a guard.)
+	_file(here / 's/small')
+	_store('s/')
+	_older()
+	assert _rows('s/') == [] and 'no size' not in capsys.readouterr().out
+
+
+# ---- a clean by a list
+
+@pytest.mark.parametrize('flags', [[], ['-pfl'], ['-nhfl'], ['-hs', '0']], ids=lambda flags: ' '.join(flags) or 'hashed')
+@pytest.mark.parametrize('typed, cwd', [('app', ''), ('app/', ''), ('.', 'app'), ('app/lib/..', ''), ('..', 'app/lib'), ('app/lib/../', '')], ids=lambda value: value or '-')
+def test_an_unchanged_tree_loses_nothing_by_its_own_list(tmp_path, typed, cwd, flags):
+	_climbing_tree(tmp_path)
+	_linked(tmp_path, [], ['app/lib/lib/x/own', 'app/a:b', 'app/two\nlines'])  # (names that the folder below has too)
+	lst = str(tmp_path / 'L')
+	before = names(tmp_path / 'app')
+	assert run([typed, '-fl', lst] + flags, tmp_path / cwd)[0] == 0
+	rc, output = run([typed, '-fl', lst, '-rme', '-rf'] + flags, tmp_path / cwd)
+	assert rc == 0 and names(tmp_path / 'app') == before, output[-2000:]
+	rc, output = run([typed, '-fl', lst, '-dfl', str(tmp_path / 'rows')] + flags, tmp_path / cwd)
+	if '-nhfl' not in flags:  # (a name with a line break is two lines of such a list)
+		assert rc == 0 and hpcp.read_changes(str(tmp_path / 'rows')) == [], output[-2000:]
+	_linked(tmp_path, [('app/lib/x/new', '../../share/doc')], ['app/lib/x/extra', 'app/extra'])
+	rc, output = run([typed, '-fl', lst, '-rme', '-rf'] + flags, tmp_path / cwd)
+	assert rc == 0 and names(tmp_path / 'app') == before, output[-2000:]
+
+
+@pytest.mark.parametrize('made, used', [('w', 'w/'), ('w/', 'w')])
+def test_the_other_spelling_of_a_folder_that_holds_itself_removes_nothing(here, made, used):
+	# (As 10.11: a guard for the form that names each file's second line by './' alone, with which 10.10 and 10.11 removed 3 of 6 files.)
+	for number in range(3):
+		_file(here / 'w/f{}'.format(number), str(number))
+	_store(made)
+	shutil.copytree('w', 'copy')
+	os.rename('copy', 'w/w')
+	before = names(here / 'w')
+	_clean(used)
+	assert names(here / 'w') == before
+
+
+# ---- a source by every spelling
+
+def test_a_file_and_a_link_as_sources(here):
+	# (A comparison looked for what a folder holds: `D file`, and a link was read as its folder.)
+	_file(here / 'one')
+	_file(here / 'd/f')
+	os.symlink('d', str(here / 'ln'))
+	sources = ['one', 'ln', 'd']
+	_store(sources)
+	assert _rows(sources) == []
+	_file(here / 'one', 'other')
+	os.unlink('ln')
+	os.symlink('e', 'ln')
+	assert _rows(sources) == [('M', 'ln'), ('M', 'one')]
+	os.unlink('ln')
+	os.symlink('d', 'ln')
+	assert hpcp.hpcp(sources, ['out/'], single_thread=True) == 0
+	assert hpcp.hpcp(sources, ['out/'], compare_file_list=True, diff_file_list='rows', single_thread=True, hash_size=65536) == 0
+	assert [row for row in hpcp.read_changes('rows') if not row.path.endswith('/')] == []
+
+
+SPELLED = [('x/', ''), ('x/s/..', ''), ('x/s/../', ''), ('.', 'x'), ('..', 'x/s'), ('{top}/x/', ''), ('{top}/x/s/..', '')]
+
+
+@pytest.mark.parametrize('made', SPELLED, ids=lambda pair: ':'.join(pair))
+def test_dot_dot_by_every_spelling(tmp_path, made):
+	# (A list of 'x/s/..' named its entries as seen from s, and was compared right with that very source alone.)
+	_linked(tmp_path, [('x/s/l', '../g')], ['x/s/f', 'x/s/s/f', 'x/g', 'x/h/i'])
+	lst, rows = str(tmp_path / 'L'), str(tmp_path / 'rows')
+	assert run([made[0].format(top=tmp_path), '-fl', lst], tmp_path / made[1])[0] == 0
+	os.unlink(str(tmp_path / 'x/g'))
+	for typed, cwd in SPELLED:
+		rc, output = run([typed.format(top=tmp_path), '-fl', lst, '-dfl', rows], tmp_path / cwd)
+		assert rc == 0 and [(row.op, row.path) for row in hpcp.read_changes(rows)] == [('D', 'g')], (typed, output[-2000:])
+
+
+@pytest.mark.parametrize('listed', ['./\nf:\ns/\ns/f:\n', './\nf\ns/\ns/f\n', 's/\ns/f\ns/s/\ns/s/f\n'], ids=['10.11', '10.11-names-alone', '10.12-names-alone'])
+def test_a_list_of_dot_dot_that_can_be_read_two_ways_loses_nothing(tmp_path, listed):
+	# (`hpcp ..` in the only folder of another. 10.11 named f and s/f as seen from there; 10.12 names them s/f and s/s/f, as every other spelling does.)
+	_linked(tmp_path, [], ['x/s/f', 'x/s/s/f'])
+	write(tmp_path / 'L', listed)
+	rc, output = run(['..', '-fl', '../../L', '-rme', '-rf'], tmp_path / 'x/s')
+	assert rc == 0 and names(tmp_path / 'x') == ['s/f', 's/s/f'], output[-2000:]
+
+
+# ---- what a script does with a list
+
+def test_lines_that_were_cut_or_filtered(here):
+	for name in ('big', 'gone', 'other'):
+		_file(here / ('s/' + name), b'A' * LARGE)
+	_store('s/')
+	lines = (here / 'L').read_bytes().splitlines(True)
+	def compared(kept):
+		(here / 'L').write_bytes(b''.join(kept))
+		return _rows('s/')
+	assert compared(line for line in lines if not line.startswith(b'gone:')) == [('A', 'gone')]  # (an entry's first line says that it is in the list)
+	assert compared(line.replace(b'\n', b'\r\n') for line in lines) == []
+	assert compared(reversed(lines)) == []
+	os.utime('s/big', ns=(T, T + 60 * 10**9))
+	assert compared(lines) == [('M', 'big')]
+	assert compared(line for line in lines if b'\t' not in line) == []  # (the older list)
+	assert compared(line if b'\t' not in line else line.rpartition(b'\t')[0] + b'\n' for line in lines) == []
+
+
+def test_a_later_field_is_skipped(here):
+	_file(here / 's/f')
+	_file(here / 's/g')
+	_store('s/')
+	(here / 'L').write_bytes(b''.join(line.replace(b'\n', b'\tmore:x/y\tz\n') if b'\t' in line else line for line in (here / 'L').read_bytes().splitlines(True)))
+	assert _rows('s/') == []
+	os.utime('s/f', ns=(T, T + 60 * 10**9))
+	assert _rows('s/') == [('M', 'f')] and _clean('s/') == 0 and names(here / 's') == ['f', 'g']
+
+
+def test_a_list_from_stdin_and_to_stdout(tmp_path):
+	_file(tmp_path / 's/big', b'A' * LARGE)
+	rc, output = run(['s/', '-fl', '/dev/stdout'], tmp_path)
+	assert rc == 0 and b'\n./:big\t100000\t1700000000123456789\n' in output, output
+	assert run(['s/', '-fl', 'L'], tmp_path)[0] == 0
+	stored = (tmp_path / 'L').read_bytes()
+	os.utime(str(tmp_path / 's/big'), ns=(T, T + 60 * 10**9))
+	rc, output = run(['s/', '-fl', '-', '-cfl'], tmp_path, stdin=stored)
+	assert rc == 0 and b'Modified count: 1' in output, output
+
+
+# ---- while the files are read
+
+def test_the_pace_holds_while_the_files_are_read(here, monkeypatch):
+	_many(here / 's')
+	taken = []
+	real = hpcp._file_list_rate_limit
+	monkeypatch.setattr(hpcp, '_file_list_rate_limit', lambda limiter, increment=1: taken.append(bool(limiter)) or real(limiter, increment))
+	_store('s', single_thread=False, max_workers=2, files_rate_limit=100000)
+	assert taken.count(True) >= 2 * 260  # (the listing and the reading, each at the rate)
+
+
+@pytest.mark.parametrize('workers', [1, 2])
+def test_a_line_shows_while_files_are_read(here, monkeypatch, workers):
+	_many(here / 's')
+	paths = [str(here / 's' / name) for name in os.listdir('s')]
+	shown = []
+	wait, looks = hpcp._wait, []
+	# (A wait can end with nothing done yet: the line shows then too.)
+	monkeypatch.setattr(hpcp, '_wait', lambda *args: wait(*args) if looks else looks.append(1) or set())
+	monkeypatch.setattr(hpcp, '_LINE_INTERVAL', 0)
+	monkeypatch.setattr(hpcp, '_show_listing', lambda path, seconds, files, *rest: shown.append(files))
+	hpcp._states_for_paths(paths, max_workers=workers)
+	assert shown and shown == sorted(shown) and shown[-1] == 260

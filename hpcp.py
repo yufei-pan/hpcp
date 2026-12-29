@@ -56,7 +56,7 @@ try:
 	import unicodedata
 	import uuid
 	import weakref
-	from collections import Counter, deque, namedtuple
+	from collections import ChainMap, Counter, deque, namedtuple
 	from concurrent.futures import ProcessPoolExecutor
 	from concurrent.futures.process import BrokenProcessPool
 	from math import log
@@ -9606,7 +9606,7 @@ def _colon_lines_name_live_links(lines, live_keys):
 		and any(char == ':' and line[:index] in live_keys for index, char in enumerate(line)))
 	return as_links > sum(1 for line in lines if line in live_keys)
 
-def _parse_file_list_lines(lines, live_keys=()):
+def _parse_file_list_lines(lines, live_keys=(), said=None):
 	"""Parse -fl style lines into {key: value}.
 
 	value is the hash for files, the link target for symlinks, None when the list holds
@@ -9617,12 +9617,13 @@ def _parse_file_list_lines(lines, live_keys=()):
 	line has a ':' (a -hs 0 list; an unhashed list has plain paths, which may all hold a ':' when the
 	source root's name does); without either, the live tree decides (_colon_lines_name_live_links). In a hashed list the remaining lines are symlinks
 	'path:target': the longest live key followed by ':' is the path, else the text before the first ':'.
+	said: the second lines of the list (_split_list), by the names that its first lines hold, which tell a file's line, and which link's name holds a ':'.
 	"""
 	hex_re = _hash_hex_re()
 	lines = [line for line in lines if line]
 	entry_lines = [line for line in lines if not line.endswith('/')]
-	live_keys = set(live_keys)
-	hashed = (any(':' in line and _LIST_DIGEST_RE.fullmatch(line.rpartition(':')[2]) for line in entry_lines)
+	live_keys = set(live_keys) if said is None else {name for name, then in said.items() if then is None}
+	hashed = said is not None or (any(':' in line and _LIST_DIGEST_RE.fullmatch(line.rpartition(':')[2]) for line in entry_lines)
 		or (bool(entry_lines) and all(':' in line for line in entry_lines)
 			and (any(line.endswith(':') for line in entry_lines) or _colon_lines_name_live_links(entry_lines, live_keys))))
 	entries = {}
@@ -9631,7 +9632,7 @@ def _parse_file_list_lines(lines, live_keys=()):
 			entries[line] = None
 			continue
 		path, sep, tail = line.rpartition(':')
-		if sep and (_LIST_DIGEST_RE.fullmatch(tail) or (hashed and not tail)):
+		if sep and (_LIST_DIGEST_RE.fullmatch(tail) or (hashed and not tail)) and (said is None or said.get(path, ':' not in path)):
 			entries[path] = tail if hex_re.fullmatch(tail) else None
 			continue
 		if hashed and ':' in line:
@@ -9655,19 +9656,106 @@ def _value_from_state(state):
 		return info['target']
 	return None if info['hash'] == '-' else info['hash']
 
+# The second line of a file in a stored list (-fl), behind all the lines that every hpcp knows: the file's name, escaped as in a change list, with a ':' behind its first
+# folder (behind './' where it lies in none), a tab, its size, a tab, its time in nanoseconds. '-' and '-' stand for what is no file: such a line gives a name that the
+# entry's first line does not give exactly. hpcp 10.11 and older take a second line for that folder's, which they compare with nothing. Further fields are for a later hpcp.
+_LIST_TIME_RE = re.compile(r'([^/]*/):([^\t]+)\t(-|[0-9]+)\t(-|-?[0-9]+)(?:\t.*)?\s*')
+
+def _first_line_name(name):
+	"""name as the first line of its entry in a stored list spells it: a line break as \\n, and a tab as \\t where the line could pass for a second one."""
+	return (name.replace('\t', '\\t') if '\t' in name and '/:' in name else name).replace('\n', '\\n')
+
+def _link_value(target):
+	"""A link's target as its first line holds it: on one line, with no tab, and with no slash at its end (a line that ends in one is a directory's)."""
+	return target.replace('\t', '\\t').replace('\n', '\\n').rstrip('/')
+
 def _list_lines(states):
-	"""The lines of a stored list (-fl) of states ({name: state}), one for each entry: 'name:hash' for a file, 'name:target' for a link, 'name/' for a directory. An entry
-	that cannot be read keeps its name, with no hash (as with -hs 0): the list says that it is there."""
+	"""The lines of a stored list (-fl) of states ({name: state}). First one for each entry, as every hpcp reads them: 'name:hash' for a file, 'name:target' for a link,
+	'name/' for a directory. Then a second one for each file, with its size and time (_LIST_TIME_RE). An entry that cannot be read keeps its name, with no hash (as with
+	-hs 0): the list says that it is there."""
 	lines = []
 	for name, state in states.items():
-		if state == '-':
+		info = decode_state(state)
+		if info is None:
 			continue  # (gone since it was listed)
-		plain = name if name.endswith('/') else f"{name}:{_value_from_state(state) or ''}"
-		lines.append((_natural_key(name if name.endswith('/') else name + ':'), plain))
-	return [plain for _, plain in sorted(lines)]
+		folder, first = name.endswith('/'), _first_line_name(name)
+		more = '-\t-' if first != name or name != name.strip() or '\\' in name or ':' in name and not folder else ''
+		if not folder:
+			first += ':'
+			if info['type'] == 'f':
+				first += info['hash'].strip('-')
+				more = f"{info['size']}\t{info['mtime_ns']}"
+			elif info['type'] == 'l':
+				target = _link_value(info['target'])
+				first += target
+				if target.endswith(':') or _LIST_DIGEST_RE.fullmatch(target.rpartition(':')[2]):
+					more = '-\t-'
+		if more:
+			top, _, below = name.partition('/')
+			top, below = (top, below) if below and '\n' not in top else ('.', name)
+			more = f'{top}/:{_escape_field(below)}\t{more}'
+		lines.append((_natural_key(name if folder else name + ':'), first, more))
+	lines.sort()
+	return itertools.chain((first for _, first, _ in lines), (more for _, _, more in lines if more))
 
-def _rows_from_list_entries(new_entries, base_entries, new_states=None):
-	"""Rows from -fl style entries; base states are unknown ('?')."""
+def _split_list(lines):
+	"""The lines of a stored list as (its first lines, {name: (size, mtime_ns), or None for what is no file} of its second lines, none in a list of hpcp 10.11 or older)."""
+	first, said = [], {}
+	for line in lines:
+		second = _LIST_TIME_RE.fullmatch(line)
+		if not second:
+			first.append(line)
+			continue
+		top, below, size, mtime_ns = second.groups()
+		with contextlib.suppress(ValueError):  # (an escape that is none: no line of hpcp's)
+			said[('' if top == './' else top) + _unescape_field(below)] = None if '-' in (size, mtime_ns) else (int(size), int(mtime_ns))
+	return first, said
+
+def _said_entries(lines, said, live_keys):
+	"""{name: value} of a list with second lines (_split_list's parts), as _parse_file_list_lines gives it: which name a first line holds, said tells exactly."""
+	spelled = {first: name for name in said if '\n' in name or '\t' in name for first in (_first_line_name(name),) if first != name}
+	known = {**said, **{first: said[name] for first, name in spelled.items()}} if spelled else said
+	entries = _parse_file_list_lines(_list_entries(lines, ChainMap(live_keys, known)), said=known)
+	for first, name in spelled.items():
+		if first in entries:
+			# (Where another entry has that very name, neither line tells whose it is: the two are compared by size and time.)
+			entries[name] = None if first in said else entries.pop(first)
+			if first in said:
+				entries[first] = None
+	return entries
+
+def _told_by_size_and_time(new_states, new_entries, base_entries, said, paths, full_hash):
+	"""What the second lines of a stored list (said) add to its hashes: (the names in both that differ by their kind, size or time, or whose times are one only as a coarse
+	filesystem keeps them while the hash is not of the whole file: a comparison of two trees reads both to the end then, and the list has an end alone; how many files agree
+	by the hash of their end alone, as an older list has no more). paths: {name: path} of the live entries."""
+	other, by_end = set(), 0
+	for name in new_entries.keys() & base_entries.keys():
+		live, now, value, then = decode_state(new_states[name]), new_entries[name], base_entries[name], said.get(name)
+		if live is None or live['type'] not in 'fl':
+			continue
+		if live['type'] == 'l':
+			if then:
+				other.add(name)
+			continue
+		if name in said and not then or value is not None and not _LIST_DIGEST_RE.fullmatch(value):
+			other.add(name)  # (a link then)
+			continue
+		by_hash = value is not None and now is not None
+		whole = by_hash and (full_hash or live['size'] <= HASH_SIZE)
+		if then:
+			size, mtime_ns = then
+			if size != live['size'] or not _mtimes_agree(mtime_ns, live['mtime_ns']):
+				other.add(name)
+			elif not whole and mtime_ns != live['mtime_ns']:
+				with contextlib.suppress(OSError):
+					if not _one_time(live['mtime_ns'], mtime_ns, paths[name], os.stat(paths[name]).st_dev):
+						other.add(name)
+		elif by_hash and not whole and value == now:
+			by_end += 1
+	return other, by_end
+
+def _rows_from_list_entries(new_entries, base_entries, new_states=None, other=()):
+	"""Rows from -fl style entries; base states are unknown ('?'). other: names that differ though their values do not say so."""
 	new_states = new_states or {}
 	rows = []
 	for key in set(new_entries) | set(base_entries):
@@ -9677,7 +9765,7 @@ def _rows_from_list_entries(new_entries, base_entries, new_states=None):
 			rows.append(ChangeRow('D', key, '?', '-'))
 		else:
 			new_value, base_value = new_entries[key], base_entries[key]
-			if new_value is not None and base_value is not None and new_value != base_value:
+			if new_value is not None and base_value is not None and new_value != base_value or key in other:
 				rows.append(ChangeRow('M', key, '?', new_states.get(key, '?')))
 	return sort_change_rows(rows)
 
@@ -14480,10 +14568,13 @@ def _read_list_entries(file_list, stored=False):
 	return [decode(name) for name in names if name], exact
 
 def load_file_list(file_list, live_keys=()):
-	"""A stored list (-fl) as a set, for comparing: entries stripped of surrounding whitespace, but for a name of live_keys (the
+	return _list_entries(_split_list(_read_list_entries(file_list, stored=True)[0])[0], live_keys)
+
+def _list_entries(lines, live_keys=()):
+	"""The first lines of a stored list (-fl) as a set, for comparing: entries stripped of surrounding whitespace, but for a name of live_keys (the
 	tree it is compared with) that has some, as load_source_list takes a line for the exact name when that exists."""
 	entries = set()
-	for line in _read_list_entries(file_list, stored=True)[0]:
+	for line in lines:
 		if line != line.strip() and line not in live_keys:
 			line = line.rstrip()
 			# ' name:digest' (or ' link:target') of a hashed list
@@ -15090,16 +15181,24 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 			# Nothing is known of what belongs: every file would be extra.
 			eprint(f"File list not found: {file_list} does not exist, not removing extra files")
 			raise _Finished("Not removing extra files, exiting")
-		lines = _read_list_entries(file_list, stored=True)[0]
-		file_list_file = _stored_names(lines)
+		lines, said = _split_list(_read_list_entries(file_list, stored=True)[0])
+		file_list_file = _stored_names(lines).union(said)
 		# Not with a source from a list: the stored names keep the list's tree, and this comparison would take them all for
 		# extra.
 		if len(src_paths) == 1 and not _has_listed(src_paths):
 			_refuse_to_clean_root(src_paths)
+			top = src_paths[0]
+			if os.path.basename(top) == os.pardir:
+				# (A list names what 'a/..' holds as the folder does. One that 10.11 or older made of it has the names as seen from a, '../f' for f; where neither second lines nor
+				# a '../' say which it is, both count.)
+				if said:
+					top = os.path.join(top, '')
+				elif not any(line.startswith('../') for line in lines):
+					file_list_file |= {os.path.relpath(os.path.join(top, name), os.path.dirname(top) or os.curdir) for name in file_list_file}
 			# file_list_file already holds trimmed (relative) paths, so we don't
 			# pass src_paths -- entries are used as-is for the comparison.
 			# (Only a list of hashes and targets has a line that 10.10 and older made of a link that climbs: one of names alone holds no link by its target.)
-			remove_extra_files(file_list_file, [src_paths[0]], max_workers, verbose, files_per_job, single_thread, exclude=exclude, parallel_file_listing=parallel_file_listing,
+			remove_extra_files(file_list_file, [top], max_workers, verbose, files_per_job, single_thread, exclude=exclude, parallel_file_listing=parallel_file_listing,
 				remove_force=remove_force, list_lines=frozenset(lines) if append_hash or any(':' in line for line in lines) else frozenset())
 			print('-' * 80)
 		else:
@@ -15141,15 +15240,19 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 		return
 	states = _states_for_paths(set(new_map.values()), full_hash=full_hash, max_workers=workers)
 	new_states = {key: states[path] for key, path in new_map.items()}
-	new_entries = {key: _value_from_state(state) for key, state in new_states.items()}
-	if len(src_paths) == 1 and os.path.basename(src_paths[0]) == os.pardir and not _has_listed(src_paths):
+	lines, said = _split_list(_read_list_entries(file_list, stored=True)[0])
+	# (On both sides as a list holds it: no slash at the end of a target.)
+	new_entries = {key: value and _link_value(value) for key, value in ((key, _value_from_state(state)) for key, state in new_states.items())}
+	if said:
+		base_entries = _said_entries(lines, said, new_entries)
+	elif len(src_paths) == 1 and os.path.basename(src_paths[0]) == os.pardir and not _has_listed(src_paths):
 		# (The list that 10.11 or older made of 'a/..' names its entries from a, '../f' for f, where one made of the folder by another spelling names them as the source
 		# holds them: read both ways, the one that names more of what is there is taken. But a list with a line 'a/' and none that begins with '../' is of the folder.)
 		up = os.path.relpath(os.path.dirname(src_paths[0]) or os.curdir, src_paths[0])
 		def renamed(entries, name):
 			return {name(key) + ('/' if key.endswith('/') else ''): value for key, value in entries.items()}
 		listed = renamed(new_entries, lambda key: os.path.relpath(key, up))
-		lines = load_file_list(file_list, set(listed) | set(new_entries))  # (once: '-fl -' is stdin)
+		lines = _list_entries(lines, set(listed) | set(new_entries))
 		base_entries = _parse_file_list_lines(lines, live_keys=new_entries)
 		from_a = renamed(_parse_file_list_lines(lines, live_keys=listed), lambda key: os.path.normpath(os.path.join(up, key)))
 		def named(entries):
@@ -15157,13 +15260,17 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 		if named(from_a) > named(base_entries) and (up + os.sep not in lines or any(line.startswith('../') for line in lines)):
 			base_entries = from_a
 	else:
-		base_entries = _parse_file_list_lines(load_file_list(file_list, new_entries), live_keys=new_entries)
+		base_entries = _parse_file_list_lines(_list_entries(lines, new_entries), live_keys=new_entries)
 	# The line of the directory itself is in a list made of 's/' and in none made of '.': it is compared on neither side.
 	new_entries.pop('./', None)
 	base_entries.pop('./', None)
 	print(f"Number of entries in src: {len(new_entries)}")
 	print(f"Number of entries in {file_list}: {len(base_entries)}")
-	report_changes(_rows_from_list_entries(new_entries, base_entries, new_states), diff_file_list, tar_diff_file_list)
+	other, by_end = _told_by_size_and_time(new_states, new_entries, base_entries, said, new_map, full_hash)
+	if by_end:
+		print(f'{by_end} file(s) above {HASH_SIZE} bytes compared by their last {HASH_SIZE} bytes alone: {file_list} has no size and time for them '
+			'(hpcp 10.11 and older write none); write it again with -fl')
+	report_changes(_rows_from_list_entries(new_entries, base_entries, new_states, other), diff_file_list, tar_diff_file_list)
 
 def _is_filesystem_root(path):
 	"""True when path is / itself, by device and inode (a bind mount of / too), as rm's --preserve-root checks; a

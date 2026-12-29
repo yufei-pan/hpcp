@@ -761,3 +761,16 @@ entries go last, in the same commit as the change:
 - Why we had to change: `path:target` was made relative as one path, so the `..` of the target took the link's own name away. `-rme` by the list took the link for extra and removed it, with exit code 0, on a tree that had not changed.
 - Original design was wrong because: two things were joined into one string before a step that reads one of them by its own rules.
 - Lesson: keep a name apart from what is written beside it until every step on the name is done; and when a written format is mended, read what the old writer made of live things too.
+
+## 2026-12-29 A format grows in a line that its old readers pass over
+- Changed: a stored list (`-fl`) holds, behind all the lines that it had, one more line for each file with its size and time. The lines before it are as they were.
+- Why we had to change: a list held a hash of each file's last 64 KiB alone. A larger file that was written again with the same end was not named by any comparison with a list, with exit code 0.
+- Original design was wrong because: the list was made for its names, and the hash was taken for the file. A comparison of two trees asks for size and time first, and nobody held the list against that.
+- What we did not do: size and time behind the hash in the same line, or a first line that names the format. Every older hpcp would then have shown all files as added and as deleted, and cleaned by such a list wrongly. We ran the older versions on odd lines and found one kind that they take for a folder's and compare with nothing.
+- Lesson: before a format is broken, run its old readers and look for what they pass over. Put what is new there, let the old lines alone decide what they decided, and let the new reader skip fields that it does not know, so that the next change needs no such search.
+
+## 2026-12-29 What is written and what it is compared with come from one function
+- Changed: the names of a stored list and those of a comparison with it come from one map of the source, which follows the copy's own listing. A file or a link that is a source by itself, a source that ends in `/..`, and a link whose target ends in a slash are compared right.
+- Why we had to change: the writer trimmed strings with the hash behind them, the comparison built its names from a walk of its own. Each knew cases that the other did not, and each such case was a false `A`, `D` or `M` in every comparison, on a tree that had not changed.
+- Original design was wrong because: two pieces of code answered one question, "what is this entry called".
+- Lesson: a record and the reader that it is held against ask one function for the names. Test the pair with every spelling of a source, on a tree that has not changed: the answer has to be nothing.
