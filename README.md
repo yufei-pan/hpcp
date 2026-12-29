@@ -31,7 +31,7 @@ Check your scripts:
 - **`hpcp current -d bk/ -cfl`** (or `-dfl`), where `current` is a link typed without a slash, compares the link, as a copy takes it, no longer what its folder holds. For that: `hpcp current/ -d bk/current/ -cfl`.
 - **A comparison of two trees** (`-d` with `-cfl` or `-dfl`) names nothing of a source that an exclude leaves out whole, as the copy takes nothing of it, and no longer shows the row `D ./` beside a source typed without a slash.
 - **A question with a time limit is written once and says until when it waits** (`... [60 s, until 14:03:20]: `), no longer counting down over what you type (the embedded multiCMD is 1.88): a script that answers by the `[60s]` (`expect`) needs the new text.
-- **Memory:** writing a list takes what it took in 10.11; with a new list, a comparison takes 1.2 times as much and a clean 1.4 times (a million files: 1.1 GB, before 0.8), so a job that is capped may need more.
+- **Time and memory:** under a rate limit (`-F`) a list takes about twice as long, without one it is made faster. Writing a list takes the memory that it took in 10.11; with a new list, a comparison takes 1.2 times as much and a clean 1.4 times (a million files: 1.1 GB, before 0.8), so a job that is capped may need more.
 - **Python:** `get_file_list()` (`_serial` and `_parallel` too) takes no `append_hash` and `full_hash`; `get_file_repr()` is gone; `store_file_list()` writes a list.
 
 ## Upgrading to 10.11 from 10.10
