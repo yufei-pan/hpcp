@@ -6505,11 +6505,17 @@ def _held_route():
 				os.close(opened.pop())
 	return _HELD[1]
 
+# macOS's cp cuts off what it writes over only behind bytes that it has copied: from an empty source the old content stayed, with the source's time, exit code 0.
+_CP_LEAVES_OLD_OF_EMPTY = sys.platform == 'darwin'
+
 def _is_empty_source(src):
-	"""Whether src, a source's path or descriptor (_source_io), holds no byte; no where it is gone by now."""
+	"""Whether src, a source's path or descriptor (_source_io), holds no byte, read where its size says so (a file of some FUSE mounts, or of /proc, says 0
+	and holds some); no where it is gone by now."""
 	src, how = _source_io(src)
 	with contextlib.suppress(FileNotFoundError):
-		return not os.stat(src, **how).st_size
+		if not os.stat(src, **how).st_size:
+			with open(src, 'rb', buffering=0) as f:
+				return not f.read(1)
 	return False
 
 def _cp_held(command, src_path, target, fd, fst, space, through_link, new=False, base=None, src_fd=None):
@@ -6572,9 +6578,8 @@ def _cp_held(command, src_path, target, fd, fst, space, through_link, new=False,
 		if held is not None:
 			_label_like(src, fd)
 	done = os.fstat(fd)
-	# macOS's cp cuts off what it writes over only behind bytes that it has copied: from an empty source the old content stayed, with the source's time, exit code 0.
-	# The size is then as it was, and only there is the source asked: a rewrite that changes it costs no call more.
-	if not new and done.st_size == fst.st_size != 0 and _is_empty_source(src):
+	# (The size is as it was then, and only there is the source asked. Linux's cp cuts the file off.)
+	if _CP_LEAVES_OLD_OF_EMPTY and not new and done.st_size == fst.st_size != 0 and _is_empty_source(src):
 		os.ftruncate(fd, 0)
 		if not CONTENT_ONLY:  # (what cp -a gave stays: a truncate sets the time, and takes the set-ID bits)
 			with contextlib.suppress(PermissionError):  # (another user's file, to which cp could not give them either)

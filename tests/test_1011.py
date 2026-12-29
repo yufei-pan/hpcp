@@ -735,25 +735,45 @@ exec /bin/cp "$@"
 '''
 
 
+def _run_as_on_a_mac(args, cwd):
+	'''run() with a copy of hpcp that takes cp for macOS's (_CP_LEAVES_OLD_OF_EMPTY): its workers have to know it too.'''
+	code, there = open(hpcp.__file__, encoding='utf-8').read(), '_CP_LEAVES_OLD_OF_EMPTY = '
+	assert code.count(there) == 1
+	write(cwd / 'hpcp.py', code.replace(there, there + 'True or '))
+	p = subprocess.run([sys.executable, 'hpcp.py'] + args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=str(cwd), timeout=120)
+	return p.returncode, p.stdout.decode()
+
+
 @pytest.mark.parametrize('flags', [[], ['-co'], ['-rm', '-rf']], ids=['copy', 'content-only', 'move'])
-def test_a_file_that_has_become_empty_is_empty_in_the_copy(tmp_path, exec_dir, flags):
+def test_a_file_that_has_become_empty_is_empty_in_the_copy(tmp_path, exec_dir, monkeypatch, flags):
 	# (On macOS the old content stayed, with the source's time and exit code 0, at this run and every later one. A move ended with 213.)
-	env = {}
 	if sys.platform != 'darwin':  # (there its own cp does this)
 		write(exec_dir / 'cp', _CP_AS_ON_A_MAC)
 		os.chmod(str(exec_dir / 'cp'), 0o755)
-		env['CP_PATH'] = str(exec_dir / 'cp')
+		monkeypatch.setenv('CP_PATH', str(exec_dir / 'cp'))
 	write(tmp_path / 'src/f', 'the old content')
-	assert run(['src/', '-d', 'out/'], tmp_path, env=env)[0] == 0
+	assert run(['src/', '-d', 'out/'], tmp_path)[0] == 0
 	os.truncate(str(tmp_path / 'src/f'), 0)
 	os.chmod(str(tmp_path / 'src/f'), 0o4750)  # (cutting a file off takes this bit: it comes from the source all the same)
 	os.utime(str(tmp_path / 'src/f'), (1000000000, 1000000000))
-	rc, output = run(['src/', '-d', 'out/'] + flags, tmp_path, env=env)
+	rc, output = _run_as_on_a_mac(['src/', '-d', 'out/'] + flags, tmp_path)
 	assert rc == 0 and (tmp_path / 'out/f').read_bytes() == b'', output[-2000:]
 	if '-co' not in flags:
 		copy = os.stat(str(tmp_path / 'out/f'))
 		assert copy.st_mtime == 1000000000 and stat.S_IMODE(copy.st_mode) == 0o4750
 	assert os.path.exists(str(tmp_path / 'src/f')) is ('-rm' not in flags)
+
+
+@pytest.mark.skipif(not os.path.exists('/proc/sys/kernel/hostname'), reason='Linux with /proc')
+@pytest.mark.parametrize('mac', [False, True], ids=['here', 'as-on-a-mac'])
+@pytest.mark.parametrize('flags', [[], ['-co']], ids=['copy', 'content-only'])
+def test_a_source_whose_size_says_0_keeps_what_it_holds_in_the_copy(tmp_path, flags, mac):
+	# (A file of /proc says 0 bytes and holds some: taken for one that has become empty, its copy was emptied at every second run, exit code 0.)
+	with open('/proc/sys/kernel/hostname', 'rb') as f:
+		held = f.read()
+	for _ in range(3):
+		rc, output = (_run_as_on_a_mac if mac else run)(['/proc/sys/kernel/hostname', '-d', 'out/'] + flags, tmp_path)
+		assert rc == 0 and (tmp_path / 'out/hostname').read_bytes() == held != b'', output[-2000:]
 
 
 # ---- a stored list and links whose target has a `..`
