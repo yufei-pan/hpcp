@@ -9780,9 +9780,10 @@ def _claim_volume_names(output, count, first=None, leads_to=None):
 			held.append((name, os.open(name, os.O_WRONLY | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW | (os.O_EXCL if name in new else 0), 0o600 if first is None else 0o666)))
 	except BaseException as e:
 		for name, fd in held:
+			st = os.fstat(fd)
+			os.close(fd)  # (first: _unmake opens the folder, and there may be no descriptor left)
 			if name in new:
-				_unmake(name, os.fstat(fd))
-			os.close(fd)
+				_unmake(name, st)
 		if isinstance(e, OSError) and e.errno == errno.ELOOP:
 			raise RuntimeError(f'Destination image broken: another file was put in the place of {output} as the run began; nothing is written to that')
 		if not isinstance(e, FileExistsError):
@@ -14998,11 +14999,16 @@ def _link_line(line, src):
 			return name + line[len(line.path):].rstrip(os.sep)  # (a line that ends in a slash is a folder's)
 	return trimmed
 
-def _older_link_line(line):
-	"""A line of a stored list as remove_extra_files holds a link against it. What 10.10 and older made of a link that climbs is a normalized path, but in a list
-	of listed sources (-sfl), where it kept a '..' that it met before any ':'."""
-	head, climbs, _ = line.partition(os.sep + os.pardir + os.sep)
-	return os.path.normpath(line) if climbs and ':' not in head else line
+def _older_link_lines(lines):
+	"""The lines of a stored list as remove_extra_files holds a link against them. What 10.10 and older made of a link that climbs is a normalized path, but in a list of
+	listed sources (-sfl), where it is the link's folder, dots and the rest of its target. Told by that folder, which has a line of its own; where a line names its link,
+	the dots stand behind the name."""
+	lines = frozenset(lines)
+	dots = re.compile(r'%s\.\.?(?=%s|$)' % ((re.escape(os.sep),) * 2))
+	def read(line):
+		found = dots.search(line)
+		return os.path.normpath(line) if found and line[:found.start() + 1] in lines else line
+	return frozenset(map(read, lines))
 
 def _stored_names(lines):
 	"""Every name a line of a stored list (-fl) may mean, so that none of them is taken for extra: the line, stripped of
@@ -15102,7 +15108,7 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 			# pass src_paths -- entries are used as-is for the comparison.
 			# (Only a list of hashes and targets has a line that 10.10 and older made of a link that climbs: one of names alone holds no link by its target.)
 			remove_extra_files(file_list_file, [src_paths[0]], max_workers, verbose, files_per_job, single_thread, exclude=exclude, parallel_file_listing=parallel_file_listing,
-				remove_force=remove_force, list_lines=frozenset(map(_older_link_line, lines)) if append_hash or any(':' in line for line in lines) else frozenset())
+				remove_force=remove_force, list_lines=_older_link_lines(lines) if append_hash or any(':' in line for line in lines) else frozenset())
 			print('-' * 80)
 		else:
 			print("Currently only supports removing extra files for a single src_path, given as an argument, when using file_list")

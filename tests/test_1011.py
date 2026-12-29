@@ -847,6 +847,28 @@ def test_a_clean_by_a_list_that_10_10_made_of_listed_sources_removes_no_link(tmp
 	assert _clean(tmp_path, 'app', '', []) == sorted(name for name, _ in _CLIMBING) and names(tmp_path / 'app') == before
 
 
+def test_a_clean_by_such_a_list_keeps_a_link_whose_target_ends_in_dots_or_that_lies_below_a_colon(tmp_path):
+	# (`app/lib/x/.` is the line of two links, and below `a:b` the '..' stands behind a ':', as in a line that names its link. The three went, exit code 0. As 10.10 wrote it, byte for byte.)
+	_linked(tmp_path, [('app/lib/x/up', '../..'), ('app/lib/x/dot', './..'), ('app/lib/x/doc', '../../share'), ('app/a:b/x/far', '../../../share/f')], ['app/share/f'])
+	write(tmp_path / 'L', b'app/\napp/a:b/\napp/a:b/x/\napp/a:b/x/../share/f\napp/lib/\napp/lib/x/\napp/lib/x/.\napp/lib/x/share\napp/share/\napp/share/f:\n')
+	before = names(tmp_path / 'app')
+	_linked(tmp_path, [('app/lib/x/new', '../../other')], [])
+	rc, output = run(['app', '-fl', 'L', '-rme', '-rf'], tmp_path)
+	assert rc == 0 and names(tmp_path / 'app') == before, output[-2000:]
+
+
+@pytest.mark.parametrize('listed', [False, True], ids=['folder', 'listed-sources'])
+def test_a_clean_by_a_list_that_names_its_links_removes_one_added_beside_a_link_with_the_same_target(tmp_path, listed):
+	links = [('app/lib/x/up', '../..'), ('app/lib/x/doc', '../../share/doc'), ('app/lib/x/mid', 'y/../own')]
+	_linked(tmp_path, links, ['app/share/f', 'app/lib/x/own'])
+	before = names(tmp_path / 'app')
+	write(tmp_path / 'S', ''.join('app/' + name + '\n' for name in before if not name.endswith('/')))
+	assert run((['-sfl', 'S'] if listed else ['app']) + ['-fl', 'L'], tmp_path)[0] == 0
+	_linked(tmp_path, [(name + '2', target) for name, target in links], [])
+	rc, output = run(['app', '-fl', 'L', '-rme', '-rf'], tmp_path)
+	assert rc == 0 and names(tmp_path / 'app') == before, output[-2000:]
+
+
 def test_a_list_of_names_alone_keeps_no_extra_link(tmp_path):
 	# (What the older writer made of a link is asked of a list of hashes and targets alone: here each link's name and target together give a name that is listed.)
 	_linked(tmp_path, [], ['app/d/f', 'app/d/lib.so'])
