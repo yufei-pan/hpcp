@@ -641,13 +641,43 @@ def test_996_a_closed_stderr_pipe_loses_error_lines_not_the_run(tmp_path):
 
 # ---- 6. -rm -pfl counts a wide directory while one job empties it ----
 
+# hpcp whose worker stops in the middle of the folder until the parent has drawn a frame with a count. The patches stand at the top, so a worker that starts
+# anew (a fork server's, a spawned one) has them too.
+_HELD_HALFWAY = '''
+import os, sys, time
+sys.path.insert(0, os.path.dirname(%(hpcp)r))
+import hpcp
+hpcp._LINE_INTERVAL = 0.05
+wait, show, unlinks = hpcp._shared_rate_wait, hpcp._RemoveProgress.show, []
+def held():
+	wait()
+	unlinks.append(time.monotonic())
+	if len(unlinks) == 50:
+		time.sleep(0.1)  # (over the interval: the count goes to the parent with this unlink)
+	while len(unlinks) == 51 and not os.path.exists('shown') and time.monotonic() < unlinks[-1] + 60:
+		time.sleep(0.01)
+def seen(self, path, files=0, folders=0):
+	show(self, path, files, folders)
+	if files:
+		open('shown', 'w').close()
+hpcp._shared_rate_wait, hpcp._RemoveProgress.show = held, seen
+if __name__ == '__main__':
+	hpcp.main()
+'''
+
+
 @posix_only
 def test_996_pfl_counts_a_wide_directory_as_its_job_empties_it(tmp_path):
-	'''One directory of 100 files is one -pfl job, paced at -F 20 (5 s). 9.95's line had no count until the job returned (only the
-	seconds, and "Overall" under -F). Each worker now puts what it has unlinked in a live count every 0.5 s, so a frame drawn while
-	the job runs shows part of the directory removed.'''
+	'''One directory of 100 files is one -pfl job. 9.95's line had no count until the job returned (only the seconds, and
+	"Overall" under -F). Each worker now puts what it has unlinked in a live count at every interval, so a frame drawn while
+	the job runs shows part of the directory removed. (The job waits halfway for such a frame. Paced by -F 20 alone it went by the
+	clock: -F's begins in the parent, so a worker that started over 5 s late on a loaded machine found all 100 files due, and
+	removed them before a frame was drawn.)'''
 	_tree(tmp_path / 'src', 1, 100)
-	rc, output = _run(['-rm', '-rf', '-F', '20', '-j', '2', '-pfl', 'src'], tmp_path)
+	(tmp_path / 'held.py').write_text(_HELD_HALFWAY % {'hpcp': HPCP})
+	done = subprocess.run([sys.executable, 'held.py', '-rm', '-rf', '-F', '100000', '-j', '2', '-pfl', 'src'], cwd=str(tmp_path), stdout=subprocess.PIPE,
+		stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, timeout=120)
+	rc, output = done.returncode, done.stdout.decode('utf-8', 'replace')
 	assert rc == 0 and not (tmp_path / 'src').exists(), output
 	counts = [float(re.search(r'Removed: ([\d.]+) ', frame).group(1)) for frame in _frames(output) if 'Removed:' in frame]
 	assert any(0 < count < 100 for count in counts), counts
