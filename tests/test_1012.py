@@ -505,6 +505,40 @@ def test_a_folder_that_is_a_source_and_an_exclude_is_compared_as_it_was_copied(t
 	assert rc == 0 and [row for row in told if not row[1].endswith('/')] == [('A', 'd/new'), ('M', 'd/f')] and 'A' not in {op for op, path in told if path.endswith('/')}, output[-2000:]
 
 
+@pytest.mark.parametrize('sources, dest, pattern', [('srv/', 'srv/backup/', 'backup'), ('srv/', 'srv/backup/', 'srv/backup/'), ('srv/', '{top}/srv/backup/', 'backup/'), ('srv/', 'bk/', 'bk'),
+	('srv/f srv/d', 'proj.bak/', '*.bak'), ('srv/f srv/d', 'bk/', 'bk/*')], ids=['inside', 'inside-by-path', 'inside-with-a-slash', 'beside', 'one-by-one', 'all-that-is-in-it'])
+def test_an_exclude_that_fits_the_destination_itself_says_nothing_of_what_the_copy_holds(tmp_path, sources, dest, pattern):
+	# (The destination's listing was empty by it: right after the copy each file was named as added.)
+	for name in ('f', 'd/g', 'd/h'):
+		write(tmp_path / 'srv' / name, name)
+	dest = dest.format(top=tmp_path)
+	(tmp_path / dest).mkdir()
+	words = sources.split() + ['-d', dest, '-e', pattern]
+	def rows():
+		rc, output = run(words + ['-dfl', str(tmp_path / 'rows')], tmp_path)
+		assert rc == 0, output[-2000:]
+		return [(row.op, row.path) for row in hpcp.read_changes(str(tmp_path / 'rows'))]
+	assert run(words, tmp_path)[0] == 0 and names(tmp_path / dest) == ['d/g', 'd/h', 'f']
+	assert rows() == []
+	write(tmp_path / 'srv/d/g', 'other')
+	write(tmp_path / 'srv/d/new', 'n')
+	write(tmp_path / dest / 'd/extra', 'e')
+	assert sorted(rows()) == [('A', 'd/new')] + [('D', 'd/extra')] * (pattern != 'bk/*') + [('M', 'd/g')]
+
+
+@pytest.mark.parametrize('exclude', [[], ['-e', 'backup']], ids=['no-exclude', 'its-name'])
+@pytest.mark.parametrize('sources, dest', [(['./'], 'backup/'), (['a', 'backup', 'd'], 'backup/'), (['a', 'backup', 'd'], '../here/backup/')], ids=['holds-it', 'among-the-sources', 'by-a-link'])
+def test_a_destination_that_lies_in_a_source_or_is_one_is_no_part_of_what_is_compared(tmp_path, sources, dest, exclude):
+	# (`hpcp * -d backup/`: the copy leaves the backup out of itself, and the comparison named what it holds as added.)
+	for name in ('a', 'd/f', 'backup/a', 'backup/old/f'):
+		write(tmp_path / 's' / name, name)
+	os.symlink('s', str(tmp_path / 'here'))
+	words = sources + ['-d', dest] + exclude
+	assert run(words, tmp_path / 's')[0] == 0 and names(tmp_path / 's/backup') == ['a', 'd/f', 'old/f']
+	rc, output = run(words + ['-dfl', str(tmp_path / 'rows')], tmp_path / 's')
+	assert rc == 0 and sorted((row.op, row.path) for row in hpcp.read_changes(str(tmp_path / 'rows'))) == [('D', 'old/'), ('D', 'old/f')], output[-2000:]
+
+
 @pytest.mark.skipif(not hasattr(os, 'mkfifo'), reason='FIFOs')
 @pytest.mark.parametrize('pattern', ['zz', 'bk/a', 'bk/pipe'], ids=['unrelated', 'the-folder-above', 'the-fifo'])
 def test_a_comparison_of_two_trees_with_an_exclude_names_what_is_not_the_same_thing(tmp_path, pattern):
@@ -524,8 +558,8 @@ def test_a_comparison_of_two_trees_with_an_exclude_names_both_spellings_on_a_vol
 	# (Such a volume lists one spelling and answers for the other: with any -e Readme was not named as added, so README read as deleted alone.)
 	for path in ('s/Readme', 'bk/README', 'bk/Readme'):
 		_file(here / path)
-	listed = hpcp.build_entry_map
-	monkeypatch.setattr(hpcp, 'build_entry_map', lambda *args, **how: {key: value for key, value in listed(*args, **how).items() if key != 'Readme'})
+	listed = hpcp._scan_dir
+	monkeypatch.setattr(hpcp, '_scan_dir', lambda *args: (entry for entry in listed(*args) if not entry.path.endswith('bk/Readme')))
 	assert hpcp.hpcp(['s/'], ['bk/'], diff_file_list='rows', exclude=['zz'], single_thread=True) == 0, hpcp.ERRORS
 	assert sorted((row.op, row.path) for row in hpcp.read_changes('rows')) == [('A', 'Readme'), ('D', 'README')]
 
