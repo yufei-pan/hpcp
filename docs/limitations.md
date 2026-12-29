@@ -437,9 +437,9 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 
 ### A move of a source that lies behind a link of a source leaves what it holds
 - **Kind:** deferred.
-- **What the operator sees:** `hpcp -rm a/r/lc/r -d out/`, where `a/r/lc` is a link back to `a` (the source is typed through a link that lies in it), copies everything and can leave the files at the source, with exit code 0 and no word (`-s` takes them). A source typed through several links that lead back into one another (`..`, `.`) can do the same. Way out: name the source by its own path (`hpcp -rm a/r -d out/`). As in 10.12.
-- **Why:** the move can remove a link that the source's path goes through before the files that are reached by it.
-- **Revisit when:** 10.14: take every link that a source's path goes through last.
+- **What the operator sees:** a source can be copied and stay, mostly with exit code 0 and no word, where its path goes through a link that the same move takes away: `hpcp -rm srv/today/shared/x srv/releases/5 -d out/` (`today` leads to `releases/5`, and `shared` is a link in it: the outer source goes by another name); `hpcp -rm src z/q/x -d out/` (`z/q` leads to `src/lb`, a link: two links on the way); `hpcp -rm a/r/lc/r -d out/` (`a/r/lc` leads back to `a`: the link lies in the source itself; `-s` takes it). Way out: move the inner source first, in a run of its own, or name it by its own path. As in 10.12.
+- **Why:** the move removes a link on a source's way before all that is reached by it.
+- **Revisit when:** 10.14: take from each source by the folder where it really is, asked before anything is removed.
 
 ### A clean by a list that hpcp 10.11 or older made of `..` can remove good files
 - **Kind:** known limitation.

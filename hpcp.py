@@ -16994,11 +16994,10 @@ def remove_moved_sources(src_paths, file_list, sym_links, single_thread=False, m
 	# Nothing is removed for a run that was stopped.
 	_check_stop()
 	start_time = time.monotonic()
-	# A root behind a link that another root may hold (src/lb/x beside src, by that name or another one) goes before that one, which takes the link away: those with
-	# the most links on their way first.
+	# A root behind a link that another root holds (src/lb/x beside src) goes before that one, which takes the link away: those with the most links on their way first.
 	def links_on_the_way(root):
 		parents = list(_path_and_parents(os.path.dirname(root))) if holders else ()
-		return 0 if outermost_root(root) != root else sum(map(is_link, parents))
+		return 0 if holders.isdisjoint(parents) or outermost_root(root) != root else sum(map(is_link, parents))
 	turns = {root: links_on_the_way(root) for root in roots}
 	tops = [root for root in roots if root in holders and outermost_root(root) == root]
 	# A named link goes last, after the trees too: a path named through it (lb/x, lb/d/) is reached while it is there.

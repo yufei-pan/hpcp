@@ -368,16 +368,19 @@ def test_a_move_of_what_lies_behind_a_link_of_another_source_takes_it(tmp_path, 
 
 
 @pytest.mark.parametrize('how', [['-s'], ['-j', '4']], ids=['serial', 'pool'])
-@pytest.mark.parametrize('links, files, sources, gone', [
-	([('srv/today', 'releases/5'), ('srv/releases/5/shared', '../../../shared')], ['srv/releases/5/bin', 'shared/x/f'], ['srv/today/shared/x', 'srv/releases/5'], 'shared/x/f'),
-	([('src/lb', '../far'), ('z/q', '../src/lb')], ['src/own', 'far/x/f'], ['src', 'z/q/x'], 'far/x/f'),
-	([('lb', 'real'), ('real/x/lc', '../../other')], ['real/own', 'other/g'], ['lb', 'lb/x/lc'], 'real/x/lc'),
-], ids=['another-name', 'two-links-on-the-way', 'two-named-links'])
-def test_a_move_takes_what_lies_behind_links_by_any_name(tmp_path, links, files, sources, gone, how):
-	# (The source that holds the link went first, or at the same time, the link with it: what the other one held was copied and stayed, with exit code 0.)
-	_linked(tmp_path, links, files)
-	rc, output = run(sources + ['-d', 'out/', '-rm', '-rf'] + how, tmp_path)
-	assert rc == 0 and not os.path.lexists(str(tmp_path / gone)), output[-2000:]
+def test_a_move_takes_a_named_link_behind_another_named_link(tmp_path, how):
+	# (The outer link went first, or at the same time: the inner one was copied and stayed at the source, with exit code 0.)
+	_linked(tmp_path, [('lb', 'real'), ('real/x/lc', '../../other')], ['real/own', 'other/g'])
+	rc, output = run(['lb', 'lb/x/lc', '-d', 'out/', '-rm', '-rf'] + how, tmp_path)
+	assert rc == 0 and not os.path.lexists(str(tmp_path / 'real/x/lc')), output[-2000:]
+
+
+def test_a_named_link_is_not_taken_before_what_is_reached_through_it(tmp_path):
+	# (app/y/l leads back to app/y: `app/y/l/l` is that link itself, and `app/y/l/r/r` a folder reached through it. Taken in the order of the links on their
+	# way, the link went first, and what the folder held stayed, with exit code 0.)
+	_linked(tmp_path, [('app/y/l', '.')], ['app/y/r/r/f'])
+	rc, output = run(['app/y/l/l', 'app/y/l/r/r', '-d', 'out/', '-rm', '-rf', '-s'], tmp_path)
+	assert rc == 0 and not os.path.lexists(str(tmp_path / 'app/y/r/r/f')) and not os.path.lexists(str(tmp_path / 'app/y/l')), output[-2000:]
 
 
 def test_what_a_move_leaves_behind_a_link_is_named_where_it_is(tmp_path):
