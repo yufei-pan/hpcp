@@ -15002,10 +15002,14 @@ def _link_line(line, src):
 def _older_link_lines(name, target, base):
 	"""The lines that hpcp 10.10 and older may have made of a link (name, below base), none of which names it where its target climbs: 'path:target' trimmed as one path,
 	from the folder that the list is of or, in a list of listed sources (-sfl), from one further down, whose '..' then stay."""
+	path = os.path.join(base, f'{name}:{target}')
+	line = os.path.relpath(path, base)
+	yield line
 	parts = name.split(os.sep)
-	for depth in range(len(parts)):
+	for depth in range(1, len(parts)):
 		folder = os.sep.join(parts[:depth])
-		yield os.path.join(folder, os.path.relpath(os.path.join(base, f'{name}:{target}'), os.path.join(base, folder)))
+		if not line.startswith(folder + os.sep):  # (below a folder that holds the line, the line from that folder is the same one)
+			yield os.path.join(folder, os.path.relpath(path, os.path.join(base, folder)))
 
 def _stored_names(lines):
 	"""Every name a line of a stored list (-fl) may mean, so that none of them is taken for extra: the line, stripped of
