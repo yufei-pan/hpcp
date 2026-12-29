@@ -428,12 +428,6 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Revisit when:** somebody meets it.
 - **Approved:** 2026-12-27, chief's decision C1616 (not the user's words); that a stop does it too by C1622, the same day. The user did not ask for it. To undo: "refuse a patch that brings another C library where there is too little room".
 
-### A move of a source that lies behind a link of another source leaves what it holds
-- **Kind:** deferred.
-- **What the operator sees:** `hpcp -rm src/lb/x src -d out/`, where `src/lb` is a link to a folder, copies what `src/lb/x` holds and moves the link, but leaves those files at the source, mostly with exit code 0 and no word (now and then 192, with `not removing .../src/lb`). Way out: move the two sources in two runs, the inner one first. As in 10.10.
-- **Why:** the move removes the outer source, the link `src/lb` in it, and does not reach the inner source's files from there.
-- **Revisit when:** 10.13.
-
 ### A comparison with an exclude that fits the destination itself shows every file as added
 - **Kind:** deferred.
 - **What the operator sees:** `hpcp srv/ -d srv/backup/ -e backup -dfl rows`, right after the copy, shows an `A` for every file; so do `-e srv/backup`, and `hpcp a/ -d bk/ -e bk`. The copy is right. Without the exclude, what the destination holds shows as added. As in 10.11. Way out: `diff -r`, or a stored list of each.

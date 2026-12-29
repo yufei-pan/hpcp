@@ -26,6 +26,7 @@ Check your scripts:
 - **A move of `current/.`** is refused as one of `current/` is (212): where the destination was a link to a folder, the link `current` took its place, with exit code 0.
 - **A patch applied by root (`-siff`)** gives the links that it adds, or leads elsewhere, their source's owner, group and time, as a copy does; they were root's. For that 10.13 has to make the patch too. The format is the same: 10.12 applies a new patch as before.
 - **A move of sources that lie in one another, beside another one** (`hpcp app/r2/ app/ b/ -d out/ -rm`, where `r2` and `b` both hold `f`) goes through (0): the `f` of `r2` is at `out/r2/f`. It ended with 212 and removed nothing. A file that a later source replaced and that no other place holds keeps every source, as before. And a file that two sources bring to one place (`hpcp a/r a/ b/ -d out/`) no longer comes in the way of the later source's: such a copy could end with 213.
+- **A move of a source that lies behind a link of another one** (`hpcp -rm src/lb/x src -d out/`, where `src/lb` is a link to a folder) takes away what `src/lb/x` holds too. It was copied and stayed at the source, mostly with exit code 0. Earlier moves can have left such files where the link led.
 
 ## Upgrading to 10.12 from 10.11
 

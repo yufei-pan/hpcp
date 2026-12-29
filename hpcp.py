@@ -16908,14 +16908,15 @@ def remove_moved_sources(src_paths, file_list, sym_links, single_thread=False, m
 	root_ids = {root: (root_ids or {}).get(root, _directory_identity(root) if root_ids is None else None) for root in roots}
 	# Each listed entry with the outermost source root it lies below, so its removal is checked from there down: a
 	# lookup of the entry's ancestors (-sfl gives one root per file). Only a root that is a directory holds what lies below
-	# it: lb/x named beside lb, a link, is a root of its own (opened by its path, through the link), whatever its spelling.
+	# it: lb/x named beside lb, a link, is a root of its own (opened by its path, through the link), whatever its spelling, and so it is beside a root that holds lb.
 	root_set = set(roots)
 	holders = {root for root in roots if os.path.isdir(root) and not os.path.islink(root)}
+	is_link = functools.lru_cache(maxsize=1 << 16)(os.path.islink)
 	def outermost_root(path):
 		found, candidate = (path if path in root_set else None), path
 		while True:
 			parent = os.path.dirname(candidate)
-			if parent == candidate:
+			if parent == candidate or candidate != path and is_link(candidate):
 				return found
 			candidate = parent
 			if candidate in holders:
@@ -16941,28 +16942,34 @@ def remove_moved_sources(src_paths, file_list, sym_links, single_thread=False, m
 	# Nothing is removed for a run that was stopped.
 	_check_stop()
 	start_time = time.monotonic()
+	# A root behind a link that another root holds (src/lb/x beside src) goes before that one, which takes the link away: those with the most links on their way first.
+	def links_on_the_way(root):
+		parents = list(_path_and_parents(os.path.dirname(root))) if holders else ()
+		return 0 if holders.isdisjoint(parents) or outermost_root(root) != root else sum(map(is_link, parents))
+	turns = {root: links_on_the_way(root) for root in roots}
+	tops = [root for root in roots if root in holders and outermost_root(root) == root]
 	# A named link goes last, after the trees too: a path named through it (lb/x, lb/d/) is reached while it is there.
-	last = [item for item in listed if item[2] == '.' and item[0] not in holders and os.path.islink(item[0])]
+	last = [item for item in listed if item[2] == '.' and item[0] not in holders and not turns[item[0]] and os.path.islink(item[0])]
 	listed = [item for item in listed if item not in last]
 	# The removal's line, as plain -rm's: drawn by the serial removal of the listed files and by the pass over the source
 	# directories (in every mode); the pool's jobs show the "Deleted" bar.
 	progress = _RemoveProgress()
-	_remove_items(listed, single_thread, max_workers, verbose, files_per_job, progress=progress)
-	# The pool's jobs drew the "Deleted" bar, not this line, whose first frame has been due since it began: drawn at once, the
-	# pass over the directories would show an empty one (no count yet) after the bar's summary. Its first is half a second in.
-	progress.due = time.monotonic() + _LINE_INTERVAL
 	left = []
-	for root in roots:
-		# A root inside another one is walked with it.
-		if not os.path.isdir(root) or os.path.islink(root) or outermost_root(root) != root:
-			continue
-		_, root_left, errors = _remove_tree_fd(root, root_ids[root], exclude, progress=progress)
-		left.extend(path for path in root_left if os.path.abspath(path) not in reported)
-		for directory, e in errors:
-			if e.errno in (errno.ELOOP, errno.ENOTDIR, errno.ESTALE):
-				eprint(f'Remove directory failed: not removing {directory}: it, or a directory on its path, is no longer what the copy listed ({e.strerror})')
-			else:
-				eprint(f'Remove directory failed: {directory}: {e}')
+	for turn in sorted(set(turns.values()), reverse=True):
+		_remove_items([item for item in listed if turns[item[0]] == turn], single_thread, max_workers, verbose, files_per_job, progress=progress)
+		# The pool's jobs drew the "Deleted" bar, not this line, whose first frame has been due since it began: drawn at once, the
+		# pass over the directories would show an empty one (no count yet) after the bar's summary. Its first is half a second in.
+		progress.due = time.monotonic() + _LINE_INTERVAL
+		for root in tops:  # (a root inside another one is walked with it)
+			if turns[root] != turn or not os.path.isdir(root) or os.path.islink(root):
+				continue
+			_, root_left, errors = _remove_tree_fd(root, root_ids[root], exclude, progress=progress)
+			left.extend(path for path in root_left if os.path.abspath(path) not in reported)
+			for directory, e in errors:
+				if e.errno in (errno.ELOOP, errno.ENOTDIR, errno.ESTALE):
+					eprint(f'Remove directory failed: not removing {directory}: it, or a directory on its path, is no longer what the copy listed ({e.strerror})')
+				else:
+					eprint(f'Remove directory failed: {directory}: {e}')
 	if last:
 		_remove_items(last, single_thread, max_workers, verbose, files_per_job, progress=progress)
 	_end_line()

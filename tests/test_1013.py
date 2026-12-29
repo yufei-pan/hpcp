@@ -178,6 +178,18 @@ def test_a_move_keeps_a_replaced_file_only_where_no_other_place_holds_it(tmp_pat
 	assert os.readlink(str(tmp_path / place / 'l')) == 'f' and os.readlink(str(tmp_path / 'out/l')) == 'g'
 
 
+@pytest.mark.parametrize('how', [['-s'], ['-j', '4']], ids=['serial', 'pool'])
+@pytest.mark.parametrize('sources', [['src/lb/x', 'src'], ['src', 'src/lb/x'], ['src/lb/x/lc/y', 'src/lb/x', 'src'], ['src/lb/x/f', 'src/lb/x/lc', 'src/lb/x/lc/y', 'src']], ids=lambda s: '+'.join(s).replace('/', '_'))
+def test_a_move_of_what_lies_behind_a_link_of_another_source_takes_it(tmp_path, sources, how):
+	# (src went first, its link lb with it: what src/lb/x holds was copied and stayed, mostly with exit code 0.)
+	_linked(tmp_path, [('src/lb', '../far'), ('far/x/lc', '../../deep')], ['src/own', 'far/x/f', 'far/stays', 'deep/y/g', 'deep/stays'])
+	rc, output = run(sources + ['-d', 'out/', '-rm', '-rf'] + how, tmp_path)
+	assert rc == 0 and not (tmp_path / 'src').exists(), output[-2000:]
+	assert not (tmp_path / 'far/x/f').exists() and (tmp_path / 'deep/y/g').exists() is ('src/lb/x/lc/y' not in sources), output[-2000:]
+	assert (tmp_path / 'far/stays').exists() and (tmp_path / 'deep/stays').exists()  # (named by nobody)
+	assert (tmp_path / ('out/f' if 'src/lb/x/f' in sources else 'out/x/f')).read_text() == 'far/x/f' and os.readlink(str(tmp_path / 'out/src/lb')) == '../far'
+
+
 def test_a_file_that_two_sources_bring_to_one_place_gives_way_to_a_later_source(tmp_path):
 	# (Of a/r and a/, which both bring a/r/0 to out/r/0, one alone was left out: the other wrote it beside b/'s, and in half of the runs over it: 213.)
 	_linked(tmp_path, [], ['a/r/%d' % n for n in range(4)] + ['b/r/%d' % n for n in range(4)])
