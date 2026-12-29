@@ -14368,7 +14368,8 @@ def remove_extra_files(total_file_list, dests,max_workers,verbose,files_per_job,
 				# (A Mac takes both of Unicode's forms of a name, and both cases, for one; its FAT and HFS+ keep a composed letter decomposed. So, as a mirror
 				# does, the volume is asked for the list's names that the listing lacks, and what it answers is that file in another spelling.)
 				if sys.platform == 'darwin' and known != dest_trimmed:
-					there = {_folded(name) for name in src_entries - dest_trimmed if not name.endswith('/') and os.path.lexists(os.path.join(dest_base, name))}
+					missing = {_folded(file) for file in dest_trimmed - known}
+					there = {_folded(name) for name in src_entries - dest_trimmed if not name.endswith('/') and _folded(name) in missing and os.path.lexists(os.path.join(dest_base, name))}
 					known.update(file for file in dest_trimmed - known if _folded(file) in there)
 				if dest_trimmed and not known:
 					# As a missing list: nothing is known of what belongs here.
@@ -17141,9 +17142,11 @@ def process_compare_file_list(src_paths: list, dests, max_workers = multiprocess
 			prefix = _trim_prefix(src_paths[0] if isinstance(dest, _TakesContents) else dest)
 			base_map.update(build_entry_map(dest, prefix, exclude=dest_exclude, max_workers=max_workers, parallel_file_listing=parallel_file_listing))
 			# (An exclude can fit the landing of what the copy takes, and not its source: 'hpcp * -d bk/ -e d' copies the folder d, named itself. What is there is not added.)
+			words = _in_words_of(dest, dest_exclude)
 			for name in new_map.keys() - base_map.keys() if dest_exclude else ():
 				path = os.path.join(dest, name[len(prefix):]).rstrip(os.sep)
-				if os.path.lexists(path) and _is_folder(path) == name.endswith('/'):
+				rel = name[len(prefix):].rstrip('/').replace('/', os.sep)
+				if _logically_excluded(rel, dest, words, name.endswith('/')) and os.path.lexists(path) and _is_folder(path) == name.endswith('/'):
 					base_map[name] = os.path.abspath(path)
 		if './' not in new_map:
 			base_map.pop('./', None)  # (no source lands as the destination's own folder: that is not deleted by it)

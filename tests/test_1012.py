@@ -505,6 +505,29 @@ def test_a_folder_that_is_a_source_and_an_exclude_is_compared_as_it_was_copied(t
 	assert rc == 0 and [row for row in told if not row[1].endswith('/')] == [('A', 'd/new'), ('M', 'd/f')] and 'A' not in {op for op, path in told if path.endswith('/')}, output[-2000:]
 
 
+@pytest.mark.skipif(not hasattr(os, 'mkfifo'), reason='FIFOs')
+def test_a_comparison_of_two_trees_with_an_exclude_names_what_is_not_the_same_thing(tmp_path):
+	# (Whatever stood at the path counted as the entry where any -e was given: no row for a FIFO where the source has a file, none as added below a link where it has a folder.)
+	write(tmp_path / 's/pipe')
+	write(tmp_path / 's/d/f')
+	write(tmp_path / 'bk/e/f')
+	os.symlink('e', str(tmp_path / 'bk/d'))
+	os.mkfifo(str(tmp_path / 'bk/pipe'))
+	rc, output = run(['s/', '-d', 'bk/', '-e', 'zz', '-dfl', 'rows'], tmp_path)
+	told = [(row.op, row.path) for row in hpcp.read_changes(str(tmp_path / 'rows'))]
+	assert rc == 0 and {('A', 'pipe'), ('A', 'd/'), ('A', 'd/f')} <= set(told), (told, output[-2000:])
+
+
+def test_a_comparison_of_two_trees_with_an_exclude_names_both_spellings_on_a_volume_that_takes_them_for_one(here, monkeypatch):
+	# (Such a volume lists one spelling and answers for the other: with any -e Readme was not named as added, so README read as deleted alone.)
+	for path in ('s/Readme', 'bk/README', 'bk/Readme'):
+		_file(here / path)
+	listed = hpcp.build_entry_map
+	monkeypatch.setattr(hpcp, 'build_entry_map', lambda *args, **how: {key: value for key, value in listed(*args, **how).items() if key != 'Readme'})
+	assert hpcp.hpcp(['s/'], ['bk/'], diff_file_list='rows', exclude=['zz'], single_thread=True) == 0, hpcp.ERRORS
+	assert sorted((row.op, row.path) for row in hpcp.read_changes('rows')) == [('A', 'Readme'), ('D', 'README')]
+
+
 # ---- small: what a script or an older hpcp meets
 
 @pytest.mark.skipif(os.name != 'posix' or os.geteuid() == 0, reason='root reads every file')
