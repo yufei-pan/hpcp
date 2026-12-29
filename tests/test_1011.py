@@ -122,6 +122,15 @@ def test_a_folder_that_a_destination_has_keeps_its_files_beside_another_destinat
 		assert rc == 0 and (tmp_path / 'd1/shared/f').read_text() == 'd1/shared/f' and (tmp_path / 'd1/app/a').read_text() == 'src/shared/x', output[-2000:]
 
 
+@pytest.mark.parametrize('move, expected', [([], 162), (['-rm', '-rf'], 212)], ids=['copy', 'move'])
+def test_a_file_where_the_way_of_a_link_needs_a_folder_is_named(tmp_path, move, expected):
+	# (Several -d: the link led to that file and sh/y was nowhere, exit code 0, and a move took app away. 10.10: 213.)
+	_linked(tmp_path, [('app/a', '../sh/x'), ('app/b', '../sh')], ['app/f', 'sh/x', 'sh/y', 'o1/sh'])
+	(tmp_path / 'o2').mkdir()
+	rc, output = run(['app', '-d', 'o1/', '-d', 'o2/', '-lt'] + move, tmp_path)
+	assert rc == expected and b'Failed to bring what a link leads to' in output and os.path.exists(str(tmp_path / 'app/b')), output[-2000:]
+
+
 def test_a_file_that_is_there_stays_where_the_folder_of_the_link_is_not_there_yet(tmp_path):
 	# (-nds: `..` of a folder that is not there leads nowhere, so shared/x counted as missing and was replaced, exit code 0.)
 	_linked(tmp_path, [('src/app/d/l', '../../shared/x')], ['src/shared/x', 'src/app/a', 'out/shared/x'])
