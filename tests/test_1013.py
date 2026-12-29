@@ -105,3 +105,12 @@ def test_a_link_takes_no_place_of_several_destinations(tmp_path, move):
 	assert rc == (212 if move else 162) and str(tmp_path / 'data').encode() in output, output[-2000:]
 	assert [os.readlink(str(tmp_path / name)) for name in ('current', 'a', 'b')] == ['data', 'one', 'two'] and names(tmp_path / 'one') == names(tmp_path / 'two') == ['o']
 	assert run(['current', '-d', 'a'] + move, tmp_path)[0] == 0 and os.readlink(str(tmp_path / 'a')) == 'data'  # (one gives way, as before)
+
+
+@pytest.mark.parametrize('source', ['current/', 'current/.', 'current//.', 'current/./.'])
+def test_a_move_of_what_a_link_leads_to_is_refused_however_the_slash_is_typed(tmp_path, source):
+	# (`current/.` was taken for `current`: the link moved into the destination's place, with exit code 0.)
+	_linked(tmp_path, [('current', 'data'), ('previous', 'old')], ['data/f', 'old/o'])
+	rc, output = run([source, '-d', 'previous', '-rm', '-rf'], tmp_path)
+	assert rc == 212 and str(tmp_path / 'data').encode() in output, output[-2000:]
+	assert [os.readlink(str(tmp_path / name)) for name in ('current', 'previous')] == ['data', 'old'] and names(tmp_path / 'data') == ['f']
