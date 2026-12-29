@@ -8989,7 +8989,8 @@ def get_entry_state(path, full_hash=False, read_xattrs=True, mark_full=False, st
 	is '?' too, without an error: hpcp ignores special files, but they are not absent.
 	mark_full: hash a regular file in full and mark the hash (_FULL_HASH_MARK), unless full_hash already hashes every file in full.
 	stats: a dict; a regular file's _scan_stat values, from the lstat taken before the file is read, are stored under path.
-	listing: the state is for a stored list (-fl), whose writer says of a failure what a listing does ('Listing error', 209).
+	listing: the state is for a stored list (-fl), whose writer says of a failure what a listing does ('Listing error', 209), of a path that has gone since it was listed too:
+	what it was renamed to can be missing in the list, by which a clean (-rme) would remove it.
 	"""
 	path = path.rstrip(os.sep) or os.sep
 	try:
@@ -9008,9 +9009,9 @@ def get_entry_state(path, full_hash=False, read_xattrs=True, mark_full=False, st
 				file_hash = _FULL_HASH_MARK + file_hash
 			return encode_state({'type': 'f', 'size': st.st_size, 'mtime_ns': st.st_mtime_ns, 'mode': st.st_mode,
 				'uid': st.st_uid, 'gid': st.st_gid, 'hash': file_hash, 'xattr': xattr})
-	except (FileNotFoundError, NotADirectoryError):
-		return '-'
 	except OSError as e:
+		if isinstance(e, (FileNotFoundError, NotADirectoryError)) and not listing:
+			return '-'
 		eprint(f"{'Listing error: ' if listing else 'Entry state error: cannot read '}{path}: {e}")
 		return '?'
 	return '?'
@@ -9684,8 +9685,6 @@ def _list_lines(states):
 	lines = []
 	for name, state in states.items():
 		info = decode_state(state)
-		if info is None:
-			continue  # (gone since it was listed)
 		folder, first = name.endswith('/'), _first_line_name(name)
 		more = '-\t-' if first != name or name != name.strip() or '\\' in name or ':' in name and not folder else ''
 		if not folder:

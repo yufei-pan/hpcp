@@ -577,6 +577,22 @@ def test_a_file_that_a_list_cannot_read_is_a_listing_error_as_before(here, capfd
 	assert "Listing error: s/no: [Errno 13] Permission denied: 's/no'" in capfd.readouterr().err
 
 
+@pytest.mark.parametrize('renamed', [False, True], ids=['removed', 'renamed'])
+def test_a_file_that_goes_while_a_list_is_made_is_an_error_and_keeps_its_name(here, monkeypatch, capfd, renamed):
+	# (It was left out, with exit code 0: a clean by the list took the file under its new name, or back in its place, for extra. Up to 10.11 as here.)
+	for name in ('s/a', 's/d/f', 's/z'):
+		_file(here / name)
+	state = hpcp.get_entry_state
+	def late(path, *args, **how):
+		if path.endswith('d/f') and os.path.exists('s/d/f'):
+			os.rename('s/d/f', 's/d/g' if renamed else 'gone')
+		return state(path, *args, **how)
+	monkeypatch.setattr(hpcp, 'get_entry_state', late)
+	assert hpcp.hpcp(['s/'], target_file_list='L', single_thread=True) == 209
+	assert "Listing error: s/d/f: [Errno 2]" in capfd.readouterr().err
+	assert 'd/f:' in (here / 'L').read_text().splitlines()
+
+
 def test_a_tab_is_written_as_it_is_where_the_line_would_not_pass_for_a_second_one(here):
 	# (Each tab of such a name was written `\t`, and hpcp 10.11 and older removed the file by that list (-rme).)
 	for name in (':t\ty', ':a\t1\t2', ':a\t1\t2\t3'):
