@@ -93,3 +93,15 @@ def test_random_trees_come_out_as_with_one_worker(tmp_path, first):
 def test_what_waits_is_there_before_anything_looks(tmp_path, links, files):
 	one, pool = _as_10_12_and_by_the_pool(tmp_path, lambda here: _linked(here, links, files + ['app/own', 'out/old']), ['app', '-d', 'out/', '-lt'])
 	assert one == pool and one[0] in (0, 162)
+
+
+# ---- a link copied onto links to folders
+
+@pytest.mark.parametrize('move', [[], ['-rm', '-rf']], ids=['copy', 'move'])
+def test_a_link_takes_no_place_of_several_destinations(tmp_path, move):
+	# (It took the place of the first, and the other links went, with exit code 0.)
+	_linked(tmp_path, [('current', 'data'), ('a', 'one'), ('b', 'two')], ['data/f', 'one/o', 'two/o'])
+	rc, output = run(['current', '-d', 'a', '-d', 'b'] + move, tmp_path)
+	assert rc == (212 if move else 162) and str(tmp_path / 'data').encode() in output, output[-2000:]
+	assert [os.readlink(str(tmp_path / name)) for name in ('current', 'a', 'b')] == ['data', 'one', 'two'] and names(tmp_path / 'one') == names(tmp_path / 'two') == ['o']
+	assert run(['current', '-d', 'a'] + move, tmp_path)[0] == 0 and os.readlink(str(tmp_path / 'a')) == 'data'  # (one gives way, as before)

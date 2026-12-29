@@ -18972,9 +18972,10 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 				folder = _linked_folder(src) if path in total_sym_links and not isinstance(src, _LinkedFolder) else None
 				if folder and dest_image and total_file_list <= total_sym_links.keys():
 					print(f'Note: {pformat(src)} goes into the image as the link that it is. For what it leads to, name that folder: {os.path.join(folder.leads_to, "")}', file=sys.stderr)
-				elif folder and not dest_image and any(place in NAMED_DESTS and os.path.isdir(place) and not (os.path.islink(place) and isinstance(dests[0], _TakesContents))
+				elif folder and not dest_image and any(place in NAMED_DESTS and os.path.isdir(place) and not (os.path.islink(place) and isinstance(dests[0], _TakesContents) and len(dests) == 1)
 						for place in map(os.path.normpath, total_sym_links[path])):
-					# (A destination that is a link to a directory is that directory, and stays, but for `current -d previous`, neither with a slash.)
+					# (A destination that is a link to a directory is that directory, and stays, but for `current -d previous`, neither with a slash. Of several the link would
+					# take the place of one, and the others would go.)
 					eprint(f'Failed to create symbolic link: {pformat(src)} is a link, and the destination is a directory. For what it leads to, name that folder: {os.path.join(folder.leads_to, "")}')
 					del total_sym_links[path]
 			if exclude and not (total_file_list or total_sym_links or directory_only or ERRORS[copy_error_start:]):
