@@ -17,6 +17,21 @@ Block-image functionality is in **beta**. Only available on Linux. Possible use 
 
 hpcp.bat available on github: simple old tk based GUI intended for basic windows functionality.
 
+## Upgrading to 10.12 from 10.11
+
+**If you compare a tree with a stored list (`hpcp SRC -fl LIST -cfl`, `-dfl`), write the list again once.** Up to 10.11 a list held nothing of a file but a hash of its last 64 KiB. A file above that size that was written again and still ended in the same 64 KiB (a database, a disk image) was not named, with exit code 0. A list that 10.12 writes holds each file's size and time as well, and a comparison goes by them too, as one of two trees does. An older list is compared as before, and one line on stdout says how many files it knows by their end alone.
+
+If you clean by a list (`-fl LIST -rme`), write it again too, once the tree is as you want it. A new list names each link in it. An older one can keep an extra link with exit code 0: one that was added beside a link with the same target, or whose name and target together give a line of the list.
+
+Check your scripts:
+- **A comparison with a new list names more:** a file that was touched, or restored without its time, is modified. A mode or an owner is not in the list. With `-hs 0` size and time are compared, where nothing was.
+- **A script that reads a list itself** finds the lines that it knows, and behind them one more for each file: `src/:sub/f`, a tab, the size, a tab, the time in nanoseconds (`./:f` for a name that lies in no folder; `-` and `-` for a link or a folder whose name or target its own line does not give exactly). `grep -vP '^[^/]*/:[^\t]+\t[0-9-]+\t[0-9-]+(\t|$)' LIST` gives the lines without them. Whether a file is in the list is said by its first line. The list is about twice as long. A `-nhfl` list is names alone, as before.
+- **hpcp 10.11 and older read a new list as their own,** without size and time (up to 10.06 with a line `D ./` more where a file is a source by itself). But one that was made of a source that ends in `/..` is for 10.12: name the folder by its own name where an older hpcp reads or cleans by it.
+- **`hpcp current/ -fl LIST -rme`,** where `current` is a link, cleans nothing (212) where that link, or one that it leads through, is neither root's, yours nor that of the folder's owner; the message names the folder to give.
+- **Python programs that import hpcp:** `get_file_list()` takes no `append_hash` and `full_hash` any more, and `get_file_repr()` is gone; `store_file_list()` writes a list.
+
+Also changed: a file or a link that is a source by itself, and a source that ends in `/..`, are compared right with a list, however the source is spelled, and a link that lost or got the slash at the end of its target is named (all three with a new list); the files of a list are read by several processes, so it is made faster (under `-F` it takes about twice as long: the listing and the reading are each held to the rate); `hpcp app/r2/ app/ b/ -d out/`, one source in another beside a third with a file of the same name, no longer ends with 213 where all was copied.
+
 ## Upgrading to 10.11 from 10.10
 
 **First, if you clean by a stored list (`hpcp SRC -fl LIST -rme`): up to 10.10 that removes good symlinks.** A list did not hold the name of a link whose target climbs two folders or more (`app/lib/x/doc -> ../../share/doc/x`), or goes into a folder and out again at its start (`sub/../f`) or begins `./..`, so the clean took the link for extra, also where nothing had changed since the list was written. Every version so far wrote such lists (a `-nhfl` list, names alone, is not affected). From 9.96 on `-rme -rf` removed these links without asking, with exit code 0; older versions named them among the extra files and asked first. Files, other links, and a mirror without a list (`hpcp SRC -d DEST -rme`) were not touched. To find what is missing, compare the links of each tree that you clean this way with a backup of it, or with the tree that it was copied from: `find . -type l | sort` in both. 10.11 keeps these links, with the lists that you have too: they need not be written again (with such an older list, a link of this kind that was led elsewhere since is still removed, as is one that climbs above `/` where the list was made of the tree at another depth; one that was added beside such a link with the same target stays, until the list is written again). With such an older list `-cfl` and `-dfl` still show a link of this kind as added, and what the list has in its place as deleted, until the list is written again.
@@ -35,7 +50,7 @@ Upgrade (`pipx upgrade hpcp`, or `pip install -U hpcp`; where cas-toolbox instal
 Check your scripts:
 - **A link to a folder with a slash behind it is that folder, in a copy and in a mirror:** `hpcp current/ -d out/` copied nothing and ended with 162 (a mirror with 212). It copies or mirrors now what the folder holds, as `rsync` does, whoever made the link, and as a comparison had it before. Where others may write beside the folder, a run by root names it without the slash (`hpcp home/al/data -d backup/al/`, which lands in `backup/al/data`): a link in its place is not followed then. Excludes go by the name that was typed: `-e r2/` leaves nothing out of `current/`, a link to `r2`, nor does the full path of `r2` (that of something in it does). Look at each destination that is a link itself (`hpcp /data/ -d /backup/`, both links): 10.10 put the source's link in its place and ended with 0, and later runs found nothing to copy, as 10.11 does there. Lead it back to its folder and run again. A mirror goes there too: with `hpcp app/current/ -d app/previous -rme`, where `previous` is a link to a folder, 10.10 led that link anew; now what `current` holds is mirrored into the folder behind it, and the extras are removed there, as `rsync --delete` does. If the link is led elsewhere while the run goes (a deploy), the run says so and ends with 190 (a mirror with 212, nothing removed): run it again. A removal, a move and an image made with `-di` take the link, as before (`hpcp -rm current/ -d out/` ends with 212 and removes nothing; where `out` is a link to a folder, 10.10 replaced it by the source's link, removed `current` and ended with 0), and so does `hpcp current -d out`, without a slash (162 where `out` is a folder or is not there). The error, or a `Note` where an image gets no file, names the folder to give.
 
-Also changed: a relative source that ends in `/..` is compared right with a stored list that it made itself, alone, an old list too ([limitations](docs/limitations.md#a-stored-list-of-a-source-that-ends-in-) names the pairs and the old lists that are not); a new image that cannot be attached (a Mac has no `losetup`) leaves no empty file; a file that gets shorter while hpcp compares it no longer ends the run with `Invalid argument`; the embedded multiCMD is 1.87 (1.86 before), which runs wherever no multiCMD 1.87 or later is installed: nothing that hpcp shows changes.
+Also changed: a relative source that ends in `/..` is compared right with a stored list that it made itself, alone, an old list too (any other pair with a list that 10.12 writes); a new image that cannot be attached (a Mac has no `losetup`) leaves no empty file; a file that gets shorter while hpcp compares it no longer ends the run with `Invalid argument`; the embedded multiCMD is 1.87 (1.86 before), which runs wherever no multiCMD 1.87 or later is installed: nothing that hpcp shows changes.
 
 ## Upgrading to 10.10 from 10.09
 
@@ -803,8 +818,10 @@ options:
                         source for compare
   -fl, -tfl, --target_file_list TARGET_FILE_LIST
                         Specify the file_list file to store list of files in
-                        src_path to; nothing is copied. If --compare_file_list
-                        is specified, it will be used as targets for compare
+                        src_path to, each with its hash, size and time (-nhfl:
+                        the names alone); nothing is copied. If
+                        --compare_file_list is specified, it will be used as
+                        targets for compare
   -cfl, --compare_file_list
                         Only compare file list. Use --target_file_list to
                         specify an existing file list or specify the dest_path
