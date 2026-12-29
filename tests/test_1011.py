@@ -86,6 +86,16 @@ def test_what_an_exclude_leaves_out_of_a_way_that_goes_up_again_is_no_error(tmp_
 	assert not os.path.exists(str(tmp_path / 'out/app/l')) and os.readlink(str(tmp_path / 'out/app/l2')) == 'l'
 
 
+@pytest.mark.parametrize('exclude', ['releases/*/secret.key', 'releases/5/secret.key', '{top}/src/app/releases/5/secret.key', 'releases/*', 'secret.key'])
+@pytest.mark.parametrize('move', [[], ['-rme', '-rf']], ids=['copy', 'mirror'])
+def test_what_an_exclude_leaves_out_by_the_name_behind_a_copied_link_is_no_error(tmp_path, move, exclude):
+	# (conf leads through current to releases/5: the exclude was asked of current/secret.key alone, and conf was named at every run, 162, or 212 and a mirror cleaned nothing.)
+	_linked(tmp_path, [('src/app/current', 'releases/5'), ('src/app/conf', 'current/secret.key')], ['src/app/releases/5/secret.key', 'src/app/releases/5/a', 'out/app/extra'])
+	rc, output = run(['src/app', '-d', 'out/', '-lt', '-e', exclude.format(top=tmp_path)] + move, tmp_path)
+	assert rc == 0 and b'Failed' not in output and os.readlink(str(tmp_path / 'out/app/conf')) == 'current/secret.key', output[-2000:]
+	assert not os.path.exists(str(tmp_path / 'out/app/conf')) and os.path.exists(str(tmp_path / 'out/app/extra')) is not bool(move), names(tmp_path / 'out')
+
+
 @pytest.mark.parametrize('text', ['../old/../shared/x', '../shared/x/', 'a/../m'], ids=['a-folder-that-is-gone', 'a-slash-behind-a-file', 'through-a-file'])
 @pytest.mark.parametrize('move', [[], ['-rm', '-rf'], ['-rme', '-rf']], ids=['copy', 'move', 'mirror'])
 def test_a_link_that_leads_nowhere_at_the_source_either_is_no_error(tmp_path, move, text):

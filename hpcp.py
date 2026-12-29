@@ -4059,7 +4059,9 @@ Skipping...""")
 	dead = [entry for entry in _asked if entry[1] is not None and not any(map(os.path.exists, entry[3])) and os.path.exists(entry[0])] if last else []
 	left_out = {src for src, target, _, _ in _asked if target is None}  # (links that lead to what an exclude leaves out, and those that lead through them: no error)
 	if exclude:
-		left_out.update(entry[0] for entry in dead if _excluded_on_the_way(entry[0], exclude))
+		# (And what a link leads to by its real path: conf -> current/key with -e 'releases/*/key'.)
+		left_out.update(entry[0] for entry in dead if _excluded_on_the_way(entry[0], exclude) or _excluded_or_below(os.path.realpath(entry[0]), exclude,
+			stop=os.path.commonpath([os.path.realpath(entry[0]), os.path.realpath(os.path.dirname(entry[0]))]), directory=os.path.isdir(entry[0])))
 	if left_out:  # (a link is asked behind those that it leads through: a linked folder can have brought them after it)
 		dead = [entry for _, entry in _targets_first([(entry[0], entry) for entry in dead])]
 	for src, target, behind, places in dead:
