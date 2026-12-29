@@ -3883,7 +3883,7 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 		"""Copy what a link leads to: a folder by a pool where that pays, one file without the lines that a listing's copy begins and ends with."""
 		if not os.path.isdir(source):
 			return copy_file(source, places)[2]
-		files, _, size, _ = ((), (), 0, ()) if max_workers == 1 or os.path.islink(source) else get_file_list(source, exclude=exclude, parallel_file_listing=False)
+		files, _, size, _ = ((), (), 0, ()) if os.path.islink(source) else get_file_list(source, exclude=exclude, parallel_file_listing=False)
 		if _pool_pays(len(files), size, max_workers):
 			# (A worker takes some ms to start, and a small folder is copied before many of them have: with -j 128, 60 folders of 66 files took 5.3 s with a worker
 			# for each file and 1.9 s with 8. So small files get a worker for every 16 of them, and 8 at least; large ones one each.)
@@ -4118,8 +4118,7 @@ Skipping...""")
 			continue
 		finally:
 			_close_bases(bases)
-	if waiting:
-		bring()
+	bring()
 
 
 	endTime = time.monotonic()
@@ -17007,7 +17006,8 @@ def remove_moved_sources(src_paths, file_list, sym_links, single_thread=False, m
 			if turns[root] != turn or not os.path.isdir(root) or os.path.islink(root):
 				continue
 			_, root_left, errors = _remove_tree_fd(root, root_ids[root], exclude, progress=progress)
-			left.extend(path for path in root_left if os.path.abspath(path) not in reported)
+			# (Of a source behind links, by the folder where it is: its path by a link can be gone when this is said.)
+			left.extend(os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path)) if turn else path for path in root_left if os.path.abspath(path) not in reported)
 			for directory, e in errors:
 				if e.errno in (errno.ELOOP, errno.ENOTDIR, errno.ESTALE):
 					eprint(f'Remove directory failed: not removing {directory}: it, or a directory on its path, is no longer what the copy listed ({e.strerror})')

@@ -362,6 +362,14 @@ def test_a_move_takes_what_lies_behind_links_by_any_name(tmp_path, links, files,
 	assert rc == 0 and not os.path.lexists(str(tmp_path / gone)), output[-2000:]
 
 
+def test_what_a_move_leaves_behind_a_link_is_named_where_it_is(tmp_path):
+	# (The path by the link src/lb was named, which the move had taken away.)
+	_linked(tmp_path, [('src/lb', '../far')], ['src/own', 'far/x/f'])
+	os.mkfifo(str(tmp_path / 'far/x/pipe'))
+	rc, output = run(['src/lb/x', 'src', '-d', 'out/', '-rm', '-rf'], tmp_path)
+	assert rc == 0 and ('left in place: ' + str(tmp_path / 'far/x/pipe')).encode() in output.replace(b"'", b''), output[-2000:]
+
+
 def test_a_move_asks_of_no_folder_whether_it_is_a_link(tmp_path, monkeypatch, reset_hpcp_globals):
 	# (A look at each folder of the source, one after the other: a round trip each on a file server. Only what stands above a source can lead to one.)
 	files = ['src/%d/%d/f' % (n, k) for n in range(10) for k in range(10)]
