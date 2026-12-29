@@ -367,7 +367,7 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 ### An exclude that is a path to a link keeps the link, not what it leads to
 - **Kind:** known limitation.
 - **What the operator sees:** `hpcp -rf app/releases -e app/current` removes the release that `current` leads to, with a slash at the end of the exclude too, as 10.05 does. Way out: `-e "$(realpath app/current)"` keeps the release.
-- **Why:** a link is the link wherever hpcp takes a name (`hpcp -rf app/current/` removes the link). A second reading, for removals alone, was built for 10.06 and taken out again: each review found the next fault in it.
+- **Why:** an exclude and a removal take a link for the link (`hpcp -rf app/current/` removes the link). A second reading, for removals alone, was built for 10.06 and taken out again: each review found the next fault in it.
 - **Revisit when:** somebody loses what a link in an exclude led to.
 - **Approved:** 2026-12-25, chief's decision C1443 (not the user's words). The user did not ask for it. To undo: "a removal also keeps what an excluded link leads to".
 

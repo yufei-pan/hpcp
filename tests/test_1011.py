@@ -399,6 +399,20 @@ def test_a_move_takes_nothing_away_behind_a_link_and_names_the_folder(tmp_path, 
 	assert b'For what it leads to, name that folder: ' + os.fsencode(os.path.realpath(str(tmp_path / 'app/releases/r2'))) + b'/' in output, output[-2000:]
 
 
+def test_the_folder_that_is_named_for_a_link_to_the_root_is_the_root(tmp_path, monkeypatch, capsys, reset_hpcp_globals):
+	# (The hint said `//`. Only what the run is told of the link is changed here: no run of a test goes by a link to the root.)
+	_linked(tmp_path, [('app/current', 'r')], ['app/r/f'])
+	real = hpcp._linked_folder
+	def of_root(src):
+		found = real(src)
+		if found:
+			found.leads_to = os.sep
+		return found
+	monkeypatch.setattr(hpcp, '_linked_folder', of_root)
+	rc = hpcp.hpcp([str(tmp_path / 'app/current') + '/'], [str(tmp_path / 'out') + '/'], remove=True, remove_force=True, single_thread=True)
+	assert rc == 212 and 'name that folder: /\n' in capsys.readouterr().err and (tmp_path / 'app/r/f').exists()
+
+
 def test_a_move_of_a_folder_and_of_a_link_in_it_with_a_slash_moves_the_folder(tmp_path):
 	# (As in 10.10: `current/` has no place of its own beside `app/`, and is no error.)
 	_linked(tmp_path, [('app/current', 'r2')], ['app/r2/b', 'app/a'])
