@@ -388,6 +388,30 @@ def test_a_list_of_dot_dot_that_can_be_read_two_ways_loses_nothing(tmp_path, lis
 	assert rc == 0 and names(tmp_path / 'x') == ['s/f', 's/s/f'], output[-2000:]
 
 
+# ---- a comparison of two trees
+
+@pytest.mark.parametrize('cwd, source, pattern', [('home', 'u1/', '{home}/*/.cache'), ('home', 'u1', '{home}/*/.cache'), ('home', 'u1/', '{home}/u*/.cache/*'),
+	('home/u1', 'proj/run1/', './proj/*.log')], ids=['folder', 'by-name', 'contents', 'relative'])
+def test_a_comparison_of_two_trees_goes_by_the_excludes_of_the_copy(tmp_path, cwd, source, pattern):
+	# (It listed the source as typed, where the copy lists its full path: the files that such an exclude left out were all named as added.)
+	for name in ('doc', '.cache/a', '.cache/b', 'proj/run1/x.log', 'proj/run1/y', 'proj/z.log'):
+		write(tmp_path / 'home/u1' / name, name)
+	words = [source, '-d', str(tmp_path / 'bk') + '/', '-e', pattern.format(home=tmp_path / 'home')]
+	assert run(words, tmp_path / cwd)[0] == 0
+	rc, output = run(words + ['-dfl', str(tmp_path / 'rows')], tmp_path / cwd)
+	assert rc == 0 and [row.path for row in hpcp.read_changes(str(tmp_path / 'rows')) if row.path != './'] == [], output[-2000:]
+
+
+@pytest.mark.parametrize('source', ['current', 'current/', 'current/.'])
+def test_a_comparison_of_two_trees_takes_a_link_as_the_copy_does(tmp_path, source):
+	# (Without a slash the link, with one what its folder holds: as 10.11 had the second, a guard.)
+	_linked(tmp_path, [('app/current', 'r5')], ['app/r5/f', 'app/r5/d/g'])
+	words = [source, '-d', str(tmp_path / 'bk') + '/']
+	assert run(words, tmp_path / 'app')[0] == 0
+	rc, output = run(words + ['-dfl', str(tmp_path / 'rows')], tmp_path / 'app')
+	assert rc == 0 and [row.path for row in hpcp.read_changes(str(tmp_path / 'rows')) if row.path != './'] == [], output[-2000:]
+
+
 # ---- what a script does with a list
 
 def test_lines_that_were_cut_or_filtered(here):

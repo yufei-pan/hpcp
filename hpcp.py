@@ -9363,10 +9363,11 @@ def build_entry_map(root, prefix='', parents=None, exclude=None, logical_root=No
 			entries[prefix + rel.replace(os.sep, '/') + ('/' if is_dir else '')] = path
 	return entries
 
-def _source_entry_map(src, exclude=None, max_workers=multiprocessing.cpu_count(), parallel_file_listing=False, partial=False):
+def _source_entry_map(src, exclude=None, max_workers=multiprocessing.cpu_count(), parallel_file_listing=False, partial=False, root=None):
 	"""{name: path} of all that source src holds, src itself included, as a stored list and a comparison name it: where the copy lands it ('./' for a directory
 	whose contents alone land), a directory with a '/' at the end; from the listing that the copy takes, with its excludes. With a source from a list come the
-	directories that its landing implies. partial: a part that cannot be listed is left to the caller, who finds its errors in ERRORS."""
+	directories that its landing implies. partial: a part that cannot be listed is left to the caller, who finds its errors in ERRORS. root: how the listing
+	names src, where not as typed."""
 	entries = {}
 	if isinstance(src, _ListedSource):
 		landing = src.landing.replace(os.sep, '/')
@@ -9376,11 +9377,12 @@ def _source_entry_map(src, exclude=None, max_workers=multiprocessing.cpu_count()
 	else:
 		landing = _trim_prefix(src)[:-1]
 	error_start = len(ERRORS)
-	files, links, _, folders = get_file_list(src, exclude=_in_words_of(src, exclude), max_workers=max_workers, drop_cache=True, parallel_file_listing=parallel_file_listing)
+	root = root or src
+	files, links, _, folders = get_file_list(root, exclude=_in_words_of(root, exclude), max_workers=max_workers, drop_cache=True, parallel_file_listing=parallel_file_listing)
 	failures = sum(map(_is_failure, ERRORS[error_start:]))
 	if failures and not partial:
 		raise _partial_listing(src, failures)
-	below = len(os.path.join(src, ''))
+	below = len(os.path.join(root, ''))
 	for paths, end in ((files, ''), (links, ''), (folders, '/')):
 		for path in paths:
 			name = '/'.join(filter(None, (landing, path[below:].replace(os.sep, '/'))))
@@ -17126,7 +17128,9 @@ def process_compare_file_list(src_paths: list, dests, max_workers = multiprocess
 		rooted = bool(src_image_roots)
 		for src in src_paths:
 			src_exclude = _rooted_excludes(exclude or (), src) if src in src_image_roots else exclude
-			new_map.update(_source_entry_map(src, exclude=src_exclude, max_workers=max_workers, parallel_file_listing=parallel_file_listing))
+			# (Listed as the copy lists it, by its full path, so that an exclude says the same of a file in both; a link typed with a slash is its folder there.)
+			root = _listed_root(src if isinstance(src, _ListedSource) else _linked_folder(src) or src)
+			new_map.update(_source_entry_map(src, exclude=src_exclude, max_workers=max_workers, parallel_file_listing=parallel_file_listing, root=root))
 		for dest in dests:
 			dest_exclude = _rooted_excludes(exclude or (), dest) if rooted else exclude
 			# (Where the contents alone land, they are compared under the source's name, as where the source lands.)
