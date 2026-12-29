@@ -780,6 +780,30 @@ def test_a_clean_by_a_list_that_10_10_wrote_removes_no_link(tmp_path, typed, cwd
 	assert _clean(tmp_path, typed.format(top=tmp_path), cwd, flags) == sorted(name for name, _ in _CLIMBING) and names(tmp_path / 'app') == before
 
 
+# `hpcp -sfl S -fl L -hs 0` of that tree as 10.10 wrote it, S naming every file and link: for a link that was named by itself, the '..' of its target stayed in the line.
+_LIST_OF_10_10_OF_LISTED_SOURCES = (b'app/\napp/lib/\napp/lib/../out\napp/lib/x/\napp/lib/x/abs:/etc/hosts\napp/lib/x/near:own\napp/lib/x/own\napp/lib/x/own:\napp/lib/x/share/doc/x\n'
+	b'app/lib/x/share/doc/x/f\napp/lib/x/up1:../x/own\napp/lib/x/x\napp/lib/x/y/\napp/lib/x/y/../share/doc/x/f\napp/lib/x/y/z/\napp/lib/x/y/z/../../share/doc/x/f\n'
+	b'app/share/\napp/share/doc/\napp/share/doc/x/\napp/share/doc/x/f:\napp/top:../elsewhere\n')
+
+
+def test_a_clean_by_a_list_that_10_10_made_of_listed_sources_removes_no_link(tmp_path):
+	# (The '..' that stayed in such a line was not found: the links went, exit code 0.)
+	_climbing_tree(tmp_path)
+	write(tmp_path / 'L', _LIST_OF_10_10_OF_LISTED_SOURCES)
+	before = names(tmp_path / 'app')
+	_linked(tmp_path, [('app/lib/x/new', '../../share/doc')], ['app/lib/x/extra'])
+	assert _clean(tmp_path, 'app', '', []) == sorted(name for name, _ in _CLIMBING) and names(tmp_path / 'app') == before
+
+
+def test_a_list_of_names_alone_keeps_no_extra_link(tmp_path):
+	# (What the older writer made of a link is asked of a list of hashes and targets alone: here each link's name and target together give a name that is listed.)
+	_linked(tmp_path, [], ['app/d/f', 'app/d/lib.so'])
+	assert run(['app', '-fl', 'L', '-nhfl'], tmp_path)[0] == 0
+	_linked(tmp_path, [('app/d/old.so', '../../lib.so'), ('app/d/stale', 'gone/../f')], [])
+	rc, output = run(['app', '-fl', 'L', '-nhfl', '-rme', '-rf'], tmp_path)
+	assert rc == 0 and names(tmp_path / 'app') == ['d/f', 'd/lib.so'], output[-2000:]
+
+
 def test_a_stored_list_names_each_link_and_writes_every_other_line_as_before(tmp_path):
 	_climbing_tree(tmp_path)
 	rc, output = run(['app', '-fl', 'L', '-hs', '0'], tmp_path)

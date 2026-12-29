@@ -14981,6 +14981,12 @@ def _link_line(line, src):
 			return name + line[len(line.path):].rstrip(os.sep)  # (a line that ends in a slash is a folder's)
 	return trimmed
 
+def _older_link_line(line):
+	"""A line of a stored list as remove_extra_files holds a link against it. What 10.10 and older made of a link that climbs is a normalized path, but in a list
+	of listed sources (-sfl), where it kept a '..' that it met before any ':'."""
+	head, climbs, _ = line.partition(os.sep + os.pardir + os.sep)
+	return os.path.normpath(line) if climbs and ':' not in head else line
+
 def _stored_names(lines):
 	"""Every name a line of a stored list (-fl) may mean, so that none of them is taken for extra: the line, stripped of
 	surrounding whitespace as well (a name may have some, a hand-edited line may add it), and each part of either before a
@@ -15077,8 +15083,9 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 			_refuse_to_clean_root(src_paths)
 			# file_list_file already holds trimmed (relative) paths, so we don't
 			# pass src_paths -- entries are used as-is for the comparison.
+			# (Only a list of hashes and targets has a line that 10.10 and older made of a link that climbs: one of names alone holds no link by its target.)
 			remove_extra_files(file_list_file, [src_paths[0]], max_workers, verbose, files_per_job, single_thread, exclude=exclude, parallel_file_listing=parallel_file_listing,
-				remove_force=remove_force, list_lines=frozenset(lines))
+				remove_force=remove_force, list_lines=frozenset(map(_older_link_line, lines)) if append_hash or any(':' in line for line in lines) else frozenset())
 			print('-' * 80)
 		else:
 			print("Currently only supports removing extra files for a single src_path, given as an argument, when using file_list")
