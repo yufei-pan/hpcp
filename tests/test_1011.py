@@ -836,6 +836,25 @@ def test_a_list_of_names_alone_keeps_no_extra_link(tmp_path):
 	assert rc == 0 and names(tmp_path / 'app') == ['d/f', 'd/lib.so'], output[-2000:]
 
 
+@pytest.mark.parametrize('now', ['nothing', 'a file'])
+def test_a_link_that_goes_while_a_clean_by_a_stored_list_looks_at_it_does_not_end_the_clean(tmp_path, monkeypatch, capsys, reset_hpcp_globals, now):
+	# (A lock that is a link, say: between two looks at it the run ended with a traceback, 70, and nothing was removed.)
+	_linked(tmp_path, [], ['app/f'])
+	app, stored = str(tmp_path / 'app') + '/', str(tmp_path / 'L')
+	assert hpcp.hpcp([app], target_file_list=stored, single_thread=True) == 0
+	_linked(tmp_path, [('app/lock', 'host:1')], ['app/extra'])
+	readlink, looks = os.readlink, []
+	def gone(path, *args, **how):
+		if str(path).endswith('/lock') and not looks:
+			looks.append(os.unlink(str(path)))
+			if now == 'a file':
+				write(tmp_path / 'app/lock', 'x')
+		return readlink(path, *args, **how)
+	monkeypatch.setattr(os, 'readlink', gone)
+	rc = hpcp.hpcp([app], target_file_list=stored, remove_extra=True, remove_force=True, single_thread=True)
+	assert rc == 0 and looks and names(tmp_path / 'app') == ['f'], capsys.readouterr()
+
+
 def test_a_stored_list_names_each_link_and_writes_every_other_line_as_before(tmp_path):
 	_climbing_tree(tmp_path)
 	rc, output = run(['app', '-fl', 'L', '-hs', '0'], tmp_path)

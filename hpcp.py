@@ -14272,9 +14272,10 @@ def remove_extra_files(total_file_list, dests,max_workers,verbose,files_per_job,
 						continue
 					path = os.path.join(dest_base, file)
 					# (hpcp 10.10 and older wrote a link whose target climbs under another name, 'path:target' trimmed as one path (_link_line): where the list has
-					# that line, the link is in the list.)
-					if os.path.islink(path) and os.path.relpath(f'{path}:{os.readlink(path)}', dest_base) in list_lines:
-						continue
+					# that line, the link is in the list. One that is gone by now, or no link any more, is the removal's to say.)
+					with contextlib.suppress(OSError):
+						if os.path.islink(path) and os.path.relpath(f'{path}:{os.readlink(path)}', dest_base) in list_lines:
+							continue
 					inDestNotInSrc.add(path)
 					extra_roots[path] = dest
 				if not_comparable:
