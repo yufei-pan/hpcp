@@ -540,24 +540,20 @@ def test_a_clean_on_windows_looks_for_the_names_as_the_tree_has_them(here, monke
 	assert 'd\\f' in given[0]
 
 
-@pytest.mark.parametrize('others', [None, 'app/current', 'hop'])
-def test_a_clean_goes_through_no_link_of_another_user(here, monkeypatch, capsys, others):
-	# (`hpcp app/current/ -fl LIST -rme`, where somebody else made the link or one that it leads through: the folder it led to was cleaned, exit code 0.)
+@pytest.mark.parametrize('others', ['app/current', 'hop'])
+def test_a_clean_goes_through_a_link_that_another_account_made(here, monkeypatch, others):
+	# (As 10.11: a nightly clean of a tree behind a colleague's link, or a deploy account's, is carried out.)
 	_linked(here, [('app/current', '../hop'), ('hop', 'app/r2')], ['app/r2/f'])
 	_store('app/r2/')
 	_file(here / 'app/r2/extra')
 	lstat = os.lstat
 	def owned(path, *args, **how):
 		st = lstat(path, *args, **how)
-		if others and str(path) == str(here / others):
+		if str(path) == str(here / others):
 			return os.stat_result(st[:4] + (st.st_uid + 1,) + st[5:])
 		return st
 	monkeypatch.setattr(os, 'lstat', owned)
-	rc, said = _clean('app/current/'), capsys.readouterr().err
-	if others:
-		assert rc == 212 and names(here / 'app/r2') == ['extra', 'f'] and 'to clean that folder, name it: {}/app/r2/\n'.format(here) in said
-		assert _clean('app/r2/') == 0
-	assert names(here / 'app/r2') == ['f'] and (rc == 0 or others)
+	assert _clean('app/current/') == 0 and names(here / 'app/r2') == ['f']
 
 
 # ---- sources that lie in one another

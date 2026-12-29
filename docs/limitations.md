@@ -469,6 +469,13 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Approved:** 2026-12-28, chief's decision C1756 (not the user's words; it rests on theirs of 2026-12-08). The user did not ask for it. To undo: "another try at -lt in 10.12", or "a dead link left says 0 again".
 
 
+### A mirror by a stored list removes in the folder that a link leads to
+- **Kind:** known limitation.
+- **What the operator sees:** `hpcp current/ -fl LIST -rme` removes what LIST does not name from the folder that `current` leads to when the run begins, whoever made that link; so in every version. Way out: name the folder by its own name (`hpcp app/releases/5/ -fl LIST -rme`).
+- **Why:** a list is checked against what the source holds, and a link with a slash behind it holds what its folder does. A refusal was built for 10.12 and taken out: it stopped cleans behind a link that a colleague or a deploy account had made.
+- **Revisit when:** somebody is hit by it.
+- **Approved:** 2026-12-29, chief's decision C1781 (not the user's words). The user did not ask for it. Undo: "the refusal as built, for root's runs alone".
+
 ### A comparison shows a link with a slash that the copy left out for an exclude
 - **Kind:** deferred.
 - **What the operator sees:** where a copy left out a link typed with a slash for an exclude that names it (`hpcp app/current/ app/etc/ -d out/ -e app/current`), `-cfl` and `-dfl` with the same words show what it leads to as added. As in 10.10.

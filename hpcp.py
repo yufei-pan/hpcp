@@ -10478,16 +10478,16 @@ def _unfilled(path):
 			return st.st_uid
 	return None
 
-def _by_anothers_link(path, owners=None):
+def _by_anothers_link(path):
 	"""Whether the way to path goes through a link that is not surely the runner's own (it is another user's, or lies in a directory that others may write in), also
-	where one of the runner's own leads through it. owners: whose links count as the runner's, wherever they lie."""
+	where one of the runner's own leads through it."""
 	here, way, links = os.sep, path.split(os.sep)[-2::-1], 0
 	while way and links < 40:  # (as many as the kernel follows: nothing is reached through more)
 		here = os.path.normpath(os.path.join(here, way.pop()))  # (no link is in it: '..' is the directory above)
 		with contextlib.suppress(OSError):
 			st = os.lstat(here)
 			if stat.S_ISLNK(st.st_mode):
-				if st.st_uid not in owners if owners else st.st_uid != os.geteuid() or _others_may_write(os.path.dirname(here)):
+				if st.st_uid != os.geteuid() or _others_may_write(os.path.dirname(here)):
 					return True
 				target = os.readlink(here)
 				here, links = os.sep if os.path.isabs(target) else os.path.dirname(here), links + 1
@@ -15213,13 +15213,6 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 					top = os.path.join(top, '')
 				elif not older:
 					file_list_file |= {os.path.relpath(os.path.join(top, name), os.path.dirname(top) or os.curdir) for name in file_list_file}
-			if os.name == 'posix' and os.path.isdir(top) and os.path.islink(os.path.abspath(top)) and not os.path.islink(top):
-				# (A link with a slash behind it: what the folder that it leads to holds is cleaned.)
-				folder = os.path.realpath(top)
-				if _by_anothers_link(os.path.join(os.path.abspath(top), ''), (0, os.geteuid(), os.stat(folder).st_uid)):
-					eprint(f"Remove skipped: not removing extra files from {top}: a link on the way to {folder} is neither root's, yours nor that of the owner of {folder}; "
-						f"to clean that folder, name it: {_shell_word(os.path.join(folder, ''))}")
-					raise _Finished("Not removing extra files, exiting")
 			# file_list_file already holds trimmed (relative) paths, so we don't
 			# pass src_paths -- entries are used as-is for the comparison.
 			# (Only a list of hashes and targets has a line that 10.10 and older made of a link that climbs: one of names alone holds no link by its target.)
