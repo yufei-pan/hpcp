@@ -16888,13 +16888,13 @@ def _looked_at(chunks, look, max_workers):
 		_DEFER -= 1
 
 def remove_moved_sources(src_paths, file_list, sym_links, single_thread=False, max_workers=multiprocessing.cpu_count(),
-		verbose=False, files_per_job=1, remove_force=False, exclude=None, root_ids=None, dests=None, dest_image=False, began_ns=None):
+		verbose=False, files_per_job=1, remove_force=False, exclude=None, root_ids=None, dests=None, dest_image=False, began_ns=None, dropped=None):
 	"""-rm with a destination (a move): remove what the copy listed, file_list and the links (sym_links' keys), then
 	each source directory that is empty after that, deepest first. Anything the copy did not list stays, with the
 	directories holding it: a file written to a source after the copy listed its directory, a special file, an excluded
 	path. What stays, other than excluded paths, is named in a 'Move left entries' note. root_ids: {source root: its
 	_directory_identity when the copy started}; a root no longer that one removes nothing (taken now when not given).
-	dests, dest_image, began_ns: where the copy went, and when it began; given, each file and link whose landing does not hold it
+	dests, dest_image, began_ns, dropped: where the copy went, when it began, and what a later source replaced there (_not_held); given, each file and link whose landing does not hold it
 	stays, as a 'Destination clash' (_not_held)."""
 	roots = []
 	for src in src_paths:
@@ -16927,7 +16927,7 @@ def remove_moved_sources(src_paths, file_list, sym_links, single_thread=False, m
 		root = outermost_root(path)
 		if root is not None:
 			pairs.append((path, root))
-	kept = _not_held([path for path, _ in pairs], src_paths, dests, dest_image, 1 if single_thread else max_workers, began_ns=began_ns) if dests else {}
+	kept = _not_held([path for path, _ in pairs], src_paths, dests, dest_image, 1 if single_thread else max_workers, began_ns=began_ns, dropped=dropped) if dests else {}
 	for path in sorted(kept):
 		eprint(f'Destination clash: not removing {path}: {kept[path]}')
 	pairs = [(path, root) for path, root in pairs if path not in kept]
@@ -17631,7 +17631,7 @@ def _settle_destinations(src_paths, dests, dest_image=None, directory_only=False
 	there a file source costs what its parent directory costs (_RealPlaces). Nothing below a destination is followed: a
 	link there is replaced by what the source has there (_dest_directory), so it hides no landing. Listings are cached, so the copy reads the same
 	ones. Returns ({job: paths it must not copy}, files a later source replaced, the jobs of directories that land
-	on themselves, which run no copy), a job being (its src, tuple(its dests))."""
+	on themselves, which run no copy, how many of the replaced files have no other landing), a job being (its src, tuple(its dests))."""
 	dropped = {}
 	in_place = set()
 	places = places or _RealPlaces()
@@ -17673,7 +17673,7 @@ def _settle_destinations(src_paths, dests, dest_image=None, directory_only=False
 			in_place.add((src, tuple(actual_dests)))
 	if directory_only:
 		# Nothing is copied.
-		return dropped, 0, set()
+		return dropped, 0, set(), 0
 	for src, dest, left in dict.fromkeys(taken):
 		if left:
 			# The file lands on another destination: the run goes on as any other.
@@ -17707,7 +17707,7 @@ def _settle_destinations(src_paths, dests, dest_image=None, directory_only=False
 		roots.extend(job[3] for job in jobs)
 	overlap = _roots_overlap(roots)
 	if not folds and not overlap:
-		return dropped, 0, in_place
+		return dropped, 0, in_place, 0
 	def files_of(job):
 		"""(path, its place, where it lands in each destination) for each file of job that the copy really takes: the listing's."""
 		src, actual_dests, directory, real, _ = job
@@ -17760,8 +17760,8 @@ def _settle_destinations(src_paths, dests, dest_image=None, directory_only=False
 					if answer is None:
 						raise RuntimeError(f'Destination clash: {path} may land on the source file {reads[read]}: {land} and {read} may be one '
 							f'name, and the destination cannot be asked: {places.cannot_ask(land, read)}; nothing is copied or removed')
-	replaced = 0
-	holders = {}
+	replaced, beaten = 0, set()
+	holders, again = {}, {}  # (again: the other jobs that copy a holder's file to the same place, a/r and a/ say)
 	# The directories the sources make at the destinations. Those of the other destinations count where names fold alike: a
 	# file can meet a directory of another source in any destination it may go to (files spill, -rds picks at random), and
 	# only a later one may take the two for one name.
@@ -17822,13 +17822,15 @@ def _settle_destinations(src_paths, dests, dest_image=None, directory_only=False
 			elif held is None:
 				holders[dest] = (path, job, directory, landings)
 			elif held[0] == path:
-				continue
+				again.setdefault(dest, []).append(job)
 			elif directory and held[2]:
 				# Only one spelling is an overlay: two that the directory reads as one name are the clash of two names, which
 				# an existing directory in the one case would hide (places.directory gave both its place).
 				if alike(path, job, [pair for pair in zip(spelled(held[0], held[1]), spelled(path, job)) if pair[0] != pair[1] and _folded(pair[0]) == _folded(pair[1])]):
 					continue
-				dropped.setdefault(held[1], set()).add(held[0])
+				for loser in [held[1]] + again.pop(dest, []):
+					dropped.setdefault(loser, set()).add(held[0])
+				beaten.add(held[0])
 				replaced += 1
 				# The same source met again (a/ b/ a/) wins back what it lost on the way: counted once, by its end.
 				lost = dropped.get(job)
@@ -17874,7 +17876,8 @@ def _settle_destinations(src_paths, dests, dest_image=None, directory_only=False
 			if not any(alike(path, job, list(zip(first_landings, landings))) for _, first_landings in firsts):
 				for index, key in enumerate(buckets):
 					kept.setdefault((index, key), []).append((order, landings))
-	return dropped, replaced, in_place
+	# (A source that lies in another one, or is given twice, has its files at both places.)
+	return dropped, replaced, in_place, len(beaten.difference(held[0] for held in holders.values()))
 
 def _links_of_inner_sources(sym_links, src_paths, dests, dest_image, dropped, exclude):
 	"""[(link, its places)] where a source lies in another (hpcp src/a src -d out/) or is given twice: each of the two gives a link its place, and sym_links ({link: its places}) holds one of them."""
@@ -18967,7 +18970,7 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 			NAMED_IDS = _named_ids(NAMED_DESTS)
 			SYNC_COPIES = bool(remove)
 			# Refuses a clash before anything is copied or removed.
-			dropped, replaced, in_place = _settle_destinations(src_paths, dests, dest_image, directory_only, copy_exclude, 1 if single_thread else max_workers,
+			dropped, replaced, in_place, lost = _settle_destinations(src_paths, dests, dest_image, directory_only, copy_exclude, 1 if single_thread else max_workers,
 				parallel_file_listing, remove=remove, places=places)
 			# Between the steps of a run, a stop not acted on yet is (_check_stop): one recorded inside a pool, or one whose
 			# KeyboardInterrupt Python dropped. Nothing after it runs: no copy, no -rme, no removal.
@@ -19096,10 +19099,10 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 			if remove and copy_failures:
 				eprint(f'Remove skipped: not removing {_sources_text(src_paths)}: the copy reported {len(copy_failures)} error(s); '
 					'fix them (or exclude those paths with -e) and re-run')
-			elif remove and dests != ... and replaced:
+			elif remove and dests != ... and lost:
 				# Removing the earlier directory would destroy the only copy of each file the later one replaced.
 				# -rme ran before this, and never removes a source (_source_guard).
-				eprint(f"Remove skipped: not removing {_sources_text(src_paths)}: {replaced} file(s) in merged directories "
+				eprint(f"Remove skipped: not removing {_sources_text(src_paths)}: {lost} file(s) in merged directories "
 					'were replaced by a later source, and the earlier source holds their only copy; every source stays')
 			elif remove and dests != ...:
 				# A move: only what the copy listed goes (see remove_moved_sources). Each copy was written to disk by its worker
@@ -19107,7 +19110,7 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 				_check_stop()
 				remove_moved_sources(src_paths, total_file_list, total_sym_links, single_thread=single_thread, max_workers=max_workers,
 							verbose=verbose, files_per_job=files_per_job, remove_force=remove_force, exclude=exclude, root_ids=source_ids,
-							dests=dests, dest_image=bool(dest_image), began_ns=copy_began)
+							dests=dests, dest_image=bool(dest_image), began_ns=copy_began, dropped=dropped)
 			elif remove:
 				_check_stop()
 				process_remove(src_paths,single_thread=single_thread, max_workers=max_workers,verbose=verbose,

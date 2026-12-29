@@ -152,3 +152,35 @@ def test_a_link_that_a_patch_brings_has_its_source_s_owner_and_time(tmp_path, hp
 		st = os.lstat(str(target / name))
 		assert os.readlink(str(target / name)) == 'f' and st.st_mtime_ns == 10**18
 		assert (st.st_uid, st.st_gid) == ((1000, 1001) if root else (os.geteuid(), st.st_gid))
+
+
+# ---- a move of sources that lie in one another, or behind a link of one another
+
+@pytest.mark.parametrize('sources, late', [(['app/r2/', 'app/', 'b/'], None), (['app/', 'app/r2/', 'b/'], None), (['app/r2/', 'app', 'b/', 'b'], None), (['app/r2/', 'app/', 'b/', 'c/'], 'r2/f')])
+def test_a_move_keeps_a_replaced_file_only_where_no_other_place_holds_it(tmp_path, sources, late):
+	# (r2/f is replaced at out/f by b/f, and held at out/r2/f: each source stayed, 212. Files of one size and one time: only the names tell them apart.)
+	_linked(tmp_path, [('app/r2/l', 'f'), ('b/l', 'g')], ['app/r2/f', 'app/top', 'b/f', 'c/other'])
+	if late:
+		_linked(tmp_path / 'c', [], [late])
+	for path, _, files in os.walk(str(tmp_path)):
+		for name in files:
+			if not os.path.islink(os.path.join(path, name)):
+				with open(os.path.join(path, name), 'w') as f:
+					f.write('%-12.12s' % os.path.relpath(os.path.join(path, name), str(tmp_path)))
+				os.utime(os.path.join(path, name), (10**9, 10**9))
+	rc, output = run(sources + ['-d', 'out/', '-rm', '-rf'], tmp_path)
+	if late:  # (c/ takes the other place too: app/r2/f holds the only copy)
+		assert rc == 212 and b'holds their only copy' in output and (tmp_path / 'app/r2/f').read_text() == 'app/r2/f    ', output[-2000:]
+		return
+	place = 'out/r2/' if 'app/' in sources else 'out/app/r2/'
+	assert rc == 0 and not (tmp_path / 'app').exists() and not (tmp_path / 'b').exists(), output[-2000:]
+	assert (tmp_path / place / 'f').read_text() == 'app/r2/f    ' and (tmp_path / 'out/f').read_text() == 'b/f         '
+	assert os.readlink(str(tmp_path / place / 'l')) == 'f' and os.readlink(str(tmp_path / 'out/l')) == 'g'
+
+
+def test_a_file_that_two_sources_bring_to_one_place_gives_way_to_a_later_source(tmp_path):
+	# (Of a/r and a/, which both bring a/r/0 to out/r/0, one alone was left out: the other wrote it beside b/'s, and in half of the runs over it: 213.)
+	_linked(tmp_path, [], ['a/r/%d' % n for n in range(4)] + ['b/r/%d' % n for n in range(4)])
+	got = hpcp._settle_destinations([str(tmp_path / 'a/r'), str(tmp_path / 'a') + '/', str(tmp_path / 'b') + '/'], [str(tmp_path / 'out') + '/'], max_workers=1)
+	files = {str(tmp_path / 'a/r' / str(n)) for n in range(4)}
+	assert list(got[0].values()) == [files, files] and got[1] == 4

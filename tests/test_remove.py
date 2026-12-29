@@ -1074,7 +1074,7 @@ def test_a_move_keeps_the_sources_whose_landings_another_source_overwrote(tmp_pa
 	os.symlink('p', 'out/q')
 	# Set where the run sets what it names: out/q stands for out/p (_taken_for_one).
 	monkeypatch.setattr(hpcp_mod, '_settle_destinations', lambda *args, **kwargs: (setattr(hpcp_mod, 'NAMED_DESTS',
-		hpcp_mod.NAMED_DESTS | {str(tmp_path / 'out/q')}), ({}, 0, set()))[1])
+		hpcp_mod.NAMED_DESTS | {str(tmp_path / 'out/q')}), ({}, 0, set(), 0))[1])
 	assert hpcp_mod.hpcp(['a/', 'b/'], ['out/'], single_thread=True, max_workers=1, batch=True, remove_force=True) == 213
 	error = capsys.readouterr().err
 	# Both: the landing that holds b/q is one file with a/p's (9.84 kept a/p only, as its landing's size differs).
@@ -1168,7 +1168,7 @@ def test_a_copy_whose_sources_landed_in_one_file_exits_213_naming_both(tmp_path,
 	os.symlink('p', 'out/q')
 	# Set where the run sets what it names: out/q stands for out/p (_taken_for_one).
 	monkeypatch.setattr(hpcp_mod, '_settle_destinations', lambda *args, **kwargs: (setattr(hpcp_mod, 'NAMED_DESTS',
-		hpcp_mod.NAMED_DESTS | {str(tmp_path / 'out/q')}), ({}, 0, set()))[1])
+		hpcp_mod.NAMED_DESTS | {str(tmp_path / 'out/q')}), ({}, 0, set(), 0))[1])
 	assert hpcp_mod.hpcp(['a/', 'b/'], ['out/'], single_thread=single_thread, max_workers=1 if single_thread else 4, batch=True) == 213
 	error = capsys.readouterr().err
 	for path, landing, other, other_landing in (('a/p', 'out/p', 'b/q', 'out/q'), ('b/q', 'out/q', 'a/p', 'out/p')):
@@ -1214,7 +1214,7 @@ def test_a_source_that_failed_to_copy_is_not_said_to_be_copied(tmp_path, hpcp_mo
 	os.chmod('a/p', 0)
 	# Set where the run sets what it names: out/q stands for out/p (_taken_for_one).
 	monkeypatch.setattr(hpcp_mod, '_settle_destinations', lambda *args, **kwargs: (setattr(hpcp_mod, 'NAMED_DESTS',
-		hpcp_mod.NAMED_DESTS | {str(tmp_path / 'out/q')}), ({}, 0, set()))[1])
+		hpcp_mod.NAMED_DESTS | {str(tmp_path / 'out/q')}), ({}, 0, set(), 0))[1])
 	assert hpcp_mod.hpcp(['a/', 'b/'], ['out/'], single_thread=single_thread, max_workers=1 if single_thread else 4, batch=True) == 213
 	captured = capsys.readouterr()
 	error = captured.err
@@ -1242,7 +1242,7 @@ def test_each_clash_line_starts_a_line_of_a_redirected_log(tmp_path):
 	script = ('import sys; sys.path.insert(0, sys.argv[1]); import hpcp\n'
 		'if __name__ == "__main__":\n'
 		'	# out/q stands for out/p: named, it is written through (_taken_for_one).\n'
-		'	hpcp._settle_destinations = lambda *a, **k: (setattr(hpcp, "NAMED_DESTS", hpcp.NAMED_DESTS | {hpcp.os.path.abspath("out/q")}), ({}, 0, set()))[1]\n'
+		'	hpcp._settle_destinations = lambda *a, **k: (setattr(hpcp, "NAMED_DESTS", hpcp.NAMED_DESTS | {hpcp.os.path.abspath("out/q")}), ({}, 0, set(), 0))[1]\n'
 		'	sys.argv = ["hpcp", "a/", "b/", "-d", "out/"]\n'
 		'	hpcp.main()\n')
 	(tmp_path / 'run.py').write_text(script)
