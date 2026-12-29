@@ -6418,7 +6418,8 @@ def _temp_candidates():
 
 def _held_route():
 	"""How cp writes a file this process holds open, through the descriptor it inherits (_HELD_NAME): 'c' when its write leaves
-	the file at the source's size (Linux reopens /proc/self/fd/N and truncates; macOS's copyfile truncates after its copy),
+	the file at the source's size (Linux reopens /proc/self/fd/N and truncates; macOS's copyfile truncates after its copy, from
+	a source that holds bytes: behind an empty one _cp_held does),
 	'cb' when it writes through it but leaves an old tail (a dup opened without truncating: hpcp empties the held file before
 	each cp), None when it does not: cp then gets the name, as 9.84 gave it. Asked once per process by doing it: cp, with the
 	run's flags, copies a 1-byte source holding c onto a held file holding ab, which is read back (a pool's workers are
@@ -6502,6 +6503,13 @@ def _held_route():
 				os.close(opened.pop())
 	return _HELD[1]
 
+def _is_empty_source(src):
+	"""Whether src, a source's path or descriptor (_source_io), holds no byte; no where it is gone by now."""
+	src, how = _source_io(src)
+	with contextlib.suppress(FileNotFoundError):
+		return not os.stat(src, **how).st_size
+	return False
+
 def _cp_held(command, src_path, target, fd, fst, space, through_link, new=False, base=None, src_fd=None):
 	"""cp src_path into target, the regular file with one name this process holds open (fd, fst its fstat); its size. cp
 	writes the held file through the descriptor it inherits (_held_route), so a link put at the name since the open is never
@@ -6561,7 +6569,17 @@ def _cp_held(command, src_path, target, fd, fst, space, through_link, new=False,
 		_remove_stale_xattrs(src, fd, fst.st_dev)
 		if held is not None:
 			_label_like(src, fd)
-	return os.fstat(fd).st_blocks * 512
+	done = os.fstat(fd)
+	# macOS's cp cuts off what it writes over only behind bytes that it has copied: from an empty source the old content stayed, with the source's time, exit code 0.
+	# The size is then as it was, and only there is the source asked: a rewrite that changes it costs no call more.
+	if not new and done.st_size == fst.st_size != 0 and _is_empty_source(src):
+		os.ftruncate(fd, 0)
+		if not CONTENT_ONLY:  # (what cp -a gave stays: a truncate sets the time, and takes the set-ID bits)
+			with contextlib.suppress(PermissionError):  # (another user's file, to which cp could not give them either)
+				os.fchmod(fd, stat.S_IMODE(done.st_mode))
+				os.utime(fd, ns=(done.st_atime_ns, done.st_mtime_ns))
+		return 0
+	return done.st_blocks * 512
 
 # A file hpcp makes for cp to write (_cp_made: a first copy, the beside route's new file): never through a link or onto a
 # name there.

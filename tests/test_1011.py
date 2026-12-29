@@ -1,5 +1,6 @@
 '''hpcp 10.11: a link that leads nowhere after -lt is an error, a source that is a link with a slash behind it, one source in another, what a refused image leaves, and a stored list of links whose targets have a '..'.'''
 import os
+import stat
 import subprocess
 import sys
 
@@ -662,6 +663,40 @@ def test_a_file_that_got_shorter_since_the_look_is_copied(tmp_path, monkeypatch,
 	monkeypatch.setattr(hpcp, 'is_file_identical', shorter)
 	assert hpcp.hpcp([str(tmp_path / 'src/f')], [str(tmp_path / 'out') + '/'], single_thread=True) == 0, capsys.readouterr()
 	assert cut and (tmp_path / 'out/f').read_text() == (tmp_path / 'src/f').read_text() == ('src/f' if at == 'landing' else '')
+
+
+# ---- a file that has become empty
+
+# cp as macOS's writes over a file that is there: it cuts it off only behind bytes that it has copied, so from an empty source it gives the mode and the times and leaves the content.
+_CP_AS_ON_A_MAC = '''#!/bin/sh
+for last; do from=$to; to=$last; done
+if [ -f "$from" ] && [ ! -s "$from" ] && [ -f "$to" ]; then
+	case $1 in -a*) chmod --reference="$from" "$to" && touch -c -r "$from" "$to";; esac
+	exit
+fi
+exec /bin/cp "$@"
+'''
+
+
+@pytest.mark.parametrize('flags', [[], ['-co'], ['-rm', '-rf']], ids=['copy', 'content-only', 'move'])
+def test_a_file_that_has_become_empty_is_empty_in_the_copy(tmp_path, exec_dir, flags):
+	# (On macOS the old content stayed, with the source's time and exit code 0, at this run and every later one. A move ended with 213.)
+	env = {}
+	if sys.platform != 'darwin':  # (there its own cp does this)
+		write(exec_dir / 'cp', _CP_AS_ON_A_MAC)
+		os.chmod(str(exec_dir / 'cp'), 0o755)
+		env['CP_PATH'] = str(exec_dir / 'cp')
+	write(tmp_path / 'src/f', 'the old content')
+	assert run(['src/', '-d', 'out/'], tmp_path, env=env)[0] == 0
+	os.truncate(str(tmp_path / 'src/f'), 0)
+	os.chmod(str(tmp_path / 'src/f'), 0o4750)  # (cutting a file off takes this bit: it comes from the source all the same)
+	os.utime(str(tmp_path / 'src/f'), (1000000000, 1000000000))
+	rc, output = run(['src/', '-d', 'out/'] + flags, tmp_path, env=env)
+	assert rc == 0 and (tmp_path / 'out/f').read_bytes() == b'', output[-2000:]
+	if '-co' not in flags:
+		copy = os.stat(str(tmp_path / 'out/f'))
+		assert copy.st_mtime == 1000000000 and stat.S_IMODE(copy.st_mode) == 0o4750
+	assert os.path.exists(str(tmp_path / 'src/f')) is ('-rm' not in flags)
 
 
 # ---- a stored list and links whose target has a `..`
