@@ -62,7 +62,7 @@ def _older(lst='L', to='L'):
 # ---- the lines of a list
 
 @MODES
-def test_a_list_is_the_older_ones_lines_and_one_more_for_each_file(here, mode):
+def test_a_list_is_the_older_ones_lines_and_one_more_for_each_file_and_link(here, mode):
 	_file(here / 's/big', b'A' * LARGE, T)
 	_file(here / 's/sub/deep/f')
 	_file(here / 's/top', 'y', T + 5)
@@ -71,7 +71,7 @@ def test_a_list_is_the_older_ones_lines_and_one_more_for_each_file(here, mode):
 	_store('s', **mode)
 	first = [b's/', b's/big:' + _hash(here / 's/big').encode(), b's/ln:../a', b's/sub/', b's/sub/deep/', b's/sub/deep/f:' + _hash(here / 's/sub/deep/f').encode(),
 		b's/top:' + _hash(here / 's/top').encode(), b's/z/'] + ['s/z/f{}:{}'.format(n, _hash(here / 's/z/f{}'.format(n))).encode() for n in range(260)]
-	second = [b's/:big\t100000\t1700000000000000000', b's/:sub/deep/f\t1\t1700000000123456789', b's/:top\t1\t1700000000000000005'] + [
+	second = [b's/:big\t100000\t1700000000000000000', b's/:ln\t-\t-\t../a\t-', b's/:sub/deep/f\t1\t1700000000123456789', b's/:top\t1\t1700000000000000005'] + [
 		's/:z/f{}\t{}\t1700000000123456789'.format(n, len(str(n))).encode() for n in range(260)]
 	assert (here / 'L').read_bytes() == b'\n'.join(first + second) + b'\n'
 	assert _rows('s', **mode) == []
@@ -209,6 +209,42 @@ def test_a_target_that_lost_or_got_its_last_slash_is_named(here):
 		os.unlink(link)
 		os.symlink('d' if target == 'd/' else 'd/' if target == 'd' else target.rstrip('/ ') or 'root', link)
 	assert _rows('s/') == [('M', link[2:]) for link, _ in links]
+
+
+def test_a_list_of_links_alone_names_each_exactly(here):
+	# (With a second line for some links only, such a list passed for an older one: `D b:../y`, and nothing of the slash.)
+	_linked(here, [('s/a', 'x'), ('s/b', '../y'), ('s/c', 'z')], [])
+	_store('s/')
+	assert _rows('s/') == []
+	for name in 'ab':
+		os.unlink('s/' + name)
+	os.symlink('x/', 's/a')
+	assert _rows('s/') == [('D', 'b'), ('M', 'a')]
+
+
+@pytest.mark.parametrize('target, other', [('b:c', 'a:b'), ('b:0123456789abcdef', None)], ids=['two-links', 'a-link-and-a-file'])
+def test_a_link_whose_line_reads_as_another_is_told_by_its_second_line(here, target, other):
+	# (The line of a -> b:c is that of a:b -> c too. An unchanged tree showed `A a`, and a link a that went was not named.)
+	_file(here / 's/plain')
+	_linked(here, [('s/a', target)] + ([(('s/' + other), 'c')] if other else []), [] if other else ['s/a:b'])
+	_store('s/')
+	assert _rows('s/') == []
+	os.unlink('s/a')
+	assert _rows('s/') == [('D', 'a')]
+
+
+def test_a_list_joined_to_an_older_one_or_cut_short_keeps_the_colon_in_a_file_name(here):
+	# (As 10.11: a file of the older part, or one whose second line was cut off, was read as a link: `D log-10` and `A log-10:00:00`.)
+	_file(here / 'one/log-10:00:00')
+	_file(here / 'two/f')
+	_store('one', 'L1')
+	_older('L1', 'L1')
+	_store('two', 'L2')
+	write(here / 'L', (here / 'L1').read_bytes() + (here / 'L2').read_bytes())
+	assert _rows(['one', 'two']) == []
+	_store(['one', 'two'])
+	write(here / 'L', b''.join(line for line in (here / 'L').read_bytes().splitlines(True) if b'\t' not in line or b':f\t' in line))
+	assert _rows(['one', 'two']) == []
 
 
 def test_list_and_tree_say_the_same(here):

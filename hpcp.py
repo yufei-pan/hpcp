@@ -9617,7 +9617,8 @@ def _parse_file_list_lines(lines, live_keys=(), said=None):
 	line has a ':' (a -hs 0 list; an unhashed list has plain paths, which may all hold a ':' when the
 	source root's name does); without either, the live tree decides (_colon_lines_name_live_links). In a hashed list the remaining lines are symlinks
 	'path:target': the longest live key followed by ':' is the path, else the text before the first ':'.
-	said: the second lines of the list (_split_list), by the names that its first lines hold, which tell a file's line, and which link's name holds a ':'.
+	said: the second lines of the list (_split_list), by the names that its first lines hold, which tell a file's line, and which link's name holds a ':'. A name that no
+	second line holds (a list joined to an older one, or cut short) is a file's unless a link's name and a ':' begin it.
 	"""
 	hex_re = _hash_hex_re()
 	lines = [line for line in lines if line]
@@ -9632,7 +9633,8 @@ def _parse_file_list_lines(lines, live_keys=(), said=None):
 			entries[line] = None
 			continue
 		path, sep, tail = line.rpartition(':')
-		if sep and (_LIST_DIGEST_RE.fullmatch(tail) or (hashed and not tail)) and (said is None or said.get(path, ':' not in path)):
+		if sep and (_LIST_DIGEST_RE.fullmatch(tail) or (hashed and not tail)) and (said is None
+				or said.get(path, not any(char == ':' and path[:index] in live_keys for index, char in enumerate(path)))):
 			entries[path] = tail if hex_re.fullmatch(tail) else None
 			continue
 		if hashed and ':' in line:
@@ -9656,10 +9658,10 @@ def _value_from_state(state):
 		return info['target']
 	return None if info['hash'] == '-' else info['hash']
 
-# The second line of a file in a stored list (-fl), behind all the lines that every hpcp knows: the file's name, escaped as in a change list, with a ':' behind its first
-# folder (behind './' where it lies in none), a tab, its size, a tab, its time in nanoseconds. '-' and '-' stand for what is no file: such a line gives a name that the
-# entry's first line does not give exactly, and for a link the target follows in a field of its own, with one more '-' behind it (else a line could end in a slash, or in a
-# digest). hpcp 10.11 and older take a second line for that folder's, which they compare with nothing. Further fields are for a later hpcp.
+# The second line of a file or a link in a stored list (-fl), behind all the lines that every hpcp knows: its name, escaped as in a change list, with a ':' behind its
+# first folder (behind './' where it lies in none), a tab, its size, a tab, its time in nanoseconds. '-' and '-' stand for what is no file: a folder has such a line where
+# its first line does not give its name exactly, and a link has one with its target in a field of its own, with one more '-' behind it (else a line could end in a slash,
+# or in a digest). hpcp 10.11 and older take a second line for that folder's, which they compare with nothing. Further fields are for a later hpcp.
 _LIST_TIME_RE = re.compile(r'([^/]*/):([^\t]+)\t(-|[0-9]+)\t(-|-?[0-9]+)(?:\t([^\t\r]*))?(?:\t.*)?\s*')
 
 def _first_line_name(name):
@@ -9672,8 +9674,8 @@ def _link_value(target):
 
 def _list_lines(states):
 	"""The lines of a stored list (-fl) of states ({name: state}). First one for each entry, as every hpcp reads them: 'name:hash' for a file, 'name:target' for a link,
-	'name/' for a directory. Then a second one for each file, with its size and time (_LIST_TIME_RE). An entry that cannot be read keeps its name, with no hash (as with
-	-hs 0): the list says that it is there."""
+	'name/' for a directory. Then a second one for each file, with its size and time, and for each link, with its target (_LIST_TIME_RE). An entry that cannot be read keeps
+	its name, with no hash (as with -hs 0): the list says that it is there."""
 	lines = []
 	for name, state in states.items():
 		info = decode_state(state)
@@ -9687,10 +9689,9 @@ def _list_lines(states):
 				first += info['hash'].strip('-')
 				more = f"{info['size']}\t{info['mtime_ns']}"
 			elif info['type'] == 'l':
-				target, value = info['target'], _link_value(info['target'])
-				first += value
-				if more or target != value.strip() or target.endswith(':') or _LIST_DIGEST_RE.fullmatch(target.rpartition(':')[2]):
-					more = f'-\t-\t{_escape_field(target)}\t-'
+				# (Also where the first line gives all: by it a list of links alone is told from an older one, and a link from another whose line reads alike.)
+				first += _link_value(info['target'])
+				more = f"-\t-\t{_escape_field(info['target'])}\t-"
 		if more:
 			top, _, below = name.partition('/')
 			top, below = (top, below) if below and '\n' not in top else ('.', name)
@@ -9727,7 +9728,9 @@ def _said_entries(lines, said, targets, live_keys):
 			entries[name] = None if first in said else entries.pop(first)
 			if first in said:
 				entries[first] = None
-	entries.update((name, target) for name, target in targets.items() if name in entries)
+	# (A link's line can read as another's, 'a:b:c' as 'a -> b:c' and as 'a:b -> c': its second line says which, and its first line is there, as it is written.)
+	present = () if targets.keys() <= entries.keys() else set(lines)
+	entries.update((name, target) for name, target in targets.items() if name in entries or f'{_first_line_name(name)}:{_link_value(target)}' in present)
 	return entries
 
 def _told_by_size_and_time(new_states, new_entries, base_entries, said, paths, full_hash):
