@@ -401,3 +401,36 @@ def test_a_line_shows_while_files_are_read(here, monkeypatch, workers):
 	monkeypatch.setattr(hpcp, '_show_listing', lambda path, seconds, files, *rest: shown.append(files))
 	hpcp._states_for_paths(paths, max_workers=workers)
 	assert shown and shown == sorted(shown) and shown[-1] == 260
+
+
+# ---- a clean: which links are extra, and whose links it goes by
+
+def test_a_clean_removes_an_extra_link_that_an_older_list_would_have_held(here):
+	# (hpcp 10.10 wrote this link as `own:`, the line of a file here: a clean kept it, with exit code 0. A list with second lines is newer.)
+	_file(here / 's/own')
+	_store('s/', hash_size=0)
+	os.symlink('gone/../own:', str(here / 's/new'))
+	assert _clean('s/') == 0 and names(here / 's') == ['own']
+	_older()
+	os.symlink('gone/../own:', str(here / 's/new'))
+	assert _clean('s/') == 0 and names(here / 's') == ['new', 'own']
+
+
+@pytest.mark.parametrize('others', [None, 'app/current', 'hop'])
+def test_a_clean_goes_through_no_link_of_another_user(here, monkeypatch, capsys, others):
+	# (`hpcp app/current/ -fl LIST -rme`, where somebody else made the link or one that it leads through: the folder it led to was cleaned, exit code 0.)
+	_linked(here, [('app/current', '../hop'), ('hop', 'app/r2')], ['app/r2/f'])
+	_store('app/r2/')
+	_file(here / 'app/r2/extra')
+	lstat = os.lstat
+	def owned(path, *args, **how):
+		st = lstat(path, *args, **how)
+		if others and str(path) == str(here / others):
+			return os.stat_result(st[:4] + (st.st_uid + 1,) + st[5:])
+		return st
+	monkeypatch.setattr(os, 'lstat', owned)
+	rc, said = _clean('app/current/'), capsys.readouterr().err
+	if others:
+		assert rc == 212 and names(here / 'app/r2') == ['extra', 'f'] and 'to clean that folder, name it: {}/app/r2/\n'.format(here) in said
+		assert _clean('app/r2/') == 0
+	assert names(here / 'app/r2') == ['f'] and (rc == 0 or others)
