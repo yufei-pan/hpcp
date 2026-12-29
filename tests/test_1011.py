@@ -661,6 +661,30 @@ def test_an_image_that_cannot_be_attached_leaves_another_s_file(tmp_path, monkey
 	assert (tmp_path / 'patch.img').read_text() == 'mine'
 
 
+@pytest.mark.parametrize('taken', [False, True], ids=['not-attached', 'a-name-is-taken'])
+def test_a_new_image_that_goes_again_goes_from_the_folder_that_it_was_made_in(tmp_path, monkeypatch, reset_hpcp_globals, taken):
+	# (It was removed by its path: a folder that had come to that path since the look lost its own file of that name.)
+	def refuse(path, **how):
+		raise RuntimeError('Command not found: losetup')
+	monkeypatch.setattr(hpcp, 'create_loop_device', refuse)
+	monkeypatch.setattr(hpcp, '_plan_dest_images', lambda size, room=0: (2, 1 << 20))
+	write(tmp_path / 'other/patch.img', 'mine')
+	(tmp_path / 'there').mkdir()
+	if taken:
+		write(tmp_path / 'there' / os.path.basename(hpcp._split_dest_image_name('patch.img', 1)), 'taken')
+	samestat, moved = os.path.samestat, []
+	def exchanged(one, two):
+		alike = samestat(one, two)
+		if alike and not moved:
+			os.rename(str(tmp_path / 'there'), str(tmp_path / 'away'))
+			moved.append(os.rename(str(tmp_path / 'other'), str(tmp_path / 'there')))
+		return alike
+	monkeypatch.setattr(os.path, 'samestat', exchanged)
+	with pytest.raises(RuntimeError):
+		hpcp.create_image(str(tmp_path / 'there/patch.img'), str(tmp_path), [], [], [], init_size=1000)
+	assert moved and (tmp_path / 'there/patch.img').read_text() == 'mine' and not (tmp_path / 'away/patch.img').exists()
+
+
 @pytest.mark.parametrize('there', [False, True], ids=['new', 'there-before'])
 def test_a_dd_image_that_cannot_be_attached_leaves_no_new_file(tmp_path, monkeypatch, reset_hpcp_globals, there):
 	# (As create_image's: a new -dd image stayed behind.)

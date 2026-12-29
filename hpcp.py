@@ -9751,6 +9751,18 @@ def _followed(name):
 		os.stat(name)
 	return os.path.realpath(name)
 
+def _unmake(name, st):
+	"""Remove name, a file that this run has made (st: its fstat), where it was made: in its folder, held for it, so that a file of that name in another folder, one
+	that has come to its path by now, stays."""
+	folder, name = os.path.split(name)
+	with contextlib.suppress(OSError):
+		held = os.open(folder or os.curdir, _PARENT_FLAGS)
+		try:
+			if os.path.samestat(os.stat(name, dir_fd=held, follow_symlinks=False), st):
+				os.unlink(name, dir_fd=held)
+		finally:
+			os.close(held)
+
 def _claim_volume_names(output, count, first=None, leads_to=None):
 	"""Create every planned volume file exclusively (O_EXCL, O_NOFOLLOW); on a clash remove what this call created. first (-di, and a
 	-dd image): the index of the first to create, with the mode the umask gives: 0, or 1 where a -dd image is there already, which
@@ -9763,10 +9775,9 @@ def _claim_volume_names(output, count, first=None, leads_to=None):
 			held.append((name, os.open(name, os.O_WRONLY | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW | (os.O_EXCL if name in new else 0), 0o600 if first is None else 0o666)))
 	except BaseException as e:
 		for name, fd in held:
-			os.close(fd)
 			if name in new:
-				with contextlib.suppress(OSError):
-					os.unlink(name)
+				_unmake(name, os.fstat(fd))
+			os.close(fd)
 		if isinstance(e, OSError) and e.errno == errno.ELOOP:
 			raise RuntimeError(f'Destination image broken: another file was put in the place of {output} as the run began; nothing is written to that')
 		if not isinstance(e, FileExistsError):
@@ -17048,9 +17059,7 @@ def create_image(dest_image,target_mount_point,loop_devices: list,src_paths: lis
 			return returnMountPoints
 		except BaseException:
 			for name, st in made:  # (they hold nothing yet: no image can be attached here, say)
-				with contextlib.suppress(OSError):
-					if os.path.samestat(os.lstat(name), st):
-						os.unlink(name)
+				_unmake(name, st)
 			raise
 	else:
 		raise RuntimeError("No destination image path: Destination path not specified, exiting.")
@@ -17864,9 +17873,7 @@ def create_dd_dest_part_table(dd_src,dd_resize = [],src_path = None, dest_path =
 		delayed_commands, loop_device = create_partition_table(dest_path,partition_infos,sorted_partitions,held)
 	except BaseException:
 		if new and held is not None:  # (it holds nothing yet: as create_image's)
-			with contextlib.suppress(OSError):
-				if os.path.samestat(os.lstat(dest_path), os.fstat(held)):
-					os.unlink(dest_path)
+			_unmake(dest_path, os.fstat(held))
 		raise
 	finally:
 		if held is not None:
