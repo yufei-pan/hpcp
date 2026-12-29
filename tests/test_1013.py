@@ -313,6 +313,24 @@ def test_a_link_that_a_patch_brings_has_its_source_s_owner_and_time(tmp_path, hp
 		assert (st.st_uid, st.st_gid) == ((1000, 1001) if root else (os.geteuid(), st.st_gid))
 
 
+@pytest.mark.skipif(not hpcp._PATH_FDS, reason='what a link is given, it is given through /proc')
+def test_a_link_gets_nothing_from_a_patch_that_another_user_made(tmp_path, hpcp_mod, reset_hpcp_globals, monkeypatch):
+	# (Made by a user who is not root from root's tree, and applied by root: the links became that user's, with no word. As root, the manifest is that
+	# user's; else the runner is another one for the apply.)
+	new, base, target = tmp_path / 'new', tmp_path / 'base', tmp_path / 'target'
+	_linked(new, [('d/added', 'f')], ['d/f'])
+	_linked(base, [], ['d/f'])
+	shutil.copytree(str(base), str(target), symlinks=True)
+	os.utime(str(new / 'd/added'), ns=(10**18, 10**18), follow_symlinks=False)
+	_patch_from(hpcp_mod, new, base, [tmp_path / 'vol'])
+	if os.geteuid() == 0:
+		os.chown(str(tmp_path / 'vol/.hpcp_diff/manifest'), 1000, 1000)
+	else:
+		monkeypatch.setattr(os, 'geteuid', lambda uid=os.geteuid(): uid + 1)
+	assert hpcp_mod.apply_patch_tree([str(tmp_path / 'vol')], str(target), max_workers=1)['failed'] == 0
+	assert os.readlink(str(target / 'd/added')) == 'f' and os.lstat(str(target / 'd/added')).st_mtime_ns != 10**18
+
+
 # ---- a move of sources that lie in one another, or behind a link of one another
 
 @pytest.mark.parametrize('sources, late', [(['app/r2/', 'app/', 'b/'], None), (['app/', 'app/r2/', 'b/'], None), (['app/r2/', 'app', 'b/', 'b'], None), (['app/r2/', 'app/', 'b/', 'c/'], 'r2/f')])

@@ -10428,6 +10428,15 @@ def _patch_file(volume_root, name, shown=None):
 		raise RuntimeError(f'Incomplete patch: {shown or volume_root} has no {DIFF_DIR_NAME}/{name}')
 	return path
 
+def _patch_maker(root):
+	"""The uid that made the patch of root (a volume, or a section's payload folder in one): the owner of its manifest (_load_patch asked each volume for one), else None."""
+	while True:
+		with contextlib.suppress(OSError):
+			return os.lstat(os.path.join(root, DIFF_DIR_NAME, 'manifest')).st_uid
+		if root == os.path.dirname(root):
+			return None
+		root = os.path.dirname(root)
+
 def _load_patch(volume_roots, volume_names=None):
 	"""Read and cross-check every volume's manifest.
 
@@ -11132,6 +11141,8 @@ def _apply_rows(rows, volume_roots, target_root, max_workers=1, verbose=False, f
 	forced_rows, places = set(forced_rows), dict(places)
 	forced = {row.path.rstrip('/') for row in forced_rows}
 	removed = [] if removed is None else removed
+	# The links of a patch give their owner and times where root or the runner made it: another user's links are that user's, whatever their sources' were.
+	like_roots = volume_roots if metadata and _PATH_FDS and volume_roots and _patch_maker(volume_roots[0]) in (0, os.geteuid()) else ()
 
 	def guarded(row, removing=False):
 		"""Target path for row, by the real path of its directory, or None (with an error) when it must not be touched."""
@@ -11285,7 +11296,7 @@ def _apply_rows(rows, volume_roots, target_root, max_workers=1, verbose=False, f
 				if path is not None:
 					make_way(row)
 					remove_other_type(row)
-					_replace_with_symlink(row, decode_state(row.new)['target'], path, target_root, gives_way, [_key_path(root, row.path) for root in volume_roots] if metadata else ())
+					_replace_with_symlink(row, decode_state(row.new)['target'], path, target_root, gives_way, [_key_path(root, row.path) for root in like_roots])
 
 	def leads_nowhere(row):
 		"""Whether row's directory is there (not still a link that a folder will replace), and nothing at its name but maybe a link to nothing (an absolute one leads
