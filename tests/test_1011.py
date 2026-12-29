@@ -520,6 +520,24 @@ def test_the_links_of_a_folder_that_is_given_twice_come_at_both_places(tmp_path,
 	assert rc == 0 and names(tmp_path / 'out') == ['a/f', 'a/l', 'f', 'l'], output[-2000:]
 
 
+@pytest.mark.parametrize('links, sources', [
+	([('r/src/aaa/app/l', '../../sh')], ['src/aaa/app', 'src/aaa']),
+	([('r/src/a/l', '../../sh')], ['src/a', 'src']),
+	([('r/one/l', '../sh'), ('r/two/lib/l', '../../sh')], ['one', 'two/lib']),
+], ids=['a-source-inside-first', 'the-source-inside-last-named', 'two-sources-to-one-folder'])
+def test_what_lt_brings_to_two_places_gets_its_links_at_both(tmp_path, links, sources):
+	# (A linked folder was copied to both, and its own links were made at one: exit code 0 and lib64 missing, or a link to a link dead at the first run.)
+	shared = 'r/src/sh' if sources[0].startswith('src/aaa') else 'r/sh'
+	_linked(tmp_path, links + [(shared + '/lib64', 'lib'), (shared + '/libx.so', 'libx.so.1'), (shared + '/cur', 'v1')], [shared + name for name in ('/lib/x', '/libx.so.1', '/v1/f')] + [link.rsplit('/', 1)[0] + '/f' for link, _ in links])
+	for _ in range(2):
+		rc, output = run(sources + ['-d', '../b/k/out/', '-lt'], tmp_path / 'r')
+		assert rc == 0 and b'Failed' not in output, output[-2000:]
+		brought = [path for path, directories, files in os.walk(str(tmp_path / 'b')) if os.path.basename(path) == 'sh']
+		assert len(brought) == 2 or len(links) == 2 and brought, brought
+		for path in brought:
+			assert [os.path.exists(os.path.join(path, name)) for name in ('lib64/x', 'libx.so', 'cur/f')] == [True, True, True], (path, names(tmp_path / 'b'), output[-2000:])
+
+
 def test_a_source_that_is_left_out_whole_gets_no_links_of_an_inner_one(tmp_path):
 	# (out/src/a/l was made for `src`, which the exclude leaves out: it took the place of the destination's own.)
 	_linked(tmp_path, [('src/a/l', 'f'), ('out/src/a/l', 'MINE')], ['src/a/f'])

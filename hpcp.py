@@ -3837,9 +3837,9 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 	_tracked = set() if _tracked is None else _tracked
 	_placed = set() if _placed is None else _placed
 	last, _asked = _asked is None, [] if _asked is None else _asked
-	if len(symLinks) == 0:
+	if not symLinks and not also:
 		return tracked_targets
-	nestedSymLinks = {}
+	nestedSymLinks = {}  # {(link, its places): the pair}: a linked folder that is copied to two places has its links at both
 	counter = 0
 	order = sorted([*symLinks.items(), *also])  # (one for every run)
 	print(f"\nFound Symbolic Links:   {len(order)}")
@@ -3970,8 +3970,8 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 								elif not NO_CREATE_DIR and os.path.isdir(sourceLinkedFile) and not os.path.islink(sourceLinkedFile):
 									_make_bare_directories(sourceLinkedFile, destLinkedFiles, exclude)
 								# (One file is copied without the lines that a listing's copy begins and ends with.)
-								nestedSymLinks.update((copy_files_serial_batch([(sourceLinkedFile, destLinkedFiles)], exclude=exclude)
-									if os.path.isdir(sourceLinkedFile) else copy_file(sourceLinkedFile, destLinkedFiles))[2])
+								nestedSymLinks.update(((link, tuple(at)), (link, at)) for link, at in (copy_files_serial_batch([(sourceLinkedFile, destLinkedFiles)], exclude=exclude)
+									if os.path.isdir(sourceLinkedFile) else copy_file(sourceLinkedFile, destLinkedFiles))[2].items())
 							dest = next((d for d, destLinkedFile in zip(dests, destLinkedFiles) if os.path.lexists(destLinkedFile)), '')
 					# Only worth saying when the target is not already at a destination (a copy would have been tried).
 					if note and not dest:
@@ -4052,7 +4052,7 @@ Skipping...""")
 	print(f"Time taken:             {endTime-start_time:0.4f} seconds")
 	if len(nestedSymLinks) > 0:
 		print(f"\nNested Symbolic Links:   {len(nestedSymLinks)}")
-		tracked_targets |= create_sym_links(nestedSymLinks,exclude=exclude,link_tracking=link_tracking,link_dirs=link_dirs,_tracked=_tracked,
+		tracked_targets |= create_sym_links({},also=nestedSymLinks.values(),exclude=exclude,link_tracking=link_tracking,link_dirs=link_dirs,_tracked=_tracked,
 			dir_records=dir_records,_placed=_placed,_asked=_asked)
 	# (Looked at last: a link made since, one of a linked folder too, may have brought it, or a folder have taken the place of a link on the way. One that leads
 	# nowhere at the source either, `old/../x` without old or `x/` of a file, is as it was.)
