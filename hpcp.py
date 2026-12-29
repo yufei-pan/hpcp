@@ -17131,8 +17131,13 @@ def process_compare_file_list(src_paths: list, dests, max_workers = multiprocess
 			# (Where the contents alone land, they are compared under the source's name, as where the source lands.)
 			prefix = _trim_prefix(src_paths[0] if isinstance(dest, _TakesContents) else dest)
 			base_map.update(build_entry_map(dest, prefix, exclude=dest_exclude, max_workers=max_workers, parallel_file_listing=parallel_file_listing))
-		if not new_map:
-			base_map.pop('./', None)  # (every source is left out whole, as the copy leaves it: the destination's own folder is not deleted by that)
+			# (An exclude can fit the landing of what the copy takes, and not its source: 'hpcp * -d bk/ -e d' copies the folder d, named itself. What is there is not added.)
+			for name in new_map.keys() - base_map.keys() if dest_exclude else ():
+				path = os.path.join(dest, name[len(prefix):]).rstrip(os.sep)
+				if os.path.lexists(path) and _is_folder(path) == name.endswith('/'):
+					base_map[name] = os.path.abspath(path)
+		if './' not in new_map:
+			base_map.pop('./', None)  # (no source lands as the destination's own folder: that is not deleted by it)
 	print('-'*80)
 	rows = compute_changes(new_map, base_map, full_hash=full_hash, max_workers=max_workers)
 	report_changes(rows, diff_file_list, tar_diff_file_list)

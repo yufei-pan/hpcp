@@ -445,14 +445,16 @@ def test_a_comparison_of_two_trees_goes_by_the_excludes_of_the_copy(tmp_path, cw
 	words = [source, '-d', str(tmp_path / 'bk') + '/', '-e', pattern.format(home=tmp_path / 'home')]
 	assert run(words, tmp_path / cwd)[0] == 0
 	rc, output = run(words + ['-dfl', str(tmp_path / 'rows')], tmp_path / cwd)
-	assert rc == 0 and [row.path for row in hpcp.read_changes(str(tmp_path / 'rows')) if row.path != './'] == [], output[-2000:]
+	assert rc == 0 and hpcp.read_changes(str(tmp_path / 'rows')) == [], output[-2000:]
 
 
-def test_a_comparison_of_two_trees_with_every_source_left_out_says_nothing(tmp_path):
-	# (The copy takes nothing of it: the comparison named its files as added, or the destination's own folder as deleted.)
+@pytest.mark.parametrize('sources', [['u1/'], ['u2', 'u1/'], ['u2/f', 'u1/']], ids=' '.join)
+def test_a_comparison_of_two_trees_with_a_source_left_out_says_nothing(tmp_path, sources):
+	# (The copy takes nothing of u1: the comparison named its files as added, or the destination's own folder as deleted.)
 	write(tmp_path / 'u1/d/doc', 'x')
+	write(tmp_path / 'u2/f', 'y')
 	(tmp_path / 'bk').mkdir()
-	words = ['u1/', '-d', 'bk/', '-e', 'u1/']
+	words = sources + ['-d', 'bk/', '-e', 'u1/']
 	assert run(words, tmp_path)[0] == 0
 	rc, output = run(words + ['-dfl', 'rows'], tmp_path)
 	assert rc == 0 and hpcp.read_changes(str(tmp_path / 'rows')) == [], output[-2000:]
@@ -465,7 +467,20 @@ def test_a_comparison_of_two_trees_takes_a_link_as_the_copy_does(tmp_path, sourc
 	words = [source, '-d', str(tmp_path / 'bk') + '/']
 	assert run(words, tmp_path / 'app')[0] == 0
 	rc, output = run(words + ['-dfl', str(tmp_path / 'rows')], tmp_path / 'app')
-	assert rc == 0 and [row.path for row in hpcp.read_changes(str(tmp_path / 'rows')) if row.path != './'] == [], output[-2000:]
+	assert rc == 0 and hpcp.read_changes(str(tmp_path / 'rows')) == [], output[-2000:]
+
+
+def test_a_folder_that_is_a_source_and_an_exclude_is_compared_as_it_was_copied(tmp_path):
+	# (`hpcp * -d bk/ -e d` copies the folder d, a source itself: each file of it was named as added, where 10.11 named `d/`.)
+	for name in ('d/f', 'd/g/h', 'x/d/f', 'x/y'):
+		write(tmp_path / name, name)
+	words = ['d', 'x', '-d', 'bk/', '-e', 'd']
+	assert run(words, tmp_path)[0] == 0 and names(tmp_path / 'bk') == ['d/f', 'd/g/h', 'x/y']
+	write(tmp_path / 'd/f', 'other')
+	write(tmp_path / 'd/new', 'n')
+	rc, output = run(words + ['-dfl', 'rows'], tmp_path)
+	told = [(row.op, row.path) for row in hpcp.read_changes(str(tmp_path / 'rows'))]
+	assert rc == 0 and [row for row in told if not row[1].endswith('/')] == [('A', 'd/new'), ('M', 'd/f')] and 'A' not in {op for op, path in told if path.endswith('/')}, output[-2000:]
 
 
 # ---- small: what a script or an older hpcp meets
