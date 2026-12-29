@@ -16837,6 +16837,9 @@ def get_dest_from_path(dest_path,src_paths: list,src_path,can_be_none = False,re
 	if (not several and os.path.isdir(src_paths[0]) and not src_paths[0].endswith(os.path.sep) and not dest.endswith(os.path.sep)
 			and (read_only or not os.path.islink(src_paths[0]))):
 		return _TakesContents(dest + os.path.sep)
+	# A link to a directory named alone, onto a link: that link is replaced, as 10.10 did, and nothing is put into the directory behind it.
+	if not several and os.path.islink(dest) and os.path.islink(src_paths[0]) and os.path.isdir(src_paths[0]) and not dest.endswith(os.path.sep):
+		return dest
 	# A file named alone goes into a directory that exists (cp's rule), so the destination is that directory.
 	if (several or src_paths[0].endswith(os.path.sep) or os.path.isdir(dest)) and not dest.endswith(os.path.sep):
 		dest += os.path.sep

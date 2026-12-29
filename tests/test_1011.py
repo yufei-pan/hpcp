@@ -220,6 +220,17 @@ def test_what_a_slash_behind_a_link_does_not_change(tmp_path):
 	assert rc == 0 and names(tmp_path / 'app') == ['releases/1/f'], output[-2000:]  # (a removal takes the link)
 
 
+@pytest.mark.parametrize('text', ['releases/2', '{top}/app/releases/2'], ids=['relative', 'absolute'])
+@pytest.mark.parametrize('move', [[], ['-rm', '-rf']], ids=['copy', 'move'])
+def test_a_link_to_a_folder_onto_a_link_to_a_folder_replaces_it(tmp_path, move, text):
+	# (`hpcp app/current -d app/previous`, a deploy that rotates: previous stayed as it was, a link was written into the release that it leads to, and a move took current. 10.10 replaced previous.)
+	text = text.format(top=tmp_path)
+	_linked(tmp_path, [('app/current', text), ('app/previous', 'releases/1')], ['app/releases/1/f', 'app/releases/2/f'])
+	rc, output = run(['app/current', '-d', 'app/previous'] + move, tmp_path)
+	assert rc == 0 and os.readlink(str(tmp_path / 'app/previous')) == text and names(tmp_path / 'app/releases') == ['1/f', '2/f'], output[-2000:]
+	assert os.path.lexists(str(tmp_path / 'app/current')) is not bool(move)
+
+
 # ---- such a source keeps the name that was typed, in every step
 
 RELEASE = ['srv/rel[1]/f', 'srv/rel[1]/a.key', 'srv/rel[1]/k/s']
