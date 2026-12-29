@@ -19054,9 +19054,10 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 				if folder and dest_image and total_file_list <= total_sym_links.keys():
 					print(f'Note: {pformat(src)} goes into the image as the link that it is. For what it leads to, name that folder: {os.path.join(folder.leads_to, "")}', file=sys.stderr)
 				elif folder and not dest_image and any(place in NAMED_DESTS and os.path.isdir(place) and not (
-						os.path.islink(place) and isinstance(dests[0], _TakesContents) and len(dests) == 1 and not src.endswith(os.path.join(os.sep, os.curdir, ''))) for place in map(os.path.normpath, total_sym_links[path])):
+						os.path.islink(place) and isinstance(dests[0], _TakesContents) and len(dests) == 1 and os.path.basename(src_path[0].rstrip(os.sep)) != os.curdir) for place in map(os.path.normpath, total_sym_links[path])):
 					# (A destination that is a link to a directory is that directory, and stays, but for `current -d previous`, neither with a slash: not `current/.`,
-					# which has one more here. Of several the link would take the place of one, and the others would go.)
+					# whose last name is the folder, as it was typed; src is made of it, with a slash for an absolute one. Of several the link would take the place of
+					# one, and the others would go.)
 					eprint(f'Failed to create symbolic link: {pformat(src)} is a link, and the destination is a directory. For what it leads to, name that folder: {os.path.join(folder.leads_to, "")}')
 					del total_sym_links[path]
 			if exclude and not (total_file_list or total_sym_links or directory_only or ERRORS[copy_error_start:]):
