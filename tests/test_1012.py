@@ -389,6 +389,41 @@ def test_a_list_of_dot_dot_that_can_be_read_two_ways_loses_nothing(tmp_path, lis
 	assert rc == 0 and names(tmp_path / 'x') == ['s/f', 's/s/f'], output[-2000:]
 
 
+def test_dot_dot_typed_inside_a_folder_with_no_file_cleans(here):
+	# (The line './' says nothing of which of two spellings made a list of names: by it `..` was refused, where 10.11 cleans.)
+	_file(here / 't/f')
+	(here / 't/a').mkdir()
+	_store('t/a/..', append_hash_to_file_list=False)
+	_file(here / 't/new')
+	os.chdir(here / 't/a')
+	assert _clean('..', lst='../../L', append_hash_to_file_list=False) == 0 and names(here / 't') == ['a/', 'f']
+
+
+@pytest.mark.parametrize('typed, cwd', [('foo/docs/..', ''), ('..', 'foo/docs')], ids=['docs/..', '..'])
+@pytest.mark.parametrize('how', [{}, {'append_hash_to_file_list': False}], ids=['hashed', 'names-alone'])
+def test_a_clean_of_dot_dot_by_a_list_of_the_folder_by_its_name_removes_nothing(here, typed, cwd, how):
+	# (An older list of `foo`, or one of names alone: read both ways, foo/README was taken for foo/foo/README, and the other five were removed, exit code 0. 10.11: 212.)
+	for name in ('setup.py', 'README', 'docs/index', 'foo/README', 'foo/main.py', 'foo/__init__.py'):
+		_file(here / 'foo' / name)
+	_store('foo', **how)
+	if not how:
+		_older()
+	before = names(here / 'foo')
+	os.chdir(cwd or '.')
+	assert _clean(typed, str(here / 'L'), **how) == 212 and names(here / 'foo') == before
+
+
+@pytest.mark.parametrize('typed, cwd', [('app/lib/..', ''), ('..', 'app/lib')], ids=['lib/..', '..'])
+def test_a_clean_of_dot_dot_by_an_older_list_of_the_folder_keeps_a_link_that_climbs(here, typed, cwd):
+	# (hpcp 10.10 wrote the link as lib/x/y/share/doc. As that was looked for with `../` before it, the link was removed, exit code 0. 10.11: 212.)
+	_linked(here, [('app/lib/x/y/doc', '../../share/doc')], ['app/lib/f', 'app/share/doc', 'app/top'])
+	write(here / 'L', './\nlib/\nlib/f:\nlib/x/\nlib/x/y/\nlib/x/y/share/doc\nshare/\nshare/doc:\ntop:\n')
+	before = names(here / 'app')
+	_file(here / 'app/extra')
+	os.chdir(cwd or '.')
+	assert _clean(typed, str(here / 'L')) == 0 and names(here / 'app') == before
+
+
 # ---- a comparison of two trees
 
 @pytest.mark.parametrize('cwd, source, pattern', [('home', 'u1/', '{home}/*/.cache'), ('home', 'u1', '{home}/*/.cache'), ('home', 'u1/', '{home}/u*/.cache/*'),

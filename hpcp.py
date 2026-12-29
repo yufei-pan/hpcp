@@ -15200,12 +15200,10 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 			eprint(f"File list not found: {file_list} does not exist, not removing extra files")
 			raise _Finished("Not removing extra files, exiting")
 		lines = _read_list_entries(file_list, stored=True)[0]
-		said = _split_list(lines)[1]
-		# (The names are those of all the lines, as ever. A second line spells a name that its first line may spell otherwise, with a tab or a line break: it counts
-		# only where that first line is there, so that an entry whose first line was taken out is in the list no more.)
+		# (The names are those of all the lines, as ever. A second line spells a name that its first line may spell otherwise, with a tab or a line break, escaped here: it
+		# counts only where that first line is there, so that an entry whose first line was taken out is in the list no more.)
 		file_list_file = _stored_names(lines)
-		file_list_file = file_list_file.union([name for name in said if name not in file_list_file and _first_line_name(name) in file_list_file])
-		newer, said = bool(said), None  # (said holds every name once more: 240 MB for a million files, not to be held through the removal)
+		file_list_file = file_list_file.union([name for name in _split_list(line for line in lines if '\\' in line)[1] if _first_line_name(name) in file_list_file])
 		if os.sep != '/':
 			file_list_file = file_list_file.union(name.replace('/', os.sep) for name in file_list_file)  # (Windows: as the tree's names are spelled there)
 		# Not with a source from a list: the stored names keep the list's tree, and this comparison would take them all for
@@ -15214,15 +15212,12 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 			_refuse_to_clean_root(src_paths)
 			top = src_paths[0]
 			if os.path.basename(top) == os.pardir:
-				# (A list names what 'a/..' holds as the folder does. One that 10.11 or older made of it has the names as seen from a, '../f' for f, the folder above among
-				# them, whatever else it holds. Where neither such a line nor second lines say which it is, both count.)
-				older = any(line.startswith('../') for line in lines)
-				if newer and not older:
+				# (A list names what 'a/..' holds as the folder does. One that 10.11 or older made of it has the names as seen from a, '../f' for f, whatever else it holds.
+				# It has none that begins so where the folder holds a alone: without second lines to say that it is newer, what it names as seen from a counts too.)
+				if not any(line.startswith('../') for line in lines):
+					if not any(map(_LIST_TIME_RE.fullmatch, reversed(lines))):
+						file_list_file |= {os.path.relpath(os.path.join(os.path.dirname(top) or os.curdir, name), top) for name in file_list_file}
 					top = os.path.join(top, '')
-				elif not older:
-					file_list_file |= {os.path.relpath(os.path.join(top, name), os.path.dirname(top) or os.curdir) for name in file_list_file}
-					if os.path.dirname(top):
-						file_list_file -= {'./'}  # (both spellings count here, so './' cannot say which one made the list: where a held no file, it refused the clean)
 			# file_list_file already holds trimmed (relative) paths, so we don't
 			# pass src_paths -- entries are used as-is for the comparison.
 			# (Only a list of hashes and targets has a line that 10.10 and older made of a link that climbs: one of names alone holds no link by its target.)
