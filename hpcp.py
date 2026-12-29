@@ -14277,10 +14277,10 @@ def remove_extra_files(total_file_list, dests,max_workers,verbose,files_per_job,
 						not_comparable += 1
 						continue
 					path = os.path.join(dest_base, file)
-					# (hpcp 10.10 and older wrote a link whose target climbs under another name, 'path:target' trimmed as one path (_link_line): where the list has
-					# that line, the link is in the list. One that is gone by now, or no link any more, is the removal's to say.)
+					# (hpcp 10.10 and older wrote a link whose target climbs without its name (_link_line). Asked is what they would have written of this one. A link that is gone by
+					# now, or is no link any more, is the removal's to say.)
 					with contextlib.suppress(OSError):
-						if os.path.islink(path) and os.path.relpath(f'{path}:{os.readlink(path)}', dest_base) in list_lines:
+						if os.path.islink(path) and any(line in list_lines for line in _older_link_lines(file, os.readlink(path), dest_base)):
 							continue
 					inDestNotInSrc.add(path)
 					extra_roots[path] = dest
@@ -14999,16 +14999,13 @@ def _link_line(line, src):
 			return name + line[len(line.path):].rstrip(os.sep)  # (a line that ends in a slash is a folder's)
 	return trimmed
 
-def _older_link_lines(lines):
-	"""The lines of a stored list as remove_extra_files holds a link against them. What 10.10 and older made of a link that climbs is a normalized path, but in a list of
-	listed sources (-sfl), where it is the link's folder, dots and the rest of its target. Told by that folder, which has a line of its own; where a line names its link,
-	the dots stand behind the name."""
-	lines = frozenset(lines)
-	dots = re.compile(r'%s\.\.?(?=%s|$)' % ((re.escape(os.sep),) * 2))
-	def read(line):
-		found = dots.search(line)
-		return os.path.normpath(line) if found and line[:found.start() + 1] in lines else line
-	return frozenset(map(read, lines))
+def _older_link_lines(name, target, base):
+	"""The lines that hpcp 10.10 and older may have made of a link (name, below base), none of which names it where its target climbs: 'path:target' trimmed as one path,
+	from the folder that the list is of or, in a list of listed sources (-sfl), from one further down, whose '..' then stay."""
+	parts = name.split(os.sep)
+	for depth in range(len(parts)):
+		folder = os.sep.join(parts[:depth])
+		yield os.path.join(folder, os.path.relpath(os.path.join(base, f'{name}:{target}'), os.path.join(base, folder)))
 
 def _stored_names(lines):
 	"""Every name a line of a stored list (-fl) may mean, so that none of them is taken for extra: the line, stripped of
@@ -15108,7 +15105,7 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 			# pass src_paths -- entries are used as-is for the comparison.
 			# (Only a list of hashes and targets has a line that 10.10 and older made of a link that climbs: one of names alone holds no link by its target.)
 			remove_extra_files(file_list_file, [src_paths[0]], max_workers, verbose, files_per_job, single_thread, exclude=exclude, parallel_file_listing=parallel_file_listing,
-				remove_force=remove_force, list_lines=_older_link_lines(lines) if append_hash or any(':' in line for line in lines) else frozenset())
+				remove_force=remove_force, list_lines=frozenset(lines) if append_hash or any(':' in line for line in lines) else frozenset())
 			print('-' * 80)
 		else:
 			print("Currently only supports removing extra files for a single src_path, given as an argument, when using file_list")

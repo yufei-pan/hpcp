@@ -703,6 +703,19 @@ def test_a_dd_image_that_cannot_be_attached_leaves_no_new_file(tmp_path, monkeyp
 	assert os.listdir(str(tmp_path)) == ['clone.img'] * there
 
 
+def test_the_volumes_of_a_split_image_go_again_where_the_descriptors_run_out(tmp_path):
+	# (The folder to remove them in is opened: that failed too, and the first volumes stayed.)
+	resource = pytest.importorskip('resource')
+	limits, free = resource.getrlimit(resource.RLIMIT_NOFILE), os.open(str(tmp_path), os.O_RDONLY)
+	os.close(free)
+	resource.setrlimit(resource.RLIMIT_NOFILE, (free + 4, limits[1]))
+	try:
+		with pytest.raises(OSError, match='Too many open files'):
+			hpcp._claim_volume_names(str(tmp_path / 'i.img'), 9)
+	finally:
+		resource.setrlimit(resource.RLIMIT_NOFILE, limits)
+	assert os.listdir(str(tmp_path)) == []
+
 
 # ---- a file that is shorter than it was at the look
 
@@ -838,10 +851,11 @@ _LIST_OF_10_10_OF_LISTED_SOURCES = (b'app/\napp/lib/\napp/lib/../out\napp/lib/x/
 	b'app/share/\napp/share/doc/\napp/share/doc/x/\napp/share/doc/x/f:\napp/top:../elsewhere\n')
 
 
-def test_a_clean_by_a_list_that_10_10_made_of_listed_sources_removes_no_link(tmp_path):
-	# (The '..' that stayed in such a line was not found: the links went, exit code 0.)
+@pytest.mark.parametrize('folders', [True, False], ids=['whole', 'without-folder-lines'])
+def test_a_clean_by_a_list_that_10_10_made_of_listed_sources_removes_no_link(tmp_path, folders):
+	# (The '..' that stayed in such a line was not found: the links went, exit code 0. So too where a script had taken the lines of the folders out.)
 	_climbing_tree(tmp_path)
-	write(tmp_path / 'L', _LIST_OF_10_10_OF_LISTED_SOURCES)
+	write(tmp_path / 'L', b''.join(line for line in _LIST_OF_10_10_OF_LISTED_SOURCES.splitlines(True) if folders or not line.endswith(b'/\n')))
 	before = names(tmp_path / 'app')
 	_linked(tmp_path, [('app/lib/x/new', '../../share/doc')], ['app/lib/x/extra'])
 	assert _clean(tmp_path, 'app', '', []) == sorted(name for name, _ in _CLIMBING) and names(tmp_path / 'app') == before
