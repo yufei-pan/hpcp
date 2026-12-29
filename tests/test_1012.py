@@ -403,6 +403,16 @@ def test_a_comparison_of_two_trees_goes_by_the_excludes_of_the_copy(tmp_path, cw
 	assert rc == 0 and [row.path for row in hpcp.read_changes(str(tmp_path / 'rows')) if row.path != './'] == [], output[-2000:]
 
 
+def test_a_comparison_of_two_trees_with_every_source_left_out_says_nothing(tmp_path):
+	# (The copy takes nothing of it: the comparison named its files as added, or the destination's own folder as deleted.)
+	write(tmp_path / 'u1/d/doc', 'x')
+	(tmp_path / 'bk').mkdir()
+	words = ['u1/', '-d', 'bk/', '-e', 'u1/']
+	assert run(words, tmp_path)[0] == 0
+	rc, output = run(words + ['-dfl', 'rows'], tmp_path)
+	assert rc == 0 and hpcp.read_changes(str(tmp_path / 'rows')) == [], output[-2000:]
+
+
 @pytest.mark.parametrize('source', ['current', 'current/', 'current/.'])
 def test_a_comparison_of_two_trees_takes_a_link_as_the_copy_does(tmp_path, source):
 	# (Without a slash the link, with one what its folder holds: as 10.11 had the second, a guard.)
