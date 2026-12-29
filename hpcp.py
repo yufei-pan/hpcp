@@ -3827,7 +3827,11 @@ def _excluded_on_the_way(link, exclude):
 			path = os.path.normpath(os.path.join(path, part))
 	return False
 
-def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_tracked=None,dir_records=None,_placed=None,also=(),_asked=None):
+# -lt: with more files than this, what links lead to is copied by a pool (it starts in about 23 ms, and a cp takes 1 to 1.5).
+_POOL_FROM = 64
+
+def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_tracked=None,dir_records=None,_placed=None,also=(),_asked=None,
+					 max_workers=1):
 	"""Recreate symLinks ({src link: [dest paths]}; also: such pairs, of links that have a place there already). Returns a (target's destination path, target's source path, link's
 	destination path) triple for each relative link whose target is excluded, and with link tracking (-lt) for each one
 	whose target exists at the source (copied now or already there): -rme keeps those targets, except where the copy
@@ -3839,7 +3843,7 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 	(src/k/a/a -> ../a) is not tried again for each link the attempt finds in it, until Python's recursion limit. And the
 	topmost folder that each made on its way: a link to one, or to a folder in it, finds it there, but not whole. _placed: the places of the links they made.
 	dir_records (a list, the run's directory records): each tracked target's directories are synced first (_sync_tracked), and
-	their records added for the run's finish; None: not synced."""
+	their records added for the run's finish; None: not synced. max_workers: with more than one, tracked targets are copied by a pool where they are many."""
 	global RANDOM_DESTINATION_SELECTION, _BAR_DRAWN
 	tracked_targets = set()
 	_tracked = set() if _tracked is None else _tracked
@@ -3850,6 +3854,37 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 	nestedSymLinks = {}  # {(link, its places): the pair}: a linked folder that is copied to two places has its links at both
 	counter = 0
 	order = sorted([*symLinks.items(), *also])  # (one for every run)
+	# -lt: the files that wait to be copied, {the real path of each one's place: (it, its places)}. They are copied together, by a pool where they are many (bring), and before
+	# all that could meet one: a look at its place, a thing made there, a folder read or copied. So the loop finds what it would find if each were copied in its turn. (A
+	# folder never waits: what a stopped run left of one is taken as it is by the next, so no more than one may be half there.)
+	waiting = {}
+	can_wait = link_tracking and max_workers > 1 and all(len(dests) == 1 for _, dests in order)
+	def meets(path):
+		"""Whether path leads to the place of a file that waits, or below it. (By _folded: a destination can take two names for one.)"""
+		return any(part in waiting for part in _path_and_parents(_folded(os.path.realpath(path))))
+	def waits(place):
+		"""Whether a copy to place, where nothing was, can wait: its folder is there, and no link on the way to it that the copy would replace."""
+		folder = os.path.dirname(os.path.abspath(place))
+		root = _named_root(folder)
+		return os.path.isdir(folder) and (not root or os.path.realpath(folder) == os.path.normpath(os.path.join(os.path.realpath(root), os.path.relpath(folder, root))))
+	def copy(source, places):
+		"""Copy what a link leads to: a folder of many files by a pool, one file without the lines that a listing's copy begins and ends with."""
+		if not os.path.isdir(source):
+			return copy_file(source, places)[2]
+		if max_workers > 1 and not os.path.islink(source) and len(get_file_list(source, exclude=exclude, parallel_file_listing=False)[0]) > _POOL_FROM:
+			return copy_files_parallel_batch([(source, places)], max_workers, exclude=exclude)[2]
+		return copy_files_serial_batch([(source, places)], exclude=exclude)[2]
+	def bring():
+		"""Copy the files that wait."""
+		jobs = list(waiting.values())
+		waiting.clear()
+		if len(jobs) <= _POOL_FROM:
+			found = [copy(*job) for job in jobs]
+		else:
+			_end_line()
+			found = [copy_file_list_parallel_batch([(source, places, [source]) for source, places in jobs], max_workers, total_item_count=len(jobs))[2]]
+		for links in found:
+			nestedSymLinks.update(((link, tuple(at)), (link, at)) for link, at in links.items())
 	print(f"\nFound Symbolic Links:   {len(order)}")
 	if link_tracking:
 		print("Link tracking: copying the missing targets of relative links ...\n")
@@ -3868,6 +3903,8 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 			if exclude and is_excluded(src,exclude):
 				_line(f"{pformat(src)} is excluded, skipping...\n", sys.stdout)
 				continue
+			if waiting and any(map(meets, dests)):
+				bring()
 			# Read before anything is removed: a link whose destination is the link itself (a list, a move onto its own
 			# place) would be gone, and unreadable.
 			linkedTargetFile = os.readlink(src)
@@ -3949,6 +3986,10 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 					if not through_symlinked_dir:
 						break
 				keep_target = excluded_target and not through_symlinked_dir
+				if waiting and (keep_target or through_symlinked_dir or (sourceLinkedFile, (_leads_to(dests[0], linkedTargetFile),)) not in _tracked) and (
+						meets(_leads_to(dests[0], linkedTargetFile)) or not dest and meets(destLinkedFiles[0]) or not os.path.exists(linked) and meets(linked)):
+					bring()
+					dest = dest or (dests[0] if os.path.exists(destLinkedFiles[0]) else '')
 				if link_tracking:
 					note = None
 					if through_symlinked_dir:
@@ -3973,14 +4014,18 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 							# we also copy the pointed file if the file doesn't exist; once (_tracked)
 							key = (sourceLinkedFile, tuple(destLinkedFiles))
 							if key not in _tracked:
+								if waiting and os.path.isdir(sourceLinkedFile):
+									bring()
 								_tracked.update([key], filter(None, (_first_missing(os.path.dirname(destLinkedFile)) for destLinkedFile in destLinkedFiles)))
+								new = can_wait and not (os.path.islink(sourceLinkedFile) or os.path.isdir(sourceLinkedFile) or os.path.lexists(destLinkedFiles[0]))
 								if dir_records is not None:
 									dir_records += _sync_tracked(sourceLinkedFile, destLinkedFiles, exclude)
 								elif not NO_CREATE_DIR and os.path.isdir(sourceLinkedFile) and not os.path.islink(sourceLinkedFile):
 									_make_bare_directories(sourceLinkedFile, destLinkedFiles, exclude)
-								# (One file is copied without the lines that a listing's copy begins and ends with.)
-								nestedSymLinks.update(((link, tuple(at)), (link, at)) for link, at in (copy_files_serial_batch([(sourceLinkedFile, destLinkedFiles)], exclude=exclude)
-									if os.path.isdir(sourceLinkedFile) else copy_file(sourceLinkedFile, destLinkedFiles))[2].items())
+								if new and waits(destLinkedFiles[0]):
+									waiting[_folded(os.path.realpath(destLinkedFiles[0]))] = sourceLinkedFile, destLinkedFiles
+								else:
+									nestedSymLinks.update(((link, tuple(at)), (link, at)) for link, at in copy(sourceLinkedFile, destLinkedFiles).items())
 							dest = next((d for d, destLinkedFile in zip(dests, destLinkedFiles) if os.path.lexists(destLinkedFile)), '')
 					# Only worth saying when the target is not already at a destination (a copy would have been tried).
 					if note and not dest:
@@ -4053,6 +4098,8 @@ Skipping...""")
 			continue
 		finally:
 			_close_bases(bases)
+	if waiting:
+		bring()
 
 
 	endTime = time.monotonic()
@@ -4062,7 +4109,7 @@ Skipping...""")
 	if len(nestedSymLinks) > 0:
 		print(f"\nNested Symbolic Links:   {len(nestedSymLinks)}")
 		tracked_targets |= create_sym_links({},also=nestedSymLinks.values(),exclude=exclude,link_tracking=link_tracking,link_dirs=link_dirs,_tracked=_tracked,
-			dir_records=dir_records,_placed=_placed,_asked=_asked)
+			dir_records=dir_records,_placed=_placed,_asked=_asked,max_workers=max_workers)
 	# (Looked at last: a link made since, one of a linked folder too, may have brought it, or a folder have taken the place of a link on the way. One that leads
 	# nowhere at the source either, `old/../x` without old or `x/` of a file, is as it was. A link to a folder needs one: a file there is not it.)
 	dead = [entry for entry in _asked if entry[1] is not None and not any(map(os.path.isdir if os.path.isdir(entry[0]) else os.path.exists, entry[3])) and os.path.exists(entry[0])] if last else []
@@ -18943,7 +18990,7 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 			# (Nor is the destination that a source holds copied into itself by a link that leads there: copy_exclude.)
 			link_targets = create_sym_links(total_sym_links,exclude=copy_exclude,link_tracking=link_tracking and not no_link_tracking,link_dirs=link_dirs,
 				dir_records=None if no_directory_sync or NO_CREATE_DIR else dir_records,
-				also=_links_of_inner_sources(total_sym_links, src_paths, dests, dest_image, dropped, copy_exclude))
+				also=_links_of_inner_sources(total_sym_links, src_paths, dests, dest_image, dropped, copy_exclude),max_workers=1 if single_thread else max_workers)
 			_check_stop()
 			if not remove:
 				# The move's backstop, at the end of a copy: two sources that landed in one file, where the destination took their

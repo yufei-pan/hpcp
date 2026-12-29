@@ -1,0 +1,95 @@
+'''hpcp 10.13: what -lt brings is copied by the pool, as files of a source are, and nothing else about -lt changes.'''
+import os
+import re
+import subprocess
+import sys
+
+import pytest
+
+import hpcp
+import links_oracle
+from test_1006_names import names
+from test_1010x import _linked
+from test_landings import HPCP, run
+
+pytestmark = pytest.mark.skipif(os.name != 'posix', reason='POSIX')
+
+
+def _pooled(args, cwd, first='hpcp._POOL_FROM = 0'):
+	'''hpcp's command line in cwd, the pool taken for one file too (or what first does): (return code, stdout and stderr together).'''
+	code = 'import sys; sys.path.insert(0, %r); import hpcp; %s; sys.argv[0] = "hpcp"; hpcp.main()' % (os.path.dirname(HPCP), first)
+	p = subprocess.run([sys.executable, '-c', code] + args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=str(cwd), timeout=120)
+	return p.returncode, p.stdout
+
+
+# ---- -lt: what links lead to is copied by a pool
+
+@pytest.mark.parametrize('kind', ['files', 'folder', 'both'])
+def test_what_links_lead_to_is_copied_by_one_pool(tmp_path, kind):
+	# (10.12 started a cp for one file after the other, in the parent: a fifth of the speed of the same files as sources.)
+	_linked(tmp_path, [], ['src/f%d/%d' % (folder, number) for folder in range(2 if kind == 'files' else 1) for number in range(40 if kind == 'files' else 80)])
+	files = names(tmp_path / 'src')
+	links = [('app/' + name.replace('/', '-'), '../src/' + name) for name in (files if kind == 'files' else sorted({name.split('/')[0] for name in files}))]
+	if kind == 'both':
+		links += [('app/x', '../lone/x'), ('app/y', '../lone/x'), ('app/z', '../lone/../lone/z')]
+	_linked(tmp_path, links, ['lone/x', 'lone/z', 'app/own'])
+	count = '''hpcp.pools, hpcp.alone, pool, copy = [], [], hpcp._copy_pool, hpcp.copy_file
+hpcp._copy_pool = lambda workers: hpcp.pools.append(1) or pool(workers)
+hpcp.copy_file = lambda *a, **k: hpcp.alone.append(1) or copy(*a, **k)
+import atexit; atexit.register(lambda pid=hpcp.os.getpid(): pid == hpcp.os.getpid() and print("POOLS", len(hpcp.pools), "ALONE", len(hpcp.alone)))'''
+	rc, output = _pooled(['app', '-d', 'out/', '-lt', '-j', '4'], tmp_path, first='exec(%r)' % count)
+	assert rc == 0 and (b'POOLS 2 ALONE 2' if kind == 'both' else b'POOLS 2 ALONE 0') in output, output[-2000:]  # (one pool for app itself)
+	assert names(tmp_path / 'out/src') == files and all((tmp_path / 'out' / name).read_text() == (tmp_path / name).read_text() for name, _ in links if (tmp_path / name).is_file())
+	rc, output = _pooled(['app', '-d', 'out/', '-lt', '-j', '4'], tmp_path, first='exec(%r)' % count)
+	assert rc == 0 and b'POOLS 1 ALONE 0' in output, output[-2000:]  # (a rerun copies nothing)
+
+
+def test_a_linked_folder_is_whole_before_the_next_is_made(tmp_path):
+	# (What is there is taken as it is: a run that is stopped can leave the folder it is at half there, and no other.)
+	_linked(tmp_path, [('app/' + name, '../sw' + name) for name in 'abc'], ['sw%s/%d' % (name, number) for name in 'abc' for number in range(3)] + ['app/own'])
+	look = '''hpcp._POOL_FROM, sync = 0, hpcp._sync_tracked
+hpcp._sync_tracked = lambda source, *a: print("THERE", sum(len(hpcp.os.listdir("out/" + name)) for name in hpcp.os.listdir("out") if name != "app")) or sync(source, *a)'''
+	rc, output = _pooled(['app', '-d', 'out/', '-lt', '-j', '4'], tmp_path, first='exec(%r)' % look)
+	assert rc == 0 and re.findall(b'THERE ([0-9]+)', output) == [b'0', b'3', b'6'], output[-2000:]
+
+
+def _as_10_12_and_by_the_pool(root, make, args):
+	'''[(exit code, the tree)] of the same tree and words with one worker and with the pool.'''
+	told = []
+	for how in (['-s'], ['-j', '4']):
+		here = root / 'at'
+		make(here)
+		rc, output = _pooled(args + how, here)
+		told.append((rc, links_oracle.snap(str(here))))
+		here.rename(root / how[0])
+	return told
+
+
+@pytest.mark.parametrize('first', range(0, 40, 10))
+def test_random_trees_come_out_as_with_one_worker(tmp_path, first):
+	for seed in range(first, first + 10):
+		def make(here):
+			world = links_oracle.World(seed, str(here))
+			world.build()
+			world.grow(30, 'm')
+			sources[:], _, kind, dests[:] = world.option()
+			world.old(dests, kind)
+		sources, dests = [], []
+		root = tmp_path / str(seed)
+		root.mkdir()
+		make(root / 'look')
+		one, pool = _as_10_12_and_by_the_pool(root, make, sources + [word for dest in dests for word in ('-d', dest)] + ['-lt'] + [[], ['-rme', '-rf'], ['-nds'], ['-rm', '-rf']][seed % 4])
+		assert one == pool, (seed, sources, dests)
+
+
+@pytest.mark.parametrize('links, files', [
+	# a folder and a file in it, each first; two names of one file; a link of the source in the place of what another brings
+	([('app/a', '../sw/f'), ('app/b', '../sw'), ('app/c', '../sw/g')], ['sw/f', 'sw/g', 'sw/x/y']),
+	([('app/a', '../sw'), ('app/b', '../sw/f'), ('app/c', '../sw/../sw/f')], ['sw/f', 'sw/g']),
+	([('app/a', '../lib64/f'), ('app/b', '../lib/f'), ('lib64', 'lib')], ['lib/f', 'lib/g']),
+	([('app/a', '../on/f'), ('app/b', '../on/l/f'), ('on/l', '../sw')], ['on/f', 'sw/f']),
+	([('one/l', '../x'), ('two/deep/l', '../x'), ('app/a', '../one'), ('app/b', '../two/deep')], ['x', 'two/x']),
+], ids=['file-first', 'folder-first', 'through-a-link', 'behind-a-link', 'nested'])
+def test_what_waits_is_there_before_anything_looks(tmp_path, links, files):
+	one, pool = _as_10_12_and_by_the_pool(tmp_path, lambda here: _linked(here, links, files + ['app/own', 'out/old']), ['app', '-d', 'out/', '-lt'])
+	assert one == pool and one[0] in (0, 162)
