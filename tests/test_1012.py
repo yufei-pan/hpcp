@@ -539,11 +539,12 @@ def test_a_destination_that_lies_in_a_source_or_is_one_is_no_part_of_what_is_com
 	assert rc == 0 and sorted((row.op, row.path) for row in hpcp.read_changes(str(tmp_path / 'rows'))) == [('D', 'old/'), ('D', 'old/f')], output[-2000:]
 
 
-@pytest.mark.parametrize('sources, dest', [(['./'], 'bk/'), (['a', 'bk', 'd'], 'bk/'), (['a', 'bk', 'd'], '../real/')], ids=['holds-it', 'among-the-sources', 'by-its-own-name'])
+@pytest.mark.parametrize('sources, dest', [(['./'], 'bk/'), (['../l/'], 'bk/'), (['a', 'bk', 'd'], 'bk/'), (['a', 'bk', 'd'], '../real/')], ids=['holds-it', 'holds-it-by-a-link', 'among-the-sources', 'by-its-own-name'])
 def test_a_link_to_the_destination_is_no_part_of_what_is_compared(tmp_path, sources, dest):
 	for name in ('s/a', 's/d/f', 'real/old'):
 		write(tmp_path / name, name)
 	os.symlink('../real', str(tmp_path / 's/bk'))
+	os.symlink('s', str(tmp_path / 'l'))
 	words = sources + ['-d', dest]
 	assert run(words, tmp_path / 's')[0] == 0 and names(tmp_path / 'real') == ['a', 'd/f', 'old']
 	rc, output = run(words + ['-dfl', str(tmp_path / 'rows')], tmp_path / 's')
@@ -620,6 +621,20 @@ def test_what_goes_while_a_list_is_made_keeps_its_name_and_is_a_note(here, monke
 	assert 'Gone since it was listed: {}: [Errno 2]'.format(what) in capfd.readouterr().err
 	lines = (here / 'L').read_text().splitlines()
 	assert 'd/f:' in lines if what == 's/d/f' else 'e/' in lines
+
+
+def test_a_source_that_goes_while_its_list_is_made_is_an_error(here, monkeypatch, capfd):
+	# (Every name of it stood in the list without a hash, with exit code 0: a comparison with that list names no file that was written again. Up to 10.11 as here.)
+	_file(here / 's/a')
+	_file(here / 's/b')
+	state = hpcp.get_entry_state
+	def late(path, *args, **how):
+		if os.path.exists('s'):
+			os.rename('s', 'gone')
+		return state(path, *args, **how)
+	monkeypatch.setattr(hpcp, 'get_entry_state', late)
+	assert hpcp.hpcp(['s/'], target_file_list='L', single_thread=True) == 209
+	assert 'has gone while L was made' in capfd.readouterr().err
 
 
 def test_a_tab_is_written_as_it_is_where_the_line_would_not_pass_for_a_second_one(here):
