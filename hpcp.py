@@ -8981,13 +8981,14 @@ def _xattr_digest(path):
 		hasher.update(os.fsencode(name) + b'\0' + struct.pack('>Q', len(value)) + value)
 	return hasher.hexdigest()
 
-def get_entry_state(path, full_hash=False, read_xattrs=True, mark_full=False, stats=None):
+def get_entry_state(path, full_hash=False, read_xattrs=True, mark_full=False, stats=None, listing=False):
 	"""State string of one path (see decode_state). Missing paths, including ones below a
 	regular file, are '-'; any other read failure is recorded with eprint and returns '?' (unknown).
 	An existing entry that is not a regular file, directory or symlink (FIFO, socket, device)
 	is '?' too, without an error: hpcp ignores special files, but they are not absent.
 	mark_full: hash a regular file in full and mark the hash (_FULL_HASH_MARK), unless full_hash already hashes every file in full.
 	stats: a dict; a regular file's _scan_stat values, from the lstat taken before the file is read, are stored under path.
+	listing: the state is for a stored list (-fl), whose writer says of a failure what a listing does ('Listing error', 209).
 	"""
 	path = path.rstrip(os.sep) or os.sep
 	try:
@@ -9009,7 +9010,7 @@ def get_entry_state(path, full_hash=False, read_xattrs=True, mark_full=False, st
 	except (FileNotFoundError, NotADirectoryError):
 		return '-'
 	except OSError as e:
-		eprint(f'Entry state error: cannot read {path}: {e}')
+		eprint(f"{'Listing error: ' if listing else 'Entry state error: cannot read '}{path}: {e}")
 		return '?'
 	return '?'
 
@@ -9431,7 +9432,7 @@ def build_rooted_maps(new_root, base_root, exclude=None, max_workers=multiproces
 	base_map = build_entry_map(base_root, '', None, _rooted_excludes(exclude, base_root), None, max_workers, parallel_file_listing)
 	return new_map, base_map
 
-def _states_chunk(paths, full_hash, read_xattrs, hash_size, marked=frozenset(), stat_paths=None):
+def _states_chunk(paths, full_hash, read_xattrs, hash_size, marked=frozenset(), stat_paths=None, listing=False):
 	"""Worker body for _states_for_paths: states, the errors recorded while computing them, and the _scan_stat values
 	of the regular files among stat_paths (None: no stats; {} comes back).
 
@@ -9442,17 +9443,18 @@ def _states_chunk(paths, full_hash, read_xattrs, hash_size, marked=frozenset(), 
 	HASH_SIZE = hash_size
 	error_start = len(ERRORS)
 	stats = {} if stat_paths is not None else None
-	states = {path: get_entry_state(path, full_hash, read_xattrs, path in marked, stats if stats is not None and path in stat_paths else None)
+	states = {path: get_entry_state(path, full_hash, read_xattrs, path in marked, stats if stats is not None and path in stat_paths else None, listing)
 		for path in paths}
 	errors = ERRORS[error_start:]
 	del ERRORS[error_start:]
 	return states, errors, stats or {}
 
-def _states_for_paths(paths, full_hash=False, read_xattrs=True, max_workers=1, marked=frozenset(), stats=None, stat_paths=(), pace=False):
+def _states_for_paths(paths, full_hash=False, read_xattrs=True, max_workers=1, marked=frozenset(), stats=None, stat_paths=(), listing=False):
 	"""{path: state} for every path; parallel chunks on a ProcessPoolExecutor for large sets. Paths in marked are
 	hashed in full with the mark (see get_entry_state). stats: a dict filled with the _scan_stat values of the regular
-	files among stat_paths (only those: the dict grows with them, not with the number of paths). pace: under -F, one after
-	the other at its rate. A line says how far it is every _LINE_INTERVAL seconds, as the listing's does."""
+	files among stat_paths (only those: the dict grows with them, not with the number of paths). listing: for a stored list
+	(-fl): under -F one after the other at its rate, and a failure is a listing's (get_entry_state). A line says how far it
+	is every _LINE_INTERVAL seconds, as the listing's does."""
 	paths = list(paths)
 	states = {}
 	started = time.monotonic()
@@ -9463,11 +9465,11 @@ def _states_for_paths(paths, full_hash=False, read_xattrs=True, max_workers=1, m
 		if now >= due:
 			due = now + _LINE_INTERVAL
 			_show_listing(path, int(now - started), len(states), 0, 0, 0)
-	limiter = _new_rate_limiter() if pace else None
+	limiter = _new_rate_limiter() if listing else None
 	if max_workers <= 1 or len(paths) < 256 or limiter:
 		for path in paths:
 			_file_list_rate_limit(limiter)
-			states[path] = get_entry_state(path, full_hash, read_xattrs, path in marked, stats if path in stat_paths else None)
+			states[path] = get_entry_state(path, full_hash, read_xattrs, path in marked, stats if path in stat_paths else None, listing)
 			show(path)
 		_end_line()
 		return states
@@ -9478,7 +9480,7 @@ def _states_for_paths(paths, full_hash=False, read_xattrs=True, max_workers=1, m
 			chunk = paths[index:index + chunk_size]
 			futures.add(_submit_task(executor, _states_chunk, chunk, full_hash, read_xattrs, HASH_SIZE,
 				frozenset(path for path in chunk if path in marked),
-				frozenset(path for path in chunk if path in stat_paths) if stats is not None else None))
+				frozenset(path for path in chunk if path in stat_paths) if stats is not None else None, listing))
 		while futures:
 			# A crash is raised once every job the wait handed over is read: their lines, which only this loop prints, are not lost
 			# (9.98 lost those of the jobs after the crash in the same batch).
@@ -9667,8 +9669,12 @@ def _value_from_state(state):
 _LIST_TIME_RE = re.compile(r'([^/]*/):([^\t]+)\t(-|[0-9]+)\t(-|-?[0-9]+)(?:\t([^\t\r]*))?(?:\t.*)?\s*')
 
 def _first_line_name(name):
-	"""name as the first line of its entry in a stored list spells it: a line break as \\n, and a tab as \\t where the line could pass for a second one."""
-	return (name.replace('\t', '\\t') if '\t' in name and '/:' in name else name).replace('\n', '\\n')
+	"""name as the first line of its entry in a stored list spells it: a line break as \\n, and a tab as \\t where the line would pass for a second one. Older
+	hpcp removes a file that a list names so (-rme), so no other tab is written so."""
+	first = name.replace('\n', '\\n')
+	if '\t' in first and _LIST_TIME_RE.fullmatch(first if first.endswith('/') else first + ':'):
+		first = first.replace('\t', '\\t')
+	return first
 
 def _link_value(target):
 	"""A link's target as its first line holds it: on one line, with no tab, and with no slash at its end (a line that ends in one is a directory's)."""
@@ -15134,7 +15140,8 @@ def _write_list(file_list, data):
 	if ((old is None or stat.S_ISREG(old.st_mode) and os.access(target, os.W_OK))
 			and not os.path.abspath(file_list).startswith(('/dev/std', '/dev/fd/', '/proc/'))):
 		try:
-			fd = os.open(beside, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_BINARY', 0), 0o666)
+			# (Beside an old list, for the runner alone until it has the old one's mode: it holds names that the old one may keep from others.)
+			fd = os.open(beside, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_BINARY', 0), 0o666 if old is None else 0o600)
 		except OSError as e:
 			if old is not None and e.errno in (errno.ENOSPC, errno.EDQUOT):
 				raise  # in place, it would cost the old list and have no room for the new one
@@ -15213,6 +15220,8 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 					top = os.path.join(top, '')
 				elif not older:
 					file_list_file |= {os.path.relpath(os.path.join(top, name), os.path.dirname(top) or os.curdir) for name in file_list_file}
+					if os.path.dirname(top):
+						file_list_file -= {'./'}  # (both spellings count here: it cannot say which the list was made of, as where a holds no file)
 			# file_list_file already holds trimmed (relative) paths, so we don't
 			# pass src_paths -- entries are used as-is for the comparison.
 			# (Only a list of hashes and targets has a line that 10.10 and older made of a link that climbs: one of names alone holds no link by its target.)
@@ -15244,9 +15253,7 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 				'it would pass for the whole (-rme); fix them, or leave those paths out (a directory by its name with -e, a source off the command line)')
 			return
 		if append_hash:
-			error_start = len(ERRORS)
-			states = _states_for_paths(set(new_map.values()), full_hash=full_hash, read_xattrs=False, max_workers=workers, pace=True)
-			ERRORS[error_start:] = [error.replace('Entry state error: cannot read ', 'Listing error: ', 1) for error in ERRORS[error_start:]]
+			states = _states_for_paths(set(new_map.values()), full_hash=full_hash, read_xattrs=False, max_workers=workers, listing=True)
 			lines = _list_lines({name: states[path] for name, path in new_map.items()})
 		else:
 			lines = natural_sort(new_map)
@@ -15286,6 +15293,7 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 	print(f"Number of entries in src: {len(new_entries)}")
 	print(f"Number of entries in {file_list}: {len(base_entries)}")
 	other, by_end = _told_by_size_and_time(new_states, new_entries, base_entries, said, new_map, full_hash)
+	del states, lines, said, targets  # (each holds every name again, and the run holds the most in what follows: 869 MB for 600,000 files, not 966)
 	if by_end:
 		print(f'{by_end} file(s) above {HASH_SIZE} bytes compared by their last {HASH_SIZE} bytes alone: {file_list} has no size and time for them '
 			'(hpcp 10.11 and older write none); write it again with -fl')

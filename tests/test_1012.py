@@ -2,6 +2,7 @@
 import os
 import random
 import shutil
+import stat
 import subprocess
 
 import pytest
@@ -410,6 +411,51 @@ def test_a_comparison_of_two_trees_takes_a_link_as_the_copy_does(tmp_path, sourc
 	assert run(words, tmp_path / 'app')[0] == 0
 	rc, output = run(words + ['-dfl', str(tmp_path / 'rows')], tmp_path / 'app')
 	assert rc == 0 and [row.path for row in hpcp.read_changes(str(tmp_path / 'rows')) if row.path != './'] == [], output[-2000:]
+
+
+# ---- small: what a script or an older hpcp meets
+
+def test_a_list_of_dot_dot_of_a_folder_with_no_file_in_it_cleans(here):
+	# (`hpcp t/a/.. -fl L -nhfl`, where a holds no file: the clean by that list said that it was made of t/a/../, and ended with 212.)
+	_file(here / 't/f')
+	(here / 't/a').mkdir()
+	_store('t/a/..', append_hash_to_file_list=False)
+	_file(here / 't/new')
+	assert _clean('t/a/..', append_hash_to_file_list=False) == 0 and names(here / 't') == ['a/', 'f']
+
+
+@pytest.mark.skipif(os.name != 'posix' or os.geteuid() == 0, reason='root reads every file')
+def test_a_file_that_a_list_cannot_read_is_a_listing_error_as_before(here, capsys):
+	# (`Entry state error: cannot read s/no` where 10.11 said `Listing error: s/no`: a script that looks for the words found nothing.)
+	_file(here / 's/no')
+	os.chmod('s/no', 0)
+	assert hpcp.hpcp(['s/'], target_file_list='L', single_thread=True) == 209
+	assert "Listing error: s/no: [Errno 13] Permission denied: 's/no'" in capsys.readouterr().err
+
+
+def test_a_tab_is_written_as_it_is_where_the_line_would_not_pass_for_a_second_one(here):
+	# (Each tab of such a name was written `\t`, and hpcp 10.11 and older removed the file by that list (-rme).)
+	for name in (':t\ty', ':a\t1\t2', ':a\t1\t2\t3'):
+		_file(here / 's' / name)
+	_store('s')
+	lines = {line.rpartition(b':')[0] for line in (here / 'L').read_bytes().split(b'\n')}
+	assert {b's/:t\ty', b's/:a\t1\t2', b's/:a\\t1\\t2\\t3'} <= lines and b's/:a\t1\t2\t3' not in lines
+	assert _rows('s') == [] and _clean('s') == 0 and len(names(here / 's')) == 3
+
+
+def test_a_new_list_beside_a_private_one_is_private_while_it_is_written(here, monkeypatch):
+	# (The new list lay beside an old one of mode 0600 as 0644 until all of it was written.)
+	_file(here / 's/f')
+	write(here / 'L', 'old\n')
+	os.chmod('L', 0o600)
+	seen, fchmod = [], os.fchmod
+	monkeypatch.setattr(os, 'fchmod', lambda fd, mode: seen.append(stat.S_IMODE(os.fstat(fd).st_mode)) or fchmod(fd, mode))
+	umask = os.umask(0o022)
+	try:
+		_store('s/')
+	finally:
+		os.umask(umask)
+	assert seen == [0o600] and stat.S_IMODE(os.stat('L').st_mode) == 0o600
 
 
 # ---- what a script does with a list
