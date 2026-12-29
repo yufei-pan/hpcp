@@ -440,11 +440,11 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Why:** the move removes the outer source, the link `src/lb` in it, and does not reach the inner source's files from there.
 - **Revisit when:** 10.13.
 
-### A comparison with an exclude that fits the destination itself shows every file as added
+### A comparison of a list's sources names what the destination in them holds as added
 - **Kind:** deferred.
-- **What the operator sees:** `hpcp srv/ -d srv/backup/ -e backup -dfl rows`, right after the copy, shows an `A` for every file; so do `-e srv/backup`, and `hpcp a/ -d bk/ -e bk`. The copy is right. Without the exclude, what the destination holds shows as added. As in 10.11. Way out: `diff -r`, or a stored list of each.
-- **Why:** the exclude is held against the destination's own folder too, so its listing holds nothing.
-- **Revisit when:** 10.13; a cure is written and tried.
+- **What the operator sees:** `find . -type f | hpcp -d out/ -cfl`, where `out` lies in the working directory, shows an `A` for each file of `out`, which the copy skips. As in 10.11. Way out: leave it out of the list (`find . -path ./out -prune -o -type f -print`), or compare the folder (`hpcp ./ -d out/ -cfl`).
+- **Why:** a comparison leaves the destination out of a folder that holds it, and does not ask of each entry of a list whether it lies there.
+- **Revisit when:** 10.13.
 
 ### A clean by a list that hpcp 10.11 or older made of `..` can remove good files
 - **Kind:** known limitation.
