@@ -506,7 +506,7 @@ def test_a_folder_that_is_a_source_and_an_exclude_is_compared_as_it_was_copied(t
 
 
 @pytest.mark.skipif(not hasattr(os, 'mkfifo'), reason='FIFOs')
-@pytest.mark.parametrize('pattern', ['zz', 'bk/a'], ids=['unrelated', 'the-folder-above'])
+@pytest.mark.parametrize('pattern', ['zz', 'bk/a', 'bk/pipe'], ids=['unrelated', 'the-folder-above', 'the-fifo'])
 def test_a_comparison_of_two_trees_with_an_exclude_names_what_is_not_the_same_thing(tmp_path, pattern):
 	# (Whatever stood at the path counted as the entry where any -e was given: no row for a FIFO where the source has a file, none as added below a link where it has a folder.)
 	write(tmp_path / 's/pipe')

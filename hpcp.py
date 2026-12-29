@@ -17147,7 +17147,7 @@ def process_compare_file_list(src_paths: list, dests, max_workers = multiprocess
 			for name in new_map.keys() - base_map.keys() if dest_exclude else ():
 				path = os.path.join(dest, name[len(prefix):]).rstrip(os.sep)
 				rel = name[len(prefix):].rstrip('/').replace('/', os.sep)
-				if (_logically_excluded(rel, dest, words, name.endswith('/')) and os.path.lexists(path) and _is_folder(path) == name.endswith('/')
+				if (_logically_excluded(rel, dest, words, name.endswith('/')) and (_is_folder(path) if name.endswith('/') else os.path.islink(path) or os.path.isfile(path))
 						and not any(map(os.path.islink, _path_and_parents(os.path.dirname(path), stop=os.path.dirname(os.path.join(dest, '')))))):  # (the listing goes into no link)
 					base_map[name] = os.path.abspath(path)
 		if './' not in new_map:
