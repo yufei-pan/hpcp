@@ -440,6 +440,12 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Why:** the move removes the outer source, the link `src/lb` in it, and does not reach the inner source's files from there.
 - **Revisit when:** 10.13.
 
+### A comparison with an exclude that fits the destination itself shows every file as added
+- **Kind:** deferred.
+- **What the operator sees:** `hpcp srv/ -d srv/backup/ -e backup -dfl rows`, right after the copy, shows an `A` for every file; so do `-e srv/backup`, and `hpcp a/ -d bk/ -e bk`. The copy is right. Without the exclude, what the destination holds shows as added. As in 10.11. Way out: `diff -r`, or a stored list of each.
+- **Why:** the exclude is held against the destination's own folder too, so its listing holds nothing.
+- **Revisit when:** 10.13; a cure is written and tried.
+
 ### A clean by a list that hpcp 10.11 or older made of `..` can remove good files
 - **Kind:** known limitation.
 - **What the operator sees:** `cd x/s && hpcp .. -fl LIST` with 10.11 or older, where `x` holds no other folder than `s`, and then `hpcp x/ -fl LIST -rme -rf`: files of `x` that are in the list can be removed, with exit code 0: where a name of the list is also a name as seen from `x` (`s/s/f` beside `s/f`; with a list of names alone, a file of one name in both `x` and `s`). With no such name nothing is removed (212). As in every version. Where a line shows how such a list was made, nothing is removed either: each one made of `x/s/..`, and one of `..` where `x` holds another folder, or a file and the list has hashes. Compared by the folder's own name, such a list shows files as added and as deleted that are there. Way out: compare with the words that made the list (`-cfl`), remove what is extra by its name, and write the list again; where `x` holds `s` alone and `s` holds a folder `s`, that comparison misreads the list too, so compare with `x/s/` there.
