@@ -9622,15 +9622,15 @@ def _parse_file_list_lines(lines, live_keys=(), said=None):
 	source root's name does); without either, the live tree decides (_colon_lines_name_live_links). In a hashed list the remaining lines are symlinks
 	'path:target': the longest live key followed by ':' is the path, else the text before the first ':'.
 	said: the second lines of the list (_split_list), by the names that its first lines hold, which tell a file's line, and which link's name holds a ':'. A name that no
-	second line holds (a list joined to an older one, or cut short) is a file's unless a link's name and a ':' begin it.
+	second line holds (a list joined to an older one, or cut short) is a file's unless a link's name and a ':' begin it; what is no file's then is a link's, by the live tree.
 	"""
 	hex_re = _hash_hex_re()
 	lines = [line for line in lines if line]
 	entry_lines = [line for line in lines if not line.endswith('/')]
-	live_keys = set(live_keys) if said is None else {name for name, then in said.items() if then is None}
+	links = set(live_keys) if said is None else {name for name, then in said.items() if then is None}
 	hashed = said is not None or (any(':' in line and _LIST_DIGEST_RE.fullmatch(line.rpartition(':')[2]) for line in entry_lines)
 		or (bool(entry_lines) and all(':' in line for line in entry_lines)
-			and (any(line.endswith(':') for line in entry_lines) or _colon_lines_name_live_links(entry_lines, live_keys))))
+			and (any(line.endswith(':') for line in entry_lines) or _colon_lines_name_live_links(entry_lines, links))))
 	entries = {}
 	for line in lines:
 		if line.endswith('/'):
@@ -9638,16 +9638,12 @@ def _parse_file_list_lines(lines, live_keys=(), said=None):
 			continue
 		path, sep, tail = line.rpartition(':')
 		if sep and (_LIST_DIGEST_RE.fullmatch(tail) or (hashed and not tail)) and (said is None or said.get(path, ':' not in path)
-				or path not in said and not any(char == ':' and path[:index] in live_keys for index, char in enumerate(path))):
+				or path not in said and not any(char == ':' and path[:index] in links for index, char in enumerate(path))):
 			entries[path] = tail if hex_re.fullmatch(tail) else None
 			continue
 		if hashed and ':' in line:
-			key = None
-			for index, char in enumerate(line):
-				if char == ':' and line[:index] in live_keys:
-					key = line[:index]
-			if key is None:
-				key = line.partition(':')[0]
+			names = [line[:index] for index, char in enumerate(line) if char == ':']
+			key = next((name for keys in (links, live_keys) for name in reversed(names) if name in keys), names[0])
 			entries[key] = line[len(key) + 1:]
 			continue
 		entries[line] = None
@@ -9729,7 +9725,7 @@ def _said_entries(lines, said, targets, live_keys):
 	"""{name: value} of a list with second lines (_split_list's parts), as _parse_file_list_lines gives it: which name a first line holds, said tells exactly."""
 	spelled = {first: name for name in said if '\n' in name or '\t' in name for first in (_first_line_name(name),) if first != name}
 	known = {**said, **{first: said[name] for first, name in spelled.items()}} if spelled else said
-	entries = _parse_file_list_lines(_list_entries(lines, ChainMap(live_keys, known)), said=known)
+	entries = _parse_file_list_lines(_list_entries(lines, ChainMap(live_keys, known)), live_keys=live_keys, said=known)
 	for first, name in spelled.items():
 		if first in entries:
 			# (Where another entry has that very name, neither line tells whose it is: the two are compared by size and time.)

@@ -248,6 +248,16 @@ def test_a_list_joined_to_an_older_one_or_cut_short_keeps_the_colon_in_a_file_na
 	assert _rows(['one', 'two']) == []
 
 
+def test_a_link_of_an_older_part_of_a_list_is_told_by_the_tree(here):
+	# (As 10.11: `D runs/10` and `A runs/10:00:00/latest` where a list of 10.11 and a new one were joined, or the end of a list was cut off.)
+	_linked(here, [('one/10:00:00/latest', '../x'), ('one/a:b', 'c'), ('two/ln', 'f')], ['two/f'])
+	_store('one', 'L1')
+	_older('L1', 'L1')
+	_store('two', 'L2')
+	write(here / 'L', (here / 'L1').read_bytes() + (here / 'L2').read_bytes())
+	assert _rows(['one', 'two']) == []
+
+
 def test_list_and_tree_say_the_same(here):
 	# (One set of changes, asked of the list and of a copy that was made with it.)
 	how = random.Random(1012)
