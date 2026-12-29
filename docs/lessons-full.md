@@ -746,7 +746,7 @@ entries go last, in the same commit as the change:
 
 ## 2026-12-28 A new reading of a name goes to the steps that only read
 - Changed: `current/`, a link typed with a slash, is its folder in a copy and in a mirror. A move, an image and a removal keep the link. Whether it is one is noted once, from the word that was typed, before hpcp puts a slash of its own behind a name.
-- Why we had to change: the first form gave the new reading to all of them. Three reviews found, one after another, a move that took away through the link what an exclude had left out of another source, or what lay behind another user's link; and images in which the folder and the link wanted one place.
+- Why we had to change: the first form gave the new reading to moves and images too. Three reviews found, one after another, a move that took away through the link what an exclude had left out of another source, or what lay behind another user's link; and images in which the folder and the link wanted one place.
 - Original design was wrong because: a wrong reading costs a copy a file too many, and a move the source. Each guard answered one state, and the states come from what may lie beside a link, which has no end.
 - Lesson: give a name's new meaning first to what only reads. Where a wrong one takes something away, keep the old meaning, say what to type, and wait for somebody who needs more.
 
