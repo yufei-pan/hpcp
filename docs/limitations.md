@@ -449,7 +449,7 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 ### A link typed with a slash that is led elsewhere while the run goes
 - **Kind:** known limitation.
 - **What the operator sees:** `hpcp current/ -d backup/` while a deploy leads `current` to another release: hpcp names it and ends with 190 (212 for a mirror, nothing removed). Until a second run the copy can lack files; on a Mac it can hold files of both releases. Way out: run it again.
-- **Why:** the source keeps the name that was typed in every step, so it is read through the link as the link stands then. To take the folder at the start gives excludes, messages and images another name than the typed one; to hold the folder open adds state to each worker.
+- **Why:** the source keeps the name that was typed in every step, so it is read through the link as the link stands then. To take the folder at the start gives excludes and messages another name than the typed one; to hold the folder open adds state to each worker.
 - **Revisit when:** it hits somebody's nightly run.
 - **Approved:** 2026-12-28, chief's decision C1726 (not the user's words). The user did not ask for it. To undo: "hpcp takes the real folder at the start" or "hpcp holds the source folder open".
 
