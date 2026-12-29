@@ -548,12 +548,14 @@ def test_a_list_of_dot_dot_of_a_folder_with_no_file_in_it_cleans(here):
 
 
 @pytest.mark.skipif(os.name != 'posix' or os.geteuid() == 0, reason='root reads every file')
-def test_a_file_that_a_list_cannot_read_is_a_listing_error_as_before(here, capsys):
+@pytest.mark.parametrize('how', [{'single_thread': True}, {'max_workers': 2}], ids=['serial', 'pool'])
+def test_a_file_that_a_list_cannot_read_is_a_listing_error_as_before(here, capfd, how):
 	# (`Entry state error: cannot read s/no` where 10.11 said `Listing error: s/no`: a script that looks for the words found nothing.)
+	_many(here / 's')  # (the hashes of 256 files and more are read by a pool)
 	_file(here / 's/no')
 	os.chmod('s/no', 0)
-	assert hpcp.hpcp(['s/'], target_file_list='L', single_thread=True) == 209
-	assert "Listing error: s/no: [Errno 13] Permission denied: 's/no'" in capsys.readouterr().err
+	assert hpcp.hpcp(['s/'], target_file_list='L', **how) == 209
+	assert "Listing error: s/no: [Errno 13] Permission denied: 's/no'" in capfd.readouterr().err
 
 
 def test_a_tab_is_written_as_it_is_where_the_line_would_not_pass_for_a_second_one(here):
@@ -737,6 +739,15 @@ def test_a_file_that_a_later_source_replaced_is_no_clash_where_another_copy_of_i
 	rc, output = run(sources + [word for dest in dests for word in ('-d', dest)], tmp_path)
 	assert rc == 0 and b'clash' not in output, output[-2000:]
 	assert (tmp_path / 'out/f').read_text() == holds and ('app/' not in sources or (tmp_path / 'out/r2/f').read_text() == 'r2')
+
+
+def test_a_source_given_twice_whose_file_a_later_source_replaced_is_no_clash(tmp_path):
+	# (`app/f` is at out/app/f too, so nothing is lost by b/f at out/f: 213 up to 10.11.)
+	write(tmp_path / 'app/f', 'app')
+	write(tmp_path / 'b/f', 'b')
+	rc, output = run(['app', 'app/', 'b/', '-d', 'out/'], tmp_path)
+	assert rc == 0 and b'clash' not in output, output[-2000:]
+	assert (tmp_path / 'out/f').read_text() == 'b' and (tmp_path / 'out/app/f').read_text() == 'app'
 
 
 def test_the_files_that_an_overlay_replaced_are_not_gone_through_for_the_check(here):
