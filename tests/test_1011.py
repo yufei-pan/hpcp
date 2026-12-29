@@ -174,6 +174,15 @@ def test_a_run_that_is_stopped_leaves_one_folder_begun(tmp_path, monkeypatch, re
 	assert rc == 0 and names(tmp_path / 'out/data') == ['a/in/f', 'b/in/', 'c/in/f', 'd/in/f'], output[-2000:]
 
 
+def test_a_link_that_goes_deep_and_up_again_asks_about_each_folder_once(tmp_path, monkeypatch):
+	# (Each `..` asked about all the folders above it anew: a second of CPU for one link of 4,000 characters.)
+	_linked(tmp_path, [('app/l', '../x/' + 'd/' * 150 + '../' * 150 + 'f')], ['x/f'])  # (XFS takes 1,024 characters at most.)
+	asked = []
+	monkeypatch.setattr(hpcp, 'is_excluded', lambda path, *how, real=hpcp.is_excluded: asked.append(path) or real(path, *how))
+	assert not hpcp._excluded_on_the_way(str(tmp_path / 'app/l'), hpcp.format_exclude(['nothing'])) and 150 <= len(asked) <= 301
+	assert hpcp._excluded_on_the_way(str(tmp_path / 'app/l'), hpcp.format_exclude([str(tmp_path / 'x/d')]))
+
+
 @pytest.mark.parametrize('links, source, dest, comes', [
 	([('s/x/f/n', '../../x/q/w/f'), ('s/x/q/w', '..')], 's/x/f', 'out/', ['out/f/n', 'out/f/own', 'x/q/w/f/n', 'x/q/w/f/own']),
 	([('s/app/rel/5/share/doc', '../../../current/share'), ('s/app/current', 'rel/5')], 's/app/rel/5/share', 'b/k/h/app/', ['b/k/current/share/doc', 'b/k/current/share/own', 'b/k/h/app/share/doc', 'b/k/h/app/share/own']),

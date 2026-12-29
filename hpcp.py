@@ -3813,10 +3813,17 @@ def _leads_to(place, text):
 def _excluded_on_the_way(link, exclude):
 	"""-lt: whether exclude names a folder that link goes into and leaves again by a '..' (cur/../lib/so with -e cur): the copy lacks it by the operator's own word."""
 	with contextlib.suppress(OSError):
-		above, parts = os.path.dirname(os.path.abspath(link)), os.readlink(link).split(os.sep)
-		for path in (os.path.normpath(os.path.join(above, *parts[:at])) for at, part in enumerate(parts) if part == os.pardir):
-			if _excluded_or_below(path, exclude, stop=os.path.commonpath([path, above]), directory=os.path.isdir(path) and not os.path.islink(path)):
-				return True
+		above = path = os.path.dirname(os.path.abspath(link))
+		asked = set()  # (each folder once: a text can go down hundreds, and up again)
+		for part in os.readlink(link).split(os.sep):
+			for way in _path_and_parents(path, stop=os.path.commonpath([path, above])) if part == os.pardir else ():
+				entry = way, way != path or os.path.isdir(way) and not os.path.islink(way)
+				if entry in asked:
+					break  # (with those above it)
+				asked.add(entry)
+				if is_excluded(way, exclude, entry[1]):
+					return True
+			path = os.path.normpath(os.path.join(path, part))
 	return False
 
 def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_tracked=None,dir_records=None,_placed=None,also=(),_asked=None):
