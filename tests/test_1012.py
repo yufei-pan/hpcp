@@ -325,7 +325,7 @@ def test_an_older_list_of_small_files_says_nothing_of_it(here, capsys):
 # ---- a clean by a list
 
 @pytest.mark.parametrize('flags', [[], ['-pfl'], ['-nhfl'], ['-hs', '0']], ids=lambda flags: ' '.join(flags) or 'hashed')
-@pytest.mark.parametrize('typed, cwd', [('app', ''), ('app/', ''), ('.', 'app'), ('app/lib/..', ''), ('..', 'app/lib'), ('app/lib/../', '')], ids=lambda value: value or '-')
+@pytest.mark.parametrize('typed, cwd', [('app', ''), ('app/', ''), ('.', 'app'), ('app/lib/../', '')], ids=lambda value: value or '-')
 def test_an_unchanged_tree_loses_nothing_by_its_own_list(tmp_path, typed, cwd, flags):
 	_climbing_tree(tmp_path)
 	_linked(tmp_path, [], ['app/lib/lib/x/own', 'app/a:b', 'app/two\nlines'])  # (names that the folder below has too)
@@ -409,48 +409,40 @@ def test_dot_dot_by_every_spelling(tmp_path, made):
 		assert rc == 0 and [(row.op, row.path) for row in hpcp.read_changes(rows)] == [('D', 'g')], (typed, output[-2000:])
 
 
-@pytest.mark.parametrize('listed', ['./\nf:\ns/\ns/f:\n', './\nf\ns/\ns/f\n', 's/\ns/f\ns/s/\ns/s/f\n'], ids=['10.11', '10.11-names-alone', '10.12-names-alone'])
-def test_a_list_of_dot_dot_that_can_be_read_two_ways_loses_nothing(tmp_path, listed):
-	# (`hpcp ..` in the only folder of another. 10.11 named f and s/f as seen from there; 10.12 names them s/f and s/s/f, as every other spelling does.)
-	_linked(tmp_path, [], ['x/s/f', 'x/s/s/f'])
-	write(tmp_path / 'L', listed)
-	rc, output = run(['..', '-fl', '../../L', '-rme', '-rf'], tmp_path / 'x/s')
-	assert rc == 0 and names(tmp_path / 'x') == ['s/f', 's/s/f'], output[-2000:]
+@pytest.mark.parametrize('flags', [[], ['-nhfl'], ['-hs', '0']], ids=lambda flags: ' '.join(flags) or 'hashed')
+@pytest.mark.parametrize('typed, cwd', [('x/x/..', ''), ('..', 'x/x'), ('../..', 'x/x/x')])
+def test_a_clean_takes_no_source_that_ends_in_dot_dot(tmp_path, typed, cwd, flags):
+	# (A list names what 'x/s/..' holds as the folder does, one of 10.11 as seen from s. Each rule that told the two apart took good files somewhere, exit code 0.)
+	_linked(tmp_path, [('x/x/l', '../g')], ['x/x/f', 'x/x/x/f', 'x/g'])
+	lst = str(tmp_path / 'L')
+	good = names(tmp_path / 'x')
+	assert run([typed, '-fl', lst] + flags, tmp_path / cwd)[0] == 0
+	write(tmp_path / 'x/x/g')
+	rc, output = run([typed, '-fl', lst, '-rme', '-rf'] + flags, tmp_path / cwd)
+	folder = os.path.realpath(str(tmp_path / 'x')) + '/'
+	assert rc == 212 and 'name the folder itself: {}. '.format(folder).encode() in output and names(tmp_path / 'x') == sorted(good + ['x/g']), output[-2000:]
+	assert run([folder, '-fl', lst, '-rme', '-rf'] + flags, tmp_path)[0] == 0 and names(tmp_path / 'x') == good
 
 
-def test_dot_dot_typed_inside_a_folder_with_no_file_cleans(here):
-	# (The line './' says nothing of which of two spellings made a list of names: by it `..` was refused, where 10.11 cleans.)
-	_file(here / 't/f')
-	(here / 't/a').mkdir()
-	_store('t/a/..', append_hash_to_file_list=False)
-	_file(here / 't/new')
-	os.chdir(here / 't/a')
-	assert _clean('..', lst='../../L', append_hash_to_file_list=False) == 0 and names(here / 't') == ['a/', 'f']
+@pytest.mark.parametrize('typed, cwd', [('x/', ''), ('x', ''), ('.', 'x'), ('x/s/../', ''), ('{top}/x/s/..', ''), ('x/s/..', '')])
+@pytest.mark.parametrize('listed', ['../README:{0}\n./\nREADME:{0}\nrun:{0}\n', '../README:\n./\nREADME:\nrun:\n', '../\n../README\n./\nREADME\nrun\n', '../README\n../d/\n./\nREADME\nrun\n', '../README:{0}\r\n./\r\nREADME:{0}\r\n'],
+	ids=['hashed', 'hs-0', 'names-alone', 'a-folder', 'crlf'])
+def test_a_clean_takes_no_list_that_an_older_hpcp_made_of_dot_dot(tmp_path, typed, cwd, listed):
+	# (`cd x/s; hpcp .. -fl L` by 10.11, and `hpcp x/ -fl L -rme -rf`: x/README was taken for the one of s, and all the others were removed, exit code 0.)
+	_linked(tmp_path, [], ['x/README', 'x/s/README', 'x/s/run', 'x/d/f'])
+	write(tmp_path / 'L', listed.format('0123456789abcdef'))
+	before = names(tmp_path / 'x')
+	rc, output = run([typed.format(top=tmp_path), '-fl', str(tmp_path / 'L'), '-rme', '-rf'], tmp_path / cwd)
+	assert rc == 212 and b'no list that hpcp 10.11 or older made of one' in output and names(tmp_path / 'x') == before, output[-2000:]
 
 
-@pytest.mark.parametrize('typed, cwd', [('foo/docs/..', ''), ('..', 'foo/docs')], ids=['docs/..', '..'])
-@pytest.mark.parametrize('how', [{}, {'append_hash_to_file_list': False}], ids=['hashed', 'names-alone'])
-def test_a_clean_of_dot_dot_by_a_list_of_the_folder_by_its_name_removes_nothing(here, typed, cwd, how):
-	# (An older list of `foo`, or one of names alone: read both ways, foo/README was taken for foo/foo/README, and the other five were removed, exit code 0. 10.11: 212.)
-	for name in ('setup.py', 'README', 'docs/index', 'foo/README', 'foo/main.py', 'foo/__init__.py'):
-		_file(here / 'foo' / name)
-	_store('foo', **how)
-	if not how:
-		_older()
-	before = names(here / 'foo')
-	os.chdir(cwd or '.')
-	assert _clean(typed, str(here / 'L'), **how) == 212 and names(here / 'foo') == before
-
-
-@pytest.mark.parametrize('typed, cwd', [('app/lib/..', ''), ('..', 'app/lib')], ids=['lib/..', '..'])
-def test_a_clean_of_dot_dot_by_an_older_list_of_the_folder_keeps_a_link_that_climbs(here, typed, cwd):
-	# (hpcp 10.10 wrote the link as lib/x/y/share/doc. As that was looked for with `../` before it, the link was removed, exit code 0. 10.11: 212.)
-	_linked(here, [('app/lib/x/y/doc', '../../share/doc')], ['app/lib/f', 'app/share/doc', 'app/top'])
-	write(here / 'L', './\nlib/\nlib/f:\nlib/x/\nlib/x/y/\nlib/x/y/share/doc\nshare/\nshare/doc:\ntop:\n')
-	before = names(here / 'app')
-	_file(here / 'app/extra')
-	os.chdir(cwd or '.')
-	assert _clean(typed, str(here / 'L')) == 0 and names(here / 'app') == before
+def test_a_clean_takes_an_older_list_with_a_link_that_leads_out_of_the_tree(here):
+	# (hpcp 10.10 wrote such a link as `../f`, as it wrote f in a list of names alone of 'x/s/..'.)
+	_linked(here, [('x/out', '../../../f'), ('x/d/out', '../../../../f/')], ['x/f'])
+	write(here / 'L', '../f\n./\nd/\nf:\n')
+	before = names(here / 'x')
+	_file(here / 'x/extra')
+	assert _clean('x/') == 0 and names(here / 'x') == before
 
 
 # ---- a comparison of two trees
@@ -514,15 +506,6 @@ def test_a_folder_that_is_a_source_and_an_exclude_is_compared_as_it_was_copied(t
 
 
 # ---- small: what a script or an older hpcp meets
-
-def test_a_list_of_dot_dot_of_a_folder_with_no_file_in_it_cleans(here):
-	# (`hpcp t/a/.. -fl L -nhfl`, where a holds no file: the clean by that list said that it was made of t/a/../, and ended with 212.)
-	_file(here / 't/f')
-	(here / 't/a').mkdir()
-	_store('t/a/..', append_hash_to_file_list=False)
-	_file(here / 't/new')
-	assert _clean('t/a/..', append_hash_to_file_list=False) == 0 and names(here / 't') == ['a/', 'f']
-
 
 @pytest.mark.skipif(os.name != 'posix' or os.geteuid() == 0, reason='root reads every file')
 @pytest.mark.parametrize('how', [{'single_thread': True}, {'max_workers': 2}], ids=['serial', 'pool'])
@@ -658,14 +641,6 @@ def test_a_name_in_the_form_of_a_second_line_is_kept(here, hashed):
 	write(here / 'L', ''.join(line + '\n' for line in lines))
 	before = names(here / 'app')
 	assert _clean('app/', append_hash_to_file_list=hashed) == 0 and names(here / 'app') == before
-
-
-def test_an_older_list_of_dot_dot_is_read_as_one_whatever_else_it_holds(here):
-	# (10.11's list of a/.. with a link whose target breaks a line: that line was taken for a second one, and the list for a new one. 5 of its 6 entries went, exit code 0.)
-	_linked(here, [('x/zz', 'x\nz/:z\t1\t1')], ['x/f', 'x/g', 'x/h/i', 'x/s/f', 'x/s/k'])
-	write(here / 'L', b'../\n../f:\n../g:\n../h/\n../h/i:\n../zz:x\nz/:z\t1\t1\n./\nf:\nk:\n')
-	before = names(here / 'x')
-	assert _clean('x/s/..') == 0 and names(here / 'x') == before
 
 
 def test_a_clean_keeps_an_extra_link_whose_older_line_is_one_of_the_list(here):

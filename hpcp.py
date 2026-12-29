@@ -15215,13 +15215,13 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 		if len(src_paths) == 1 and not _has_listed(src_paths):
 			_refuse_to_clean_root(src_paths)
 			top = src_paths[0]
-			if os.path.basename(top) == os.pardir:
-				# (A list names what 'a/..' holds as the folder does. One that 10.11 or older made of it has the names as seen from a, '../f' for f, whatever else it holds.
-				# It has none that begins so where the folder holds a alone: without second lines to say that it is newer, what it names as seen from a counts too.)
-				if not any(line.startswith('../') for line in lines):
-					if not any(map(_LIST_TIME_RE.fullmatch, reversed(lines))):
-						file_list_file |= {os.path.relpath(os.path.join(os.path.dirname(top) or os.curdir, name), top) for name in file_list_file}
-					top = os.path.join(top, '')
+			# (hpcp 10.11 and older named what 'a/..' holds as seen from a: f as '../f', a/f as 'f'. Not every list says which way it names, so 'a/..' is cleaned by none.
+			# Nor is another source by a list with a file or a folder named so. A link out of the tree is no such line: 10.10 wrote '../f' for it, without a hash or a slash.)
+			if os.path.basename(top) == os.pardir or any(re.fullmatch(r'\.\./(.*(/|:([0-9a-f]{16}|[0-9a-f]{128})?))?\s*', line.replace(os.sep, '/')) for line in lines if line.startswith('..')):
+				eprint(f"Remove skipped: not removing extra files from {top}: a clean by a stored list takes no source that ends in '..', as rm, and no list that hpcp 10.11 or older "
+					f"made of one. If hpcp 10.12 or newer wrote the list, name the folder itself: {_shell_word(os.path.join(os.path.abspath(top), ''))}. With an older list, "
+					"-cfl and the words that made it name what is extra")
+				raise _Finished("Not removing extra files, exiting")
 			# file_list_file already holds trimmed (relative) paths, so we don't
 			# pass src_paths -- entries are used as-is for the comparison.
 			# (Only a list of hashes and targets has a line that 10.10 and older made of a link that climbs: one of names alone holds no link by its target.)

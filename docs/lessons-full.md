@@ -774,3 +774,9 @@ entries go last, in the same commit as the change:
 - Why we had to change: the writer trimmed strings with the hash behind them, the comparison built its names from a walk of its own. Each knew cases that the other did not, and each such case was a false `A`, `D` or `M` in every comparison, on a tree that had not changed.
 - Original design was wrong because: two pieces of code answered one question, "what is this entry called".
 - Lesson: a record and the reader that it is held against ask one function for the names. Test the pair with every spelling of a source, on a tree that has not changed: the answer has to be nothing.
+
+## 2026-12-29 What removes does not guess how a record reads
+- Changed: a clean by a stored list (`-fl LIST -rme`) takes no source that ends in `..`, as a removal and a move do, nor a list that hpcp 10.11 or older made of one, where a line shows it (212, nothing is removed). 10.11 cleaned `a/..` by a list that it had made with the same words.
+- Why we had to change: 10.12 names what `a/..` holds as the folder does, and older lists name it as seen from `a`. A clean by the wrong reading takes good files for extra. Whether a line begins with `../`, whether a line has the new form, and which names fit more of the tree each told the two apart on most trees, and each was wrong on one more.
+- Original design was wrong because: the names were made right for the comparison, which only reports, and the clean was then given a rule to find out what no list says.
+- Lesson: ask what a wrong guess costs. A comparison may take the likelier reading; a removal needs a list that says what it means, and refuses where it does not. Look first at what the program's other removals refuse already. And run the command that the refusal's message tells the operator to type: here "name the folder itself" alone led to the very loss, by an older list.
