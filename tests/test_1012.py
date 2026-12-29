@@ -130,29 +130,6 @@ def test_times_that_are_whole_seconds(here, monkeypatch, fat):
 	assert found == [[], [] if fat else ['big'], ['big'], ['big', 'small']]
 
 
-def test_a_time_before_1980_says_nothing_of_a_copy_on_a_fat(here, monkeypatch, capsys):
-	# (vfat gives the copy of an older file a time from 1980 on: each such file was named as modified, by a list of its source, where a comparison of two trees names none.)
-	monkeypatch.setattr(hpcp, '_keeps_even_seconds_only', lambda path, dev: True)
-	_file(here / 's/big', b'A' * LARGE, 10**9)
-	_file(here / 's/small', 'x', 10**9)
-	_store('s/')
-	for name in ('s/big', 's/small'):
-		os.utime(str(here / name), ns=(hpcp._FAT_TIME_FLOOR_NS,) * 2)
-	assert _rows('s/') == []
-	assert '1 file(s) above 65536 bytes compared by their last 65536 bytes alone: L has a time before 1980 for them' in capsys.readouterr().out
-	_file(here / 's/big', b'A' * (LARGE - 1) + b'B', hpcp._FAT_TIME_FLOOR_NS)
-	_file(here / 's/small', 'y', hpcp._FAT_TIME_FLOOR_NS)
-	assert _rows('s/') == [('M', 'big'), ('M', 'small')] and 'before 1980' not in capsys.readouterr().out
-
-
-def test_a_file_of_before_1980_written_again_is_named_off_a_fat(here, capsys):
-	# (Of the same size and with the same end: that is what a list holds the time for.)
-	_file(here / 's/big', b'A' * LARGE, 10**9)
-	_store('s/')
-	_file(here / 's/big', b'B' + b'A' * (LARGE - 1), T)
-	assert _rows('s/') == [('M', 'big')] and 'before 1980' not in capsys.readouterr().out
-
-
 def test_without_a_hash_size_and_time_are_compared(here):
 	_file(here / 's/f', 'one')
 	_file(here / 's/g', 'one')

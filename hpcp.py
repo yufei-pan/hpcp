@@ -9740,9 +9740,8 @@ def _said_entries(lines, said, targets, live_keys):
 def _told_by_size_and_time(new_states, new_entries, base_entries, said, paths, full_hash):
 	"""What the second lines of a stored list (said) add to its hashes: (the names in both that differ by their kind, size or time, or whose times are one only as a coarse
 	filesystem keeps them while the hash is not of the whole file: a comparison of two trees reads both to the end then, and the list has an end alone; how many files agree
-	by the hash of their end alone, as an older list has no more; how many of those have a time in the list that the FAT they lie on cannot keep). paths: {name: path} of
-	the live entries."""
-	other, by_end, early = set(), 0, 0
+	by the hash of their end alone, as an older list has no more). paths: {name: path} of the live entries."""
+	other, by_end = set(), 0
 	for name in new_entries.keys() & base_entries.keys():
 		live, now, value, then = decode_state(new_states[name]), new_entries[name], base_entries[name], said.get(name)
 		if live is None or live['type'] not in 'fl':
@@ -9758,22 +9757,15 @@ def _told_by_size_and_time(new_states, new_entries, base_entries, said, paths, f
 		whole = by_hash and (full_hash or live['size'] <= HASH_SIZE)
 		if then:
 			size, mtime_ns = then
-			# (A FAT keeps no time before 1980: the copy there of such a file has a later one, which says nothing, so the hash alone decides.)
-			floored = False
-			if mtime_ns < _FAT_TIME_FLOOR_NS <= live['mtime_ns']:
-				with contextlib.suppress(OSError):
-					floored = _keeps_even_seconds_only(paths[name], os.stat(paths[name]).st_dev)
-			if size != live['size'] or not floored and not _mtimes_agree(mtime_ns, live['mtime_ns']):
+			if size != live['size'] or not _mtimes_agree(mtime_ns, live['mtime_ns']):
 				other.add(name)
-			elif floored:
-				early += by_hash and not whole and value == now
 			elif not whole and mtime_ns != live['mtime_ns']:
 				with contextlib.suppress(OSError):
 					if not _one_time(live['mtime_ns'], mtime_ns, paths[name], os.stat(paths[name]).st_dev):
 						other.add(name)
 		elif by_hash and not whole and value == now:
 			by_end += 1
-	return other, by_end, early
+	return other, by_end
 
 def _rows_from_list_entries(new_entries, base_entries, new_states=None, other=()):
 	"""Rows from -fl style entries; base states are unknown ('?'). other: names that differ though their values do not say so."""
@@ -15299,14 +15291,11 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 	base_entries.pop('./', None)
 	print(f"Number of entries in src: {len(new_entries)}")
 	print(f"Number of entries in {file_list}: {len(base_entries)}")
-	other, by_end, early = _told_by_size_and_time(new_states, new_entries, base_entries, said, new_map, full_hash)
+	other, by_end = _told_by_size_and_time(new_states, new_entries, base_entries, said, new_map, full_hash)
 	del states, lines, said, targets  # (each holds every name again, and the run holds the most in what follows: 1.4 GB for a million files, 1.5 with these)
 	if by_end:
 		print(f'{by_end} file(s) above {HASH_SIZE} bytes compared by their last {HASH_SIZE} bytes alone: {file_list} has no size and time for them '
 			'(hpcp 10.11 and older write none); write it again with -fl')
-	if early:
-		print(f'{early} file(s) above {HASH_SIZE} bytes compared by their last {HASH_SIZE} bytes alone: {file_list} has a time before 1980 for them, '
-			'which the FAT that they lie on cannot keep')
 	report_changes(_rows_from_list_entries(new_entries, base_entries, new_states, other), diff_file_list, tar_diff_file_list)
 
 def _is_filesystem_root(path):
