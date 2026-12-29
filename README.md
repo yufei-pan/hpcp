@@ -21,7 +21,7 @@ hpcp.bat available on github: simple old tk based GUI intended for basic windows
 
 **If you compare a tree with a stored list (`hpcp SRC -fl LIST -cfl`, `-dfl`), write the list again once.** Up to 10.11 a list held nothing of a file but a hash of its last 64 KiB. A file above that size that was written again and still ended in the same 64 KiB (a database, a disk image) was not named, with exit code 0. A list that 10.12 writes holds each file's size and time as well, and a comparison goes by them too, as one of two trees does. An older list is compared as before, and one line on stdout says how many files it knows by their end alone.
 
-If you clean by a list (`-fl LIST -rme`), write it again too, once the tree is as you want it. A new list names each link in it. An older one can keep an extra link with exit code 0: one that was added beside a link with the same target, or whose name and target together give a line of the list.
+If you clean by a list (`-fl LIST -rme`), write it again too, once the tree is as you want it. An older list can keep an extra link that was added beside a listed link with the same target, with exit code 0. A list of either kind can keep one whose name and target together give a line of it ([limitations](docs/limitations.md#a-clean-by-a-stored-list-can-keep-an-extra-link)).
 
 Check your scripts:
 - **A comparison with a new list names more:** a file that was touched, or restored without its time, is modified. A mode or an owner is not in the list. With `-hs 0` size and time are compared, where nothing was.

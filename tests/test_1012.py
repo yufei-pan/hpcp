@@ -419,13 +419,51 @@ def test_a_line_shows_while_files_are_read(here, monkeypatch, workers):
 
 # ---- a clean: which links are extra, and whose links it goes by
 
-def test_a_clean_removes_an_extra_link_that_an_older_list_would_have_held(here):
-	# (hpcp 10.10 wrote this link as `own:`, the line of a file here: a clean kept it, with exit code 0. A list with second lines is newer.)
+def test_a_clean_goes_by_the_first_lines_of_a_list(here):
+	# (An entry whose first line was taken out by hand is in the list no more: a comparison named it as added, and a clean kept it, by its second line, with exit code 0.)
+	for name in ('keep', 'gone', 'd/gone', 'd/two\nlines', 'd/:tab\tin'):
+		_file(here / 's' / name)
+	_store('s/')
+	(here / 'L').write_bytes(b''.join(line for line in (here / 'L').read_bytes().splitlines(True) if not line.startswith((b'gone:', b'd/gone:'))))
+	assert _rows('s/') == [('A', 'd/gone'), ('A', 'gone')]
+	assert _clean('s/') == 0 and names(here / 's') == ['d/:tab\tin', 'd/two\nlines', 'keep']
+
+
+def test_a_clean_by_an_older_and_a_new_list_joined_keeps_a_link_that_climbs(here):
+	# (hpcp 10.10 wrote the link as a/x/share/doc. As one line of the list had size and time, the older part was not asked, and the link was removed, exit code 0.)
+	_linked(here, [('app/a/x/doc', '../../share/doc'), ('app/b/new', '../share/doc')], ['app/a/x/so', 'app/share/doc', 'app/b/f'])
+	os.chdir('app')
+	_store('b', '../L')
+	os.chdir('..')
+	write(here / 'L', b'a/\na/x/\na/x/share/doc\na/x/so:\nshare/\nshare/doc:\n' + (here / 'L').read_bytes())
+	os.symlink('../share/doc', 'app/b/extra')
+	assert _clean('app/') == 0 and names(here / 'app') == ['a/x/doc', 'a/x/so', 'b/f', 'b/new', 'share/doc']
+
+
+@pytest.mark.parametrize('hashed', [True, False], ids=['hashed', 'names-alone'])
+def test_a_name_in_the_form_of_a_second_line_is_kept(here, hashed):
+	# (10.11 lists such a name as any other. It was taken for a second line: the clean by that very list removed the file, exit code 0, and took an older list for a new one.)
+	odd = ['u/:b\t1\t2', 'u/:b\t1\t2\t3', 'u/:b\t1\t2\tz']
+	_linked(here, [('app/a/x/doc', '../../share/doc')], ['app/share/doc', 'app/a/x/so'] + ['app/' + name for name in odd])
+	link, tail = ('a/x/share/doc', ':') if hashed else ('a/x/doc', '')  # (10.10's line of that link: it lost its name)
+	lines = ['a/', 'a/x/', link, 'a/x/so' + tail, 'share/', 'share/doc' + tail, 'u/'] + [name + tail for name in odd]
+	write(here / 'L', ''.join(line + '\n' for line in lines))
+	before = names(here / 'app')
+	assert _clean('app/', append_hash_to_file_list=hashed) == 0 and names(here / 'app') == before
+
+
+def test_an_older_list_of_dot_dot_is_read_as_one_whatever_else_it_holds(here):
+	# (10.11's list of a/.. with a link whose target breaks a line: that line was taken for a second one, and the list for a new one. 5 of its 6 entries went, exit code 0.)
+	_linked(here, [('x/zz', 'x\nz/:z\t1\t1')], ['x/f', 'x/g', 'x/h/i', 'x/s/f', 'x/s/k'])
+	write(here / 'L', b'../\n../f:\n../g:\n../h/\n../h/i:\n../zz:x\nz/:z\t1\t1\n./\nf:\nk:\n')
+	before = names(here / 'x')
+	assert _clean('x/s/..') == 0 and names(here / 'x') == before
+
+
+def test_a_clean_keeps_an_extra_link_whose_older_line_is_one_of_the_list(here):
+	# (What the line of a link could be is asked of every list: nothing in one says for sure which hpcp wrote a line of it.)
 	_file(here / 's/own')
 	_store('s/', hash_size=0)
-	os.symlink('gone/../own:', str(here / 's/new'))
-	assert _clean('s/') == 0 and names(here / 's') == ['own']
-	_older()
 	os.symlink('gone/../own:', str(here / 's/new'))
 	assert _clean('s/') == 0 and names(here / 's') == ['new', 'own']
 

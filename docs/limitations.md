@@ -434,6 +434,12 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Why:** the move removes the outer source, the link `src/lb` in it, and does not reach the inner source's files from there.
 - **Revisit when:** 10.12.
 
+### A clean by a stored list can keep an extra link
+- **Kind:** deferred.
+- **What the operator sees:** `hpcp SRC -fl LIST -rme` leaves a link that the list does not hold, with exit code 0: one whose name and target together give a line of the list (`a:b -> c` added where the list holds `a -> b:c`; `gone/../own:` where it holds a file `own` and was made with `-hs 0`). With a list that 10.10 or older wrote, a link added or renamed since beside a listed link with the same target is one. A comparison with a list that 10.12 wrote (`-cfl`) names it. Way out: compare with such a list, or remove the link by its name.
+- **Why:** a list that an older hpcp wrote can hold a link under a line that does not name it, so a clean that finds such a line keeps the link. Nothing in a list says for sure which hpcp wrote a line of it, so every list is asked.
+- **Revisit when:** 10.13.
+
 ### A link typed with a slash that is led elsewhere while the run goes
 - **Kind:** known limitation.
 - **What the operator sees:** `hpcp current/ -d backup/` while a deploy leads `current` to another release: hpcp names it and ends with 190 (212 for a mirror, nothing removed). Until a second run the copy can lack files; on a Mac it can hold files of both releases. Way out: run it again.

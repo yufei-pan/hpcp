@@ -15187,19 +15187,24 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 			# Nothing is known of what belongs: every file would be extra.
 			eprint(f"File list not found: {file_list} does not exist, not removing extra files")
 			raise _Finished("Not removing extra files, exiting")
-		lines, said, _ = _split_list(_read_list_entries(file_list, stored=True)[0])
-		file_list_file = _stored_names(lines).union(said)
+		lines = _read_list_entries(file_list, stored=True)[0]
+		said = _split_list(lines)[1]
+		# (The names are those of all the lines, as ever. A second line spells a name that its first line may spell otherwise, with a tab or a line break: it counts
+		# only where that first line is there, so that an entry whose first line was taken out is in the list no more.)
+		file_list_file = _stored_names(lines)
+		file_list_file = file_list_file.union([name for name in said if name not in file_list_file and _first_line_name(name) in file_list_file])
 		# Not with a source from a list: the stored names keep the list's tree, and this comparison would take them all for
 		# extra.
 		if len(src_paths) == 1 and not _has_listed(src_paths):
 			_refuse_to_clean_root(src_paths)
 			top = src_paths[0]
 			if os.path.basename(top) == os.pardir:
-				# (A list names what 'a/..' holds as the folder does. One that 10.11 or older made of it has the names as seen from a, '../f' for f; where neither second lines nor
-				# a '../' say which it is, both count.)
-				if said:
+				# (A list names what 'a/..' holds as the folder does. One that 10.11 or older made of it has the names as seen from a, '../f' for f, the folder above among
+				# them, whatever else it holds. Where neither such a line nor second lines say which it is, both count.)
+				older = any(line.startswith('../') for line in lines)
+				if said and not older:
 					top = os.path.join(top, '')
-				elif not any(line.startswith('../') for line in lines):
+				elif not older:
 					file_list_file |= {os.path.relpath(os.path.join(top, name), os.path.dirname(top) or os.curdir) for name in file_list_file}
 			if os.name == 'posix' and os.path.isdir(top) and os.path.islink(os.path.abspath(top)) and not os.path.islink(top):
 				# (A link with a slash behind it: what the folder that it leads to holds is cleaned.)
@@ -15210,10 +15215,9 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 					raise _Finished("Not removing extra files, exiting")
 			# file_list_file already holds trimmed (relative) paths, so we don't
 			# pass src_paths -- entries are used as-is for the comparison.
-			# (Only a list of hashes and targets has a line that 10.10 and older made of a link that climbs: one of names alone holds no link by its target. One with second
-			# lines is newer: it names its links.)
+			# (Only a list of hashes and targets has a line that 10.10 and older made of a link that climbs: one of names alone holds no link by its target.)
 			remove_extra_files(file_list_file, [top], max_workers, verbose, files_per_job, single_thread, exclude=exclude, parallel_file_listing=parallel_file_listing,
-				remove_force=remove_force, list_lines=frozenset(lines) if not said and (append_hash or any(':' in line for line in lines)) else frozenset())
+				remove_force=remove_force, list_lines=frozenset(lines) if append_hash or any(':' in line for line in lines) else frozenset())
 			print('-' * 80)
 		else:
 			print("Currently only supports removing extra files for a single src_path, given as an argument, when using file_list")
