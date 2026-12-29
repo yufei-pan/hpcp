@@ -196,3 +196,27 @@ def test_a_file_that_two_sources_bring_to_one_place_gives_way_to_a_later_source(
 	got = hpcp._settle_destinations([str(tmp_path / 'a/r'), str(tmp_path / 'a') + '/', str(tmp_path / 'b') + '/'], [str(tmp_path / 'out') + '/'], max_workers=1)
 	files = {str(tmp_path / 'a/r' / str(n)) for n in range(4)}
 	assert list(got[0].values()) == [files, files] and got[1] == 4
+
+
+# ---- destinations that lie in one another: every file that a later source replaced counts, as in 10.12
+
+@pytest.mark.parametrize('how', [['-s'], ['-j', '4'], ['-s', '-co']], ids=['plain', 'pool', 'co'])
+def test_a_move_onto_a_disk_in_another_destination_keeps_what_was_replaced_there(tmp_path, how):
+	# (out/ is short of room, so b/f went to out/r/f, where a/'s r/f went after it: files of one size and one time. b/f was removed, and held nowhere.)
+	_linked(tmp_path, [], ['a/r/f', 'b/f', 'out/r/old'])
+	for name in ('a/r/f', 'b/f'):
+		(tmp_path / name).write_text('%-9s' % name)
+		os.utime(str(tmp_path / name), (10**9, 10**9))
+	rc, output = _pooled(['a/r/', 'b/', 'a/', '-d', 'out/', '-d', 'out/r/', '-rm', '-rf'] + how, tmp_path,
+		first='hpcp.get_free_space_bytes = lambda path: 0 if path.endswith("/out") else 1 << 40')
+	held = {(tmp_path / name).read_text() for name in ('a/r/f', 'b/f', 'out/f', 'out/r/f', 'out/r/r/f') if (tmp_path / name).exists()}
+	assert rc == 212 and held == {'a/r/f    ', 'b/f      '}, output[-2000:]
+
+
+@pytest.mark.parametrize('how', [['-s'], ['-j', '4']], ids=['serial', 'pool'])
+def test_a_move_with_one_destination_in_another_keeps_every_source(tmp_path, how):
+	# (It ended 213 after a part of the sources was removed; 10.12 ends 212 and removes nothing.)
+	files = ['app/r2/f', 'app/top', 'b/f', 'b/g']
+	_linked(tmp_path, [], files)
+	rc, output = run(['app/r2/', 'app/', 'b/', '-d', 'out/', '-d', 'out/r2/', '-rm', '-rf'] + how, tmp_path)
+	assert rc == 212 and b'every source stays' in output and all((tmp_path / name).is_file() for name in files), output[-2000:]

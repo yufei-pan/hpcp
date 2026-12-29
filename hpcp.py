@@ -17895,8 +17895,10 @@ def _settle_destinations(src_paths, dests, dest_image=None, directory_only=False
 			if not any(alike(path, job, list(zip(first_landings, landings))) for _, first_landings in firsts):
 				for index, key in enumerate(buckets):
 					kept.setdefault((index, key), []).append((order, landings))
-	# (A source that lies in another one, or is given twice, has its files at both places.)
-	return dropped, replaced, in_place, len(beaten.difference(held[0] for held in holders.values()))
+	# (A source that lies in another one, or is given twice, has its files at both places. Not where destinations lie in one another: what another source writes
+	# into the inner one can take that other place, so a file that was replaced is lost there, as far as this can tell.)
+	lost = replaced if any(_roots_overlap(job[4]) for job in jobs) else len(beaten.difference(held[0] for held in holders.values()))
+	return dropped, replaced, in_place, lost
 
 def _links_of_inner_sources(sym_links, src_paths, dests, dest_image, dropped, exclude):
 	"""[(link, its places)] where a source lies in another (hpcp src/a src -d out/) or is given twice: each of the two gives a link its place, and sym_links ({link: its places}) holds one of them."""
