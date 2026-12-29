@@ -86,6 +86,17 @@ def test_what_an_exclude_leaves_out_of_a_way_that_goes_up_again_is_no_error(tmp_
 	assert not os.path.exists(str(tmp_path / 'out/app/l')) and os.readlink(str(tmp_path / 'out/app/l2')) == 'l'
 
 
+@pytest.mark.parametrize('text', ['../old/../shared/x', '../shared/x/', 'a/../m'], ids=['a-folder-that-is-gone', 'a-slash-behind-a-file', 'through-a-file'])
+@pytest.mark.parametrize('move', [[], ['-rm', '-rf'], ['-rme', '-rf']], ids=['copy', 'move', 'mirror'])
+def test_a_link_that_leads_nowhere_at_the_source_either_is_no_error(tmp_path, move, text):
+	# (By its text it leads to a file that is there, and that comes; the kernel finds nothing, in the source or in the copy. It was named, 162 or 212 at each run; 10.10 ended 0.)
+	_linked(tmp_path, [('src/app/l', text)], ['src/app/a', 'src/app/m', 'src/shared/x', 'out/app/extra'])
+	assert not os.path.exists(str(tmp_path / 'src/app/l'))
+	rc, output = run(['src/app', '-d', 'out/', '-lt'] + move, tmp_path)
+	assert rc == 0 and b'Failed' not in output and os.readlink(str(tmp_path / 'out/app/l')) == text, output[-2000:]
+	assert os.path.exists(str(tmp_path / 'src/app')) is ('-rm' not in move) and os.path.exists(str(tmp_path / 'out/app/extra')) is ('-rme' not in move)
+
+
 def test_a_link_three_deep_to_what_is_left_out_is_no_error(tmp_path):
 	# (Asked in the order in which the links were made, the first was asked before the second, which a linked folder had brought: 162.)
 	_linked(tmp_path, [('src/app/l', '../ext/b'), ('src/ext/b', '../ext2/c'), ('src/ext2/c', '../app/releases')], ['src/app/a', 'src/app/releases/x'])

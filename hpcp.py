@@ -4054,8 +4054,9 @@ Skipping...""")
 		print(f"\nNested Symbolic Links:   {len(nestedSymLinks)}")
 		tracked_targets |= create_sym_links(nestedSymLinks,exclude=exclude,link_tracking=link_tracking,link_dirs=link_dirs,_tracked=_tracked,
 			dir_records=dir_records,_placed=_placed,_asked=_asked)
-	# (Looked at last: a link made since, one of a linked folder too, may have brought it, or a folder have taken the place of a link on the way.)
-	dead = [entry for entry in _asked if entry[1] is not None and not any(map(os.path.exists, entry[3]))] if last else []
+	# (Looked at last: a link made since, one of a linked folder too, may have brought it, or a folder have taken the place of a link on the way. One that leads
+	# nowhere at the source either, `old/../x` without old or `x/` of a file, is as it was.)
+	dead = [entry for entry in _asked if entry[1] is not None and not any(map(os.path.exists, entry[3])) and os.path.exists(entry[0])] if last else []
 	left_out = {src for src, target, _, _ in _asked if target is None}  # (links that lead to what an exclude leaves out, and those that lead through them: no error)
 	if exclude:
 		left_out.update(entry[0] for entry in dead if _excluded_on_the_way(entry[0], exclude))
