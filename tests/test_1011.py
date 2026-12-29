@@ -10,6 +10,7 @@ import hpcp
 import links_oracle
 from test_1006_names import names
 from test_1010x import SEEDS, _linked
+from test_990 import _a_socket, _cli_as_macos_takes_a_socket
 from test_landings import run, write
 
 pytestmark = pytest.mark.skipif(os.name != 'posix', reason='POSIX')
@@ -200,6 +201,30 @@ def test_an_exclude_of_all_that_a_linked_folder_holds_is_no_error(tmp_path, move
 	_linked(tmp_path, [('src/app/current', '../shared')], ['src/shared/new', 'src/app/a'])
 	rc, output = run(['src/app', '-d', 'out/', '-lt', '-e', str(tmp_path / 'src/shared/*')] + move, tmp_path)
 	assert rc == 0 and names(tmp_path / 'out') == ['app/a', 'app/current', 'shared/'] and (tmp_path / 'out/app/current').is_dir(), output[-2000:]
+
+
+# macOS's cp copies no socket ("cp: X is a socket (not copied)", exit 0).
+_CP_AS_ON_A_MAC_WITH_A_SOCKET = '''#!/bin/sh
+for last; do from=$to; to=$last; done
+[ -S "$from" ] && exit 0
+exec /bin/cp "$@"
+'''
+
+
+@pytest.mark.parametrize('move', [[], ['-rme', '-rf']], ids=['copy', 'mirror'])
+def test_a_link_that_leads_to_a_socket_is_no_error_where_cp_copies_none(tmp_path, exec_dir, monkeypatch, move):
+	# (With -lt it was named at every run, 162, 212 with -rme, where 10.10 ended with 0: the copy cannot have what it leads to.)
+	if sys.platform != 'darwin':  # (there its own cp does this)
+		write(exec_dir / 'cp', _CP_AS_ON_A_MAC_WITH_A_SOCKET)
+		os.chmod(str(exec_dir / 'cp'), 0o755)
+		monkeypatch.setenv('CP_PATH', str(exec_dir / 'cp'))
+	_linked(tmp_path, [('src/app/conf', '../run/s'), ('src/app/other', 'conf')], ['src/app/a', 'src/run/f'])
+	monkeypatch.chdir(tmp_path / 'src/run')  # (a socket's address holds about 100 bytes: bound by a short name)
+	_a_socket('s')
+	for _ in range(2):
+		rc, output = _cli_as_macos_takes_a_socket(['src/app', '-d', 'out/', '-lt'] + move, tmp_path)
+		assert rc == 0 and 'Failed to bring' not in output, output[-2000:]
+	assert os.readlink(str(tmp_path / 'out/app/conf')) == '../run/s' and not os.path.lexists(str(tmp_path / 'out/run/s'))
 
 
 # ---- a source that is a link to a folder, with a slash behind it
