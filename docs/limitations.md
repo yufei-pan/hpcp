@@ -440,6 +440,13 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Why:** the move removes the outer source, the link `src/lb` in it, and does not reach the inner source's files from there.
 - **Revisit when:** 10.13.
 
+### A clean by a list that hpcp 10.11 or older made of `..` can remove good files
+- **Kind:** known limitation.
+- **What the operator sees:** `cd x/s && hpcp .. -fl LIST` with 10.11 or older, where `x` holds no other folder than `s`, and then `hpcp x/ -fl LIST -rme -rf`: files of `x` that are in the list can be removed, with exit code 0: where a name of the list is also a name as seen from `x` (`s/s/f` beside `s/f`; with a list of names alone, a file of one name in both `x` and `s`). With no such name nothing is removed (212). As in every version. Where a line shows how such a list was made, nothing is removed either: each one made of `x/s/..`, and one of `..` where `x` holds another folder, or a file and the list has hashes. Compared by the folder's own name, such a list shows files as added and as deleted that are there. Way out: compare with the words that made the list (`-cfl`), remove what is extra by its name, and write the list again; where `x` holds `s` alone and `s` holds a folder `s`, that comparison misreads the list too, so compare with `x/s/` there.
+- **Why:** such a list names what `x/s` holds without its folder, and no line of it says so.
+- **Revisit when:** somebody is hit by it.
+- **Approved:** 2026-12-29, chief's decision C1813 (not the user's words). The user did not ask for it. To undo: "refuse every clean by a list older than 10.12".
+
 ### A clean by a stored list can keep an extra link
 - **Kind:** known limitation.
 - **What the operator sees:** `hpcp SRC -fl LIST -rme` leaves a link that the list does not hold, with exit code 0: one whose name and target together give a line of the list (`a:b -> c` added where the list holds `a -> b:c`; a link to `gone/../own:` where it holds a file `own` and was made with `-hs 0`). With a list that 10.10 or older wrote, a link added or renamed since beside a listed link with the same target, where that climbs, is one. A comparison with a list that 10.12 wrote (`-cfl`) names it. Way out: compare with such a list, or remove the link by its name.
