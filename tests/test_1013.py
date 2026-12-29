@@ -88,6 +88,16 @@ def test_a_few_large_files_are_copied_side_by_side(tmp_path, kind, number, size,
 	assert [os.path.getsize(str(tmp_path / 'out/src' / name)) for name in names(tmp_path / 'out/src')] == [size << 20] * number
 
 
+def test_a_chain_of_links_to_a_file_waits_with_the_file(tmp_path):
+	# (libx.so -> libx.so.1 -> ../lib/libx.so.1, the usual form of libraries: each second link found its target waiting and had it copied alone, and no pool started.)
+	_linked(tmp_path, [(name, to) for n in range(5) for name, to in (('app/x%d.so.1' % n, '../lib/x%d.so.1' % n), ('app/x%d.so' % n, 'x%d.so.1' % n))],
+		['lib/x%d.so.1' % n for n in range(5)] + ['app/own'])
+	count = 'hpcp.pools, pool = [], hpcp._copy_pool; hpcp._copy_pool = lambda workers: hpcp.pools.append(workers) or pool(workers); import atexit; atexit.register(lambda pid=hpcp.os.getpid(): pid == hpcp.os.getpid() and print("POOLS", hpcp.pools))'
+	rc, output = _pooled(['app', '-d', 'out/', '-lt', '-j', '4'], tmp_path, first='hpcp._POOL_FROM = 0; ' + count)
+	assert rc == 0 and b'POOLS [4, 4]' in output, output[-2000:]
+	assert [(tmp_path / 'out/app' / ('x%d.so' % n)).read_text() for n in range(5)] == ['lib/x%d.so.1' % n for n in range(5)]
+
+
 def test_a_folder_of_small_files_gets_a_pool_by_its_files(tmp_path):
 	# (A worker for each of 80 small files where -j is large: the folders were copied more slowly than one at a time, for the time the workers take to start.)
 	_linked(tmp_path, [('app/all', '../src')], ['app/own'] + ['src/%d' % n for n in range(80)])
