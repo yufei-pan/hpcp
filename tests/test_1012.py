@@ -4,6 +4,7 @@ import random
 import shutil
 import stat
 import subprocess
+import sys
 
 import pytest
 
@@ -375,6 +376,24 @@ def test_the_other_spelling_of_a_folder_that_holds_itself_removes_nothing(here, 
 	before = names(here / 'w')
 	_clean(used)
 	assert names(here / 'w') == before
+
+
+@pytest.mark.parametrize('listed, held', [('caf\u00e9', 'cafe\u0301'), ('README', 'readme')], ids=['composed', 'case'])
+def test_a_clean_on_a_mac_keeps_a_file_that_the_volume_names_in_another_spelling(here, monkeypatch, listed, held):
+	# (FAT and HFS+ keep a composed letter decomposed, and a file that was there keeps its case: the clean by the source's list took the copy's file for extra.)
+	_file(here / 's/d' / listed)
+	_file(here / 's/plain')
+	_store('s/')
+	_file(here / 'copy/d' / held)
+	_file(here / 'copy/plain')
+	_file(here / 'copy/extra')
+	real = os.path.lexists
+	def volume(path):  # (a Mac's volume: one file for both forms of a name, and both cases)
+		folder, name = os.path.split(str(path))
+		return real(path) or real(folder or '.') and any(hpcp._folded(other) == hpcp._folded(name) for other in os.listdir(folder or '.'))
+	monkeypatch.setattr(os.path, 'lexists', volume)
+	monkeypatch.setattr(sys, 'platform', 'darwin')
+	assert _clean('copy/') == 0 and names(here / 'copy') == ['d/' + held, 'plain']
 
 
 # ---- a source by every spelling

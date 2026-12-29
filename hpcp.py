@@ -14373,6 +14373,11 @@ def remove_extra_files(total_file_list, dests,max_workers,verbose,files_per_job,
 				dest_base = os.path.dirname(dest) or os.curdir
 				not_comparable = 0
 				known = dest_trimmed & src_entries
+				# (A Mac takes both of Unicode's forms of a name, and both cases, for one; its FAT and HFS+ keep a composed letter decomposed. So, as a mirror
+				# does, the volume is asked for the list's names that the listing lacks, and what it answers is that file in another spelling.)
+				if sys.platform == 'darwin' and known != dest_trimmed:
+					there = {_folded(name) for name in src_entries - dest_trimmed if not name.endswith('/') and os.path.lexists(os.path.join(dest_base, name))}
+					known.update(file for file in dest_trimmed - known if _folded(file) in there)
 				if dest_trimmed and not known:
 					# As a missing list: nothing is known of what belongs here.
 					eprint(f"Remove skipped: the stored list matches nothing in {dest}: not removing extra files from it")
