@@ -73,17 +73,6 @@ def test_format_exclude_missing_file_is_skipped(hpcp_mod, reset_hpcp_globals, tm
 	assert '*/cache' in got
 
 
-def test_get_file_list_append_hash(tmp_tree, hpcp_mod, reset_hpcp_globals):
-	tmp_tree.add_file('a.txt', 'payload')
-	files, _, _, _ = hpcp_mod.get_file_list(
-		str(tmp_tree.src),
-		append_hash=True,
-		parallel_file_listing=False,
-		drop_cache=True,
-	)
-	assert any(':' in str(f) for f in files)
-
-
 def test_trim_paths_relative(hpcp_mod):
 	base = '/home/user/project/main.py'
 	got = hpcp_mod.trim_paths({'/home/user/project/file1.py', '/home/user/project/file2.py'}, base)
@@ -128,14 +117,17 @@ def test_unreadable_directory_is_recorded_and_the_rest_listed(tmp_tree, hpcp_mod
 def test_unreadable_file_hash_is_recorded_and_its_name_listed(tmp_tree, hpcp_mod, reset_hpcp_globals, monkeypatch):
 	tmp_tree.add_file('a.txt', 'A')
 	denied = tmp_tree.add_file('b.txt', 'B')
-	real = hpcp_mod.hash_file
+	real = hpcp_mod.hash_file.__wrapped__
 	def hash_file(path, *args, **kwargs):
 		if path == denied:
 			raise PermissionError(13, 'Permission denied', path)
 		return real(path, *args, **kwargs)
+	hash_file.__wrapped__ = hash_file
 	monkeypatch.setattr(hpcp_mod, 'hash_file', hash_file)
-	files, _, _, _ = hpcp_mod.get_file_list(str(tmp_tree.src), append_hash=True, parallel_file_listing=False, drop_cache=True)
-	assert sorted(os.path.basename(entry.rpartition(':')[0]) for entry in files) == ['a.txt', 'b.txt'] and denied + ':' in files
+	stored = tmp_tree.root / 'list'
+	hpcp_mod.store_file_list(str(stored), [str(tmp_tree.src) + os.sep], single_thread=True)
+	lines = stored.read_text().splitlines()
+	assert lines[0] == './' and lines[1].startswith('a.txt:') and len(lines[1]) > 20 and lines[2] == 'b.txt:'
 	assert [error.partition(':')[0] for error in hpcp_mod.ERRORS] == ['Listing error']
 
 

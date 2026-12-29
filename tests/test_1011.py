@@ -8,7 +8,7 @@ import pytest
 
 import hpcp
 import links_oracle
-from test_1006_names import names
+from test_1006_names import first_lines, names
 from test_1010x import SEEDS, _linked
 from test_990 import _a_socket, _cli_as_macos_takes_a_socket
 from test_landings import run, write
@@ -571,12 +571,16 @@ def test_an_exclude_leaves_a_link_out_of_the_source_that_it_fits(tmp_path):
 
 @pytest.mark.parametrize('source', ['x/src/s/..', '..', 'x/src/s/../..'])
 def test_a_stored_list_of_a_folder_above_is_read_as_what_the_folder_holds(tmp_path, source):
-	# (It names '../f' for f: all was shown as added and as deleted.)
+	# (That of hpcp 10.11 and older names '../f' for f, as seen from s: all was shown as added and as deleted.)
 	_linked(tmp_path, [('x/src/s/l', '../g'), ('x/src/m', 's/f:x')], ['x/src/s/f', 'x/src/g', 'x/src/s/in/h', 'x/gone'])
 	cwd = tmp_path / 'x/src/s' if source == '..' else tmp_path
 	top = 'src/' if source.endswith('../..') else ''
 	lst = str(tmp_path / 'LIST')
-	assert run([source, '-fl', lst], cwd)[0] == 0 and '../' in open(lst).read()
+	assert run([source, '-fl', lst], cwd)[0] == 0
+	seen_from = 'src' if top else 's'
+	older = [os.path.relpath(name, seen_from) + ('/' if name.endswith('/') else '') + colon + value for name, colon, value in (line.partition(':') for line in first_lines(lst))]
+	assert './' in older and any(line.startswith('../') for line in older)
+	write(lst, '\n'.join(older) + '\n')
 	os.unlink(str(tmp_path / 'x/src/m'))
 	os.symlink('s', str(tmp_path / 'x/src/m'))
 	os.unlink(str(tmp_path / 'x/src/s/in/h'))
@@ -918,6 +922,6 @@ def test_a_stored_list_names_each_link_and_writes_every_other_line_as_before(tmp
 	lost = {b'app/lib/x/own', b'app/lib/x/share/doc/x', b'app/lib/x/share/doc/x/f', b'app/lib/x/x', b'app/out'}
 	named = {b'app/lib/x/doc:../../share/doc/x', b'app/lib/x/y/up3:../../../share/doc/x/f', b'app/lib/x/y/z/up4:../../../../share/doc/x/f', b'app/lib/x/a:b:../../share/doc/x/f',
 		b'app/lib/x/mid:y/../own', b'app/lib/x/abs2:/nowhere/../../x', b'app/lib/far:../../../out'}
-	assert sorted((tmp_path / 'L').read_bytes().split(b'\n')) == sorted((set(_LIST_OF_10_10.split(b'\n')) - lost) | named)
+	assert sorted(map(os.fsencode, first_lines(tmp_path / 'L'))) == sorted((set(_LIST_OF_10_10.split(b'\n')[:-1]) - lost) | named)
 	rc, output = run(['app', '-fl', 'L', '-cfl', '-hs', '0'], tmp_path)
 	assert rc == 0 and b'Added (in src, not in dest) count: 0' in output and b'Deleted (in dest, not in src) count: 0' in output, output[-2000:]

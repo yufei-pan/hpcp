@@ -310,7 +310,7 @@ def test_996_a_pfl_listing_counts_a_wide_folder_while_its_job_lists_it(tmp_path,
 		# (100 + 150) lies between small's whole count and the tree's.
 		holds = {str(small): (50, small_held, small_go), str(wide): (150, wide_held, wide_go)}
 		listed = dict.fromkeys(holds, 0)
-		real_repr = hpcp.get_file_repr
+		real_size = hpcp.get_file_size
 		def held(path, *args):
 			folder = os.path.dirname(path)
 			if folder in holds:
@@ -322,8 +322,8 @@ def test_996_a_pfl_listing_counts_a_wide_folder_while_its_job_lists_it(tmp_path,
 					# at the steps it checks instead of hanging.
 					go.wait(10)
 				listed[folder] += 1
-			return real_repr(path, *args)
-		monkeypatch.setattr(hpcp, 'get_file_repr', held)
+			return real_size(path, *args)
+		monkeypatch.setattr(hpcp, 'get_file_size', held)
 		taken = set()
 		real_result = hpcp._task_result
 		def result(*args, **kwargs):

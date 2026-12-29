@@ -2,6 +2,7 @@
 that removes (-rm, -rf, -rme) and a destination take every word as it is written, and what follows '--' is a path. Each test
 fails on 10.05 unless it says it guards what 10.05 already does.'''
 import os
+import re
 import subprocess
 import sys
 
@@ -13,6 +14,12 @@ from test_landings import HPCP, _start_methods, run, write
 pytestmark = pytest.mark.skipif(os.name != 'posix', reason='names with *, ? and ~, and symlinks')
 utf8_names = pytest.mark.skipif(sys.getfilesystemencoding().lower().replace('-', '') != 'utf8',
 	reason='needs a UTF-8 filesystem encoding for its own non-ASCII names')
+
+
+def first_lines(path):
+	'''The lines of a stored list that every hpcp writes, without those that give size and time (since 10.12).'''
+	with open(str(path), encoding='utf-8', errors='surrogateescape', newline='\n') as f:
+		return [line for line in f.read().split('\n')[:-1] if not re.match(r'[^/]*/:[^\t]+\t[0-9-]+\t[0-9-]+(\t|$)', line)]
 
 
 def names(root):
@@ -289,7 +296,7 @@ def test_a_path_from_the_root_has_one_spelling_on_both_sides(tmp_path, step, bas
 	rc, output = run(words + exclude, tmp_path, stdin=stdin)
 	assert rc == 0, output
 	if step == 'list':
-		assert [line for line in (tmp_path / 'NEW').read_text().splitlines() if not line.endswith('/')] == ['a:', 'extra:'], output
+		assert [line for line in first_lines(tmp_path / 'NEW') if not line.endswith('/')] == ['a:', 'extra:'], output
 	elif step.startswith('copy'):
 		assert [os.path.basename(name) for name in names(tmp_path / 'copy')] == ['a', 'extra'], output
 	else:
@@ -453,7 +460,7 @@ def test_a_pattern_of_a_general_list_is_held_against_names_as_they_are_written(t
 	assert rc == 0, output
 	assert names(tmp_path / 'mnt' / 'home' / 'u' / 'proj') == ([] if step in ('move', 'removal') else ['a', 'sub/b'])
 	if step == 'list':
-		assert [line for line in (tmp_path / 'list').read_text().splitlines() if not line.endswith('/')] == ['a:', 'sub/b:']
+		assert [line for line in first_lines(tmp_path / 'list') if not line.endswith('/')] == ['a:', 'sub/b:']
 	elif step != 'removal':
 		assert {name: (tmp_path / dest / name).read_text() for name in names(dest)} == {'a': 'new', 'sub/b': 'new'}, output
 
@@ -465,7 +472,7 @@ def test_a_pattern_from_the_root_says_nothing_of_a_relative_name_as_a_whole(tmp_
 	write(tmp_path / 'mnt' / 'pool' / 'backup' / 'old' / 'x')
 	pattern = pattern.replace('%s', str(tmp_path))
 	rc, output = run(['pool/backup/', '-fl', '../list', '-hs', '0', '-e', pattern], tmp_path / 'mnt')
-	assert rc == 0 and (tmp_path / 'list').read_text().splitlines() == ['./', 'old/', 'old/x:'], output
+	assert rc == 0 and first_lines(tmp_path / 'list') == ['./', 'old/', 'old/x:'], output
 	rc, output = run([str(tmp_path / 'src') + '/', '-d', 'pool/backup/', '-rme', '-rf', '-e', pattern], tmp_path / 'mnt')
 	assert rc == 0 and names(tmp_path / 'mnt') == ['pool/backup/a'] and b'Destination path excluded' not in output, output
 
@@ -483,7 +490,7 @@ def test_a_path_to_a_link_is_the_link_in_every_step(tmp_path, step, pattern):
 	rc, output = run((args[step] if step in args else REMOVALS[REMOVAL_IDS.index(step)] + ['app']) + ['-e', pattern.replace('%s', str(tmp_path))], tmp_path)
 	assert rc == 0, output
 	if step == 'list':
-		assert [line for line in (tmp_path / 'list').read_text().splitlines() if not line.endswith('/')] == ['v2/old:', 'v3/new:']
+		assert [line for line in first_lines(tmp_path / 'list') if not line.endswith('/')] == ['v2/old:', 'v3/new:']
 	assert names(tmp_path / 'app') == (['now', 'v2/old', 'v3/new'] if step in ('list', 'copy', 'mirror') else ['now'])
 	assert names(tmp_path / 'out') == ['extra'] * (step != 'mirror') + ['now'] + ['v2/old', 'v3/new'] * (step in args and step != 'list')
 	assert os.readlink(str(tmp_path / 'out' / 'now')) == 'v2'
@@ -611,7 +618,7 @@ def test_a_stored_list_leaves_out_what_an_exclude_names(tmp_path, pattern, liste
 	source, stdin = ([], b'./src\n') if listed else (['src'], None)
 	rc, output = run(source + ['-fl', 'list', '-hs', '0', '-e', pattern.replace('%s', str(tmp_path))], tmp_path, stdin=stdin)
 	assert rc == 0, output
-	assert [line.rstrip(':') for line in (tmp_path / 'list').read_text().splitlines() if not line.rstrip(':').endswith('/')] == ['src/t/y']
+	assert [line.rstrip(':') for line in first_lines(tmp_path / 'list') if not line.rstrip(':').endswith('/')] == ['src/t/y']
 
 
 @pytest.mark.parametrize('pattern', ['./src', '%s/src', '%s/l/../src'])
@@ -621,7 +628,7 @@ def test_a_stored_list_of_a_folder_that_an_exclude_only_names_is_whole(tmp_path,
 	write(tmp_path / 'src' / 'x')
 	for source, end, wanted in (('src', '', ['src/', 'src/x:']), ('src/x', '/x', [])):
 		rc, output = run([source, '-fl', 'list', '-hs', '0', '-e', pattern.replace('%s', str(tmp_path)) + end], tmp_path)
-		assert rc == 0 and (tmp_path / 'list').read_text().splitlines() == wanted, output
+		assert rc == 0 and first_lines(tmp_path / 'list') == wanted, output
 
 
 @pytest.mark.parametrize('flags', REMOVALS, ids=REMOVAL_IDS)

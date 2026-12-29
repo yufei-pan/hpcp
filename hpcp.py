@@ -4334,30 +4334,6 @@ def _hash_side(path, opener, size, full_hash):
 	with opener() as f:
 		return _hash_stream(f, size, full_hash)
 
-class _NameKept(str):
-	"""A 'Listing error' in ERRORS of an entry that is in the listing all the same, by its name (get_file_repr)."""
-
-class _LinkLine(str):
-	"""A link's line of a stored list, 'path:target' (get_file_repr), that knows its path: _link_line trims that by itself too."""
-	__slots__ = ('path',)
-
-def get_file_repr(filename,append_hash=False,full_hash=False):
-	"""filename as a listing holds it; with append_hash as a line of a stored list (-fl): with its hash, or a link's target. One that
-	cannot be read is an error and keeps its name, with no hash (as with -hs 0): the list says that it is there."""
-	if append_hash:
-		try:
-			if os.path.islink(filename):
-				line = _LinkLine(f'{filename}:{os.readlink(filename)}')
-				line.path = filename
-				return line
-			return f'{filename}:{hash_file(filename,os.path.getsize(filename),full_hash)}'
-		except OSError as e:
-			error = _NameKept(f'Listing error: {filename}: {e}')
-			eprint(error)
-			ERRORS[-1] = error
-			return f'{filename}:'
-	return filename
-
 #%% -- Path --
 def trim_paths(paths, baseDir):
 	"""
@@ -4418,15 +4394,15 @@ def _as_listed(fd, st, listed):
 		if parent is not None:
 			os.close(parent)
 
-def _get_file_list_cache_key(path, exclude, append_hash, full_hash, boundary=None):
+def _get_file_list_cache_key(path, exclude, boundary=None):
 	exclude_key = frozenset(exclude) if isinstance(exclude, (list, set)) else exclude
-	return (path, exclude_key, append_hash, full_hash, boundary)
+	return (path, exclude_key, boundary)
 
-def get_file_list(path, exclude=None, append_hash=False, full_hash=False, max_workers=56, drop_cache=False, parallel_file_listing=True, boundary=None):
+def get_file_list(path, exclude=None, max_workers=56, drop_cache=False, parallel_file_listing=True, boundary=None):
 	"""Unified file list getter with a single cache. Dispatches to get_file_list_serial or get_file_list_parallel based on serial.
 	Listing only reads: -rm removes by descriptors (process_remove), not while listing. boundary (-rme's destination
 	listing, _filesystem_boundary): stop at another filesystem below the root, and take no sizes."""
-	cache_key = _get_file_list_cache_key(path, exclude, append_hash, full_hash, boundary)
+	cache_key = _get_file_list_cache_key(path, exclude, boundary)
 	if drop_cache:
 		_get_file_list_cache.pop(cache_key, None)
 	if cache_key in _get_file_list_cache:
@@ -4439,9 +4415,9 @@ def get_file_list(path, exclude=None, append_hash=False, full_hash=False, max_wo
 		_end_line()
 		print(f"Getting file list for {path}")
 	if parallel_file_listing:
-		file_list, links, size, folders = get_file_list_parallel(path, max_workers=max_workers, exclude=exclude, append_hash=append_hash, full_hash=full_hash, boundary=boundary)
+		file_list, links, size, folders = get_file_list_parallel(path, max_workers=max_workers, exclude=exclude, boundary=boundary)
 	else:
-		file_list, links, size, folders = get_file_list_serial(path, exclude=exclude, append_hash=append_hash, full_hash=full_hash, boundary=boundary)
+		file_list, links, size, folders = get_file_list_serial(path, exclude=exclude, boundary=boundary)
 	result = (file_list, links, size, folders)
 	_get_file_list_cache[cache_key] = result
 	if announce:
@@ -4649,7 +4625,7 @@ def _filesystem_boundary(listed_root, real_root, visible=None):
 		device = identity[0] if identity else None
 	return (points, device)
 
-def get_file_list_serial(root,exclude=None,append_hash=False,full_hash=False,recurse=True,_rate_limiter=None,respect_file_rate_limit=True,boundary=None,known_dir=False,show=True):
+def get_file_list_serial(root,exclude=None,recurse=True,_rate_limiter=None,respect_file_rate_limit=True,boundary=None,known_dir=False,show=True):
 	"""(files, links, size, folders) below root. Iterative: a tree deeper than Python's recursion limit (about 1000
 	levels) is listed too; each directory below root gets the checks a call for it as root would (length, exclude,
 	link, file, directory). recurse False lists root's entries only (its directories in folders, unchecked: a listing of
@@ -4719,12 +4695,12 @@ def get_file_list_serial(root,exclude=None,append_hash=False,full_hash=False,rec
 					is_link, is_file, is_dir = stat.S_ISLNK(mode), stat.S_ISREG(mode), stat.S_ISDIR(mode)
 			if is_link:
 				_file_list_rate_limit(_rate_limiter)
-				links.add(get_file_repr(current,append_hash,full_hash))
+				links.add(current)
 				continue
 			if is_file or (is_file is None and os.path.isfile(current)):
 				_file_list_rate_limit(_rate_limiter)
 				size += get_file_size(current)
-				file_list.add(get_file_repr(current,append_hash,full_hash))
+				file_list.add(current)
 				continue
 			if not (is_dir or (is_dir is None and os.path.isdir(current))):
 				# A FIFO, socket or device the operator named is a source (not a socket on macOS: _skipped_socket), copied as cp -a
@@ -4770,12 +4746,12 @@ def get_file_list_serial(root,exclude=None,append_hash=False,full_hash=False,rec
 							_file_list_rate_limit(_rate_limiter)
 							if boundary is None:
 								size += get_file_size(path)
-							links.add(get_file_repr(path,append_hash,full_hash))
+							links.add(path)
 						elif entry.is_file(follow_symlinks=False):
 							_file_list_rate_limit(_rate_limiter)
 							if boundary is None:
 								size += get_file_size(path)
-							file_list.add(get_file_repr(path,append_hash,full_hash))
+							file_list.add(path)
 						elif entry.is_dir(follow_symlinks=False):
 							if of_directories and is_excluded(path, of_directories, directory=True):
 								continue
@@ -4789,7 +4765,7 @@ def get_file_list_serial(root,exclude=None,append_hash=False,full_hash=False,rec
 								# Not copied or compared; a move (-rm) leaves it in place (remove_moved_sources).
 								eprint(f'Special file skipped: {path} is a {kind}; hpcp does not copy FIFOs, sockets or device nodes')
 					except OSError as e:
-						# One entry that cannot be read (its hash, a link target) is recorded; the others are still listed.
+						# One entry that cannot be looked at is recorded; the others are still listed.
 						eprint(f'Listing error: {path}: {e}')
 			finally:
 				if scan_fd is not None:
@@ -4805,7 +4781,7 @@ def get_file_list_serial(root,exclude=None,append_hash=False,full_hash=False,rec
 		publish()
 	return frozenset(file_list), frozenset(links) , size, frozenset(folders - set(['.', '..']))
 
-def get_file_list_parallel(path,max_workers=56,exclude=None,append_hash=False,full_hash=False,boundary=None):
+def get_file_list_parallel(path,max_workers=56,exclude=None,boundary=None):
 	global FILES_RATE_LIMIT
 	# skip if path is longer than 4096 characters (an error, as in get_file_list_serial)
 	if len(path) > 4096:
@@ -4814,17 +4790,15 @@ def get_file_list_parallel(path,max_workers=56,exclude=None,append_hash=False,fu
 	if exclude and is_excluded(path,exclude):
 		return frozenset() ,frozenset(),0,frozenset()
 	if os.path.islink(path):
-		return frozenset() ,frozenset([get_file_repr(path,append_hash,full_hash)]),0,frozenset()
+		return frozenset() ,frozenset([path]),0,frozenset()
 	if os.path.isfile(path):
 		realSize = get_file_size(path)
-		return frozenset([get_file_repr(path,append_hash,full_hash)]) ,frozenset(), realSize,frozenset()
+		return frozenset([path]) ,frozenset(), realSize,frozenset()
 	if os.path.isdir(path):
 		started = time.monotonic()
 		file_list, link_list , size, folder_list = get_file_list_serial(
 			path,
 			exclude=exclude,
-			append_hash=append_hash,
-			full_hash=full_hash,
 			recurse=False,
 			respect_file_rate_limit=False,
 			boundary=boundary,
@@ -4876,8 +4850,6 @@ def get_file_list_parallel(path,max_workers=56,exclude=None,append_hash=False,fu
 						get_file_list_serial,
 						folder,
 						exclude=exclude,
-						append_hash=append_hash,
-						full_hash=full_hash,
 						recurse=False,
 						respect_file_rate_limit=False,
 						boundary=boundary,
@@ -9339,6 +9311,10 @@ def _listing_error_excluded(error, root, logical_root, exclude):
 		return False
 	return _logically_excluded(os.path.relpath(path, root), logical_root, exclude, True)
 
+def _partial_listing(root, count):
+	return RuntimeError(f'Listing error: {root} could not be listed completely ({count} error(s)); '
+		'not comparing a partial tree: fix the paths above (or exclude them with -e) and re-run')
+
 def build_entry_map(root, prefix='', parents=None, exclude=None, logical_root=None,
 		max_workers=multiprocessing.cpu_count(), parallel_file_listing=False):
 	"""Map patch keys to absolute paths for one side of a diff.
@@ -9374,12 +9350,12 @@ def build_entry_map(root, prefix='', parents=None, exclude=None, logical_root=No
 		# Listed without the excludes (matched below against logical paths): what they leave out does not count.
 		failures = [error for error in failures if not _listing_error_excluded(error, root, logical_root, exclude)]
 	if failures:
-		raise RuntimeError(f'Listing error: {root} could not be listed completely ({len(failures)} error(s)); '
-			'not comparing a partial tree: fix the paths above (or exclude them with -e) and re-run')
+		raise _partial_listing(root, len(failures))
 	entries[prefix or './'] = root
+	below = len(root.rstrip(os.sep)) + 1
 	for paths, is_dir in ((files, False), (links, False), (folders, True)):
 		for path in paths:
-			rel = os.path.relpath(path, root)
+			rel = path[below:] or '.'  # (as os.path.relpath, which took a fifth of the time that a comparison of small files takes)
 			if rel == '.':
 				continue
 			if post_filter and _logically_excluded(rel, logical_root, exclude, is_dir):
@@ -9387,20 +9363,28 @@ def build_entry_map(root, prefix='', parents=None, exclude=None, logical_root=No
 			entries[prefix + rel.replace(os.sep, '/') + ('/' if is_dir else '')] = path
 	return entries
 
-def _source_entry_map(src, exclude=None, max_workers=multiprocessing.cpu_count(), parallel_file_listing=False):
-	"""build_entry_map for one source of a compare, keyed where the copy lands it. A source from a list is keyed by its
-	landing, with the directories that path implies; a file or a link in a list is an entry of its own."""
-	if not isinstance(src, _ListedSource):
-		return build_entry_map(src, _trim_prefix(src), exclude=exclude, max_workers=max_workers, parallel_file_listing=parallel_file_listing)
-	landing = src.landing.replace(os.sep, '/')
+def _source_entry_map(src, exclude=None, max_workers=multiprocessing.cpu_count(), parallel_file_listing=False, partial=False):
+	"""{name: path} of all that source src holds, src itself included, as a stored list and a comparison name it: where the copy lands it ('./' for a directory
+	whose contents alone land), a directory with a '/' at the end; from the listing that the copy takes, with its excludes. With a source from a list come the
+	directories that its landing implies. partial: a part that cannot be listed is left to the caller, who finds its errors in ERRORS."""
 	entries = {}
-	for source, parent in _implied_parents(src):
-		if os.path.isdir(source) and not os.path.islink(source):
-			entries[parent.replace(os.sep, '/') + '/'] = os.path.abspath(source)
-	if os.path.isdir(src) and not os.path.islink(src):
-		entries.update(build_entry_map(src, landing + '/' if landing else '', exclude=exclude, max_workers=max_workers, parallel_file_listing=parallel_file_listing))
-	elif not (exclude and is_excluded(src, exclude)):
-		entries[landing] = os.path.abspath(src)
+	if isinstance(src, _ListedSource):
+		landing = src.landing.replace(os.sep, '/')
+		for source, parent in _implied_parents(src):
+			if os.path.isdir(source):  # (a link on the way too: the copy makes a directory of its name)
+				entries[parent.replace(os.sep, '/') + '/'] = os.path.realpath(source)
+	else:
+		landing = _trim_prefix(src)[:-1]
+	error_start = len(ERRORS)
+	files, links, _, folders = get_file_list(src, exclude=_in_words_of(src, exclude), max_workers=max_workers, drop_cache=True, parallel_file_listing=parallel_file_listing)
+	failures = sum(map(_is_failure, ERRORS[error_start:]))
+	if failures and not partial:
+		raise _partial_listing(src, failures)
+	below = len(os.path.join(src, ''))
+	for paths, end in ((files, ''), (links, ''), (folders, '/')):
+		for path in paths:
+			name = '/'.join(filter(None, (landing, path[below:].replace(os.sep, '/'))))
+			entries[(name or '.') + end] = path if path[below:] or not end else os.path.realpath(path)  # (a link typed with a slash is its folder)
 	return entries
 
 def _store_layout_parents(new_dir, store_root):
@@ -9462,18 +9446,32 @@ def _states_chunk(paths, full_hash, read_xattrs, hash_size, marked=frozenset(), 
 	del ERRORS[error_start:]
 	return states, errors, stats or {}
 
-def _states_for_paths(paths, full_hash=False, read_xattrs=True, max_workers=1, marked=frozenset(), stats=None, stat_paths=()):
+def _states_for_paths(paths, full_hash=False, read_xattrs=True, max_workers=1, marked=frozenset(), stats=None, stat_paths=(), pace=False):
 	"""{path: state} for every path; parallel chunks on a ProcessPoolExecutor for large sets. Paths in marked are
 	hashed in full with the mark (see get_entry_state). stats: a dict filled with the _scan_stat values of the regular
-	files among stat_paths (only those: the dict grows with them, not with the number of paths)."""
+	files among stat_paths (only those: the dict grows with them, not with the number of paths). pace: under -F, one after
+	the other at its rate. A line says how far it is every _LINE_INTERVAL seconds, as the listing's does."""
 	paths = list(paths)
-	if max_workers <= 1 or len(paths) < 256:
-		return {path: get_entry_state(path, full_hash, read_xattrs, path in marked, stats if path in stat_paths else None)
-			for path in paths}
-	chunk_size = max(64, len(paths) // (max_workers * 4) + 1)
 	states = {}
+	started = time.monotonic()
+	due = started + _LINE_INTERVAL
+	def show(path):
+		nonlocal due
+		now = time.monotonic()
+		if now >= due:
+			due = now + _LINE_INTERVAL
+			_show_listing(path, int(now - started), len(states), 0, 0, 0)
+	limiter = _new_rate_limiter() if pace else None
+	if max_workers <= 1 or len(paths) < 256 or limiter:
+		for path in paths:
+			_file_list_rate_limit(limiter)
+			states[path] = get_entry_state(path, full_hash, read_xattrs, path in marked, stats if path in stat_paths else None)
+			show(path)
+		_end_line()
+		return states
+	chunk_size = min(1000, max(64, len(paths) // (max_workers * 4) + 1))  # (a chunk of small files is read in a moment: the line moves)
 	with _pool(max_workers) as executor:
-		futures = set()
+		futures, read = set(), paths[0]
 		for index in range(0, len(paths), chunk_size):
 			chunk = paths[index:index + chunk_size]
 			futures.add(_submit_task(executor, _states_chunk, chunk, full_hash, read_xattrs, HASH_SIZE,
@@ -9492,11 +9490,14 @@ def _states_for_paths(paths, full_hash=False, read_xattrs=True, max_workers=1, m
 					continue
 				chunk_states, chunk_errors, chunk_stats = result
 				states.update(chunk_states)
+				read = next(iter(chunk_states), read)
 				ERRORS.extend(chunk_errors)
 				if stats is not None:
 					stats.update(chunk_stats)
 			if crashed is not None:
 				raise RuntimeError(f"General Exception: the entries' states could not be read: {crashed}")
+			show(read)
+	_end_line()
 	return states
 
 def compute_changes(new_map, base_map, full_hash=False, max_workers=multiprocessing.cpu_count(), read_xattrs=True, metadata=True,
@@ -9653,6 +9654,17 @@ def _value_from_state(state):
 	if info['type'] == 'l':
 		return info['target']
 	return None if info['hash'] == '-' else info['hash']
+
+def _list_lines(states):
+	"""The lines of a stored list (-fl) of states ({name: state}), one for each entry: 'name:hash' for a file, 'name:target' for a link, 'name/' for a directory. An entry
+	that cannot be read keeps its name, with no hash (as with -hs 0): the list says that it is there."""
+	lines = []
+	for name, state in states.items():
+		if state == '-':
+			continue  # (gone since it was listed)
+		plain = name if name.endswith('/') else f"{name}:{_value_from_state(state) or ''}"
+		lines.append((_natural_key(name if name.endswith('/') else name + ':'), plain))
+	return [plain for _, plain in sorted(lines)]
 
 def _rows_from_list_entries(new_entries, base_entries, new_states=None):
 	"""Rows from -fl style entries; base states are unknown ('?')."""
@@ -14978,27 +14990,6 @@ def _without_own_image(src_paths, own, exclude):
 			left_out.update(os.path.join(top, os.path.relpath(path, root)) for path in holders.get(root, ()))
 	return kept, _exclude_roots(exclude, left_out) if left_out else exclude, any(map(os.path.isfile, left_out))
 
-def _trim_source_paths(paths, src):
-	"""trim_paths for one source of a stored list (-fl): entries are named where the copy lands them, so a source from a
-	list keeps its tree. Paths may carry a ':<digest>' tail, so relative to the directory above src."""
-	if not isinstance(src, _ListedSource):
-		return trim_paths(paths, src)
-	base = os.path.normpath(src)
-	if not src.landing:
-		return {os.path.relpath(path, base) for path in paths}
-	parent = os.path.dirname(src.landing)
-	return {os.path.join(parent, os.path.relpath(path, os.path.dirname(base))) for path in paths}
-
-def _link_line(line, src):
-	"""The line of a list for line, a link as get_file_repr gave it (one that could not be read, or without a hash, is not a _LinkLine). 'path:target' is trimmed as one
-	path, as ever, but where the '..' of the target then take the link's own name away (lib/x/doc:../../share/doc/x): -rme by such a list removed the link."""
-	trimmed = _trim_source_paths([str(line)], src).pop()
-	if isinstance(line, _LinkLine):
-		name = _trim_source_paths([line.path], src).pop()
-		if not trimmed.startswith(name + ':'):
-			return name + line[len(line.path):].rstrip(os.sep)  # (a line that ends in a slash is a folder's)
-	return trimmed
-
 def _older_link_lines(name, target, base):
 	"""The lines that hpcp 10.10 and older may have made of a link (name, below base), none of which names it where its target climbs: 'path:target' trimmed as one path,
 	from the folder that the list is of or, in a list of listed sources (-sfl), from one further down, whose '..' then stay."""
@@ -15114,65 +15105,65 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 		else:
 			print("Currently only supports removing extra files for a single src_path, given as an argument, when using file_list")
 		raise _Finished("Completed removing extra files, exiting")
-	if compare_file_list or diff_file_list:
+	comparing = compare_file_list or diff_file_list
+	if comparing:
 		# This means we have a file_list and a src_path so we compare them
 		print(f"Comparing file list from {_sources_text(src_paths)} with {file_list}")
 		if diff_file_list == 'auto':
 			if not src_str:
 				src_str = '-'.join([os.path.basename(os.path.realpath(src)) for src in src_paths])
 			diff_file_list = _own_list_name(src_str, os.path.basename(os.path.realpath(file_list)), tar_diff_file_list)
-		workers = 1 if single_thread else max_workers
-		new_map = {}
-		for src in src_paths:
-			new_map.update(_source_entry_map(src, exclude=exclude, max_workers=workers, parallel_file_listing=parallel_file_listing))
-		states = _states_for_paths(set(new_map.values()), full_hash=full_hash, max_workers=workers)
-		new_states = {key: states[path] for key, path in new_map.items()}
-		new_entries = {key: _value_from_state(state) for key, state in new_states.items()}
-		if len(src_paths) == 1 and os.path.basename(src_paths[0]) == os.pardir and not _has_listed(src_paths):
-			# (The list of 'a/..' names its entries from a, '../f' for f, where one made of the folder by another spelling names them as the source holds them:
-			# read both ways, the one that names more of what is there is taken. But a list with a line 'a/' and none that begins with '../' is of the folder.)
-			up = os.path.relpath(os.path.dirname(src_paths[0]) or os.curdir, src_paths[0])
-			def renamed(entries, name):
-				return {name(key) + ('/' if key.endswith('/') else ''): value for key, value in entries.items()}
-			listed = renamed(new_entries, lambda key: os.path.relpath(key, up))
-			lines = load_file_list(file_list, set(listed) | set(new_entries))  # (once: '-fl -' is stdin)
-			base_entries = _parse_file_list_lines(lines, live_keys=new_entries)
-			from_a = renamed(_parse_file_list_lines(lines, live_keys=listed), lambda key: os.path.normpath(os.path.join(up, key)))
-			def named(entries):
-				return sum(key in new_entries for key in entries if key != './')
-			if named(from_a) > named(base_entries) and (up + os.sep not in lines or any(line.startswith('../') for line in lines)):
-				base_entries = from_a
-		else:
-			base_entries = _parse_file_list_lines(load_file_list(file_list, new_entries), live_keys=new_entries)
-		# The line of the directory itself is in a list made of 's/' and in none made of '.': it is compared on neither side.
-		new_entries.pop('./', None)
-		base_entries.pop('./', None)
-		print(f"Number of entries in src: {len(new_entries)}")
-		print(f"Number of entries in {file_list}: {len(base_entries)}")
-		report_changes(_rows_from_list_entries(new_entries, base_entries, new_states), diff_file_list, tar_diff_file_list)
-	else:
-		fileList = set()
-		error_start = len(ERRORS)
-		for src in src_paths:
-			files, links, _,folders  = get_file_list(src, max_workers=max_workers, exclude=_in_words_of(src, exclude),append_hash=append_hash,full_hash=full_hash,parallel_file_listing=parallel_file_listing)
-			fileList.update(_trim_source_paths(files, src))
-			fileList.update(_link_line(link, src) for link in links)
-			fileList.update([folder_path + os.path.sep for folder_path in _trim_source_paths(folders, src)])
-			if isinstance(src, _ListedSource):
-				fileList.update(landing + os.path.sep for _, landing in _implied_parents(src))
-		print(f"Number of files: {len(fileList)}")
-		hidden = unread + sum(_is_failure(error) and not isinstance(error, _NameKept) for error in ERRORS[error_start:])
+	# One map for both, so that a list holds what a comparison with it looks for.
+	workers = 1 if single_thread else max_workers
+	error_start = len(ERRORS)
+	new_map = {}
+	for src in src_paths:
+		new_map.update(_source_entry_map(src, exclude=exclude, max_workers=workers, parallel_file_listing=parallel_file_listing, partial=not comparing))
+	if not comparing:
+		print(f"Number of files: {len(new_map)}")
+		hidden = unread + sum(map(_is_failure, ERRORS[error_start:]))
 		if hidden:
 			eprint(f'Listing error: {file_list} is not written: the {hidden} error(s) above hide a part of the tree, and a list without '
 				'it would pass for the whole (-rme); fix them, or leave those paths out (a directory by its name with -e, a source off the command line)')
 			return
-		if exclude and all(name.endswith(os.sep) for name in fileList):
+		if append_hash:
+			error_start = len(ERRORS)
+			states = _states_for_paths(set(new_map.values()), full_hash=full_hash, read_xattrs=False, max_workers=workers, pace=True)
+			ERRORS[error_start:] = [error.replace('Entry state error: cannot read ', 'Listing error: ', 1) for error in ERRORS[error_start:]]
+			lines = _list_lines({name: states[path] for name, path in new_map.items()})
+		else:
+			lines = natural_sort(new_map)
+		if exclude and all(name.endswith('/') for name in new_map):
 			_say_all_left_out('the list names no file and no link', src_paths, exclude)
 		print(f"Writing file list to {file_list}")
-		# sort the file list
-		fileList = natural_sort(fileList)
 		# Bytes, as _read_list_entries reads them: a name that is not UTF-8 goes back as it came.
-		_write_list(file_list, b''.join(os.fsencode(file + '\n') for file in fileList))
+		_write_list(file_list, b''.join(os.fsencode(line + '\n') for line in lines))
+		return
+	states = _states_for_paths(set(new_map.values()), full_hash=full_hash, max_workers=workers)
+	new_states = {key: states[path] for key, path in new_map.items()}
+	new_entries = {key: _value_from_state(state) for key, state in new_states.items()}
+	if len(src_paths) == 1 and os.path.basename(src_paths[0]) == os.pardir and not _has_listed(src_paths):
+		# (The list that 10.11 or older made of 'a/..' names its entries from a, '../f' for f, where one made of the folder by another spelling names them as the source
+		# holds them: read both ways, the one that names more of what is there is taken. But a list with a line 'a/' and none that begins with '../' is of the folder.)
+		up = os.path.relpath(os.path.dirname(src_paths[0]) or os.curdir, src_paths[0])
+		def renamed(entries, name):
+			return {name(key) + ('/' if key.endswith('/') else ''): value for key, value in entries.items()}
+		listed = renamed(new_entries, lambda key: os.path.relpath(key, up))
+		lines = load_file_list(file_list, set(listed) | set(new_entries))  # (once: '-fl -' is stdin)
+		base_entries = _parse_file_list_lines(lines, live_keys=new_entries)
+		from_a = renamed(_parse_file_list_lines(lines, live_keys=listed), lambda key: os.path.normpath(os.path.join(up, key)))
+		def named(entries):
+			return sum(key in new_entries for key in entries if key != './')
+		if named(from_a) > named(base_entries) and (up + os.sep not in lines or any(line.startswith('../') for line in lines)):
+			base_entries = from_a
+	else:
+		base_entries = _parse_file_list_lines(load_file_list(file_list, new_entries), live_keys=new_entries)
+	# The line of the directory itself is in a list made of 's/' and in none made of '.': it is compared on neither side.
+	new_entries.pop('./', None)
+	base_entries.pop('./', None)
+	print(f"Number of entries in src: {len(new_entries)}")
+	print(f"Number of entries in {file_list}: {len(base_entries)}")
+	report_changes(_rows_from_list_entries(new_entries, base_entries, new_states), diff_file_list, tar_diff_file_list)
 
 def _is_filesystem_root(path):
 	"""True when path is / itself, by device and inode (a bind mount of / too), as rm's --preserve-root checks; a
