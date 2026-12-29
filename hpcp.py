@@ -15258,6 +15258,9 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 		if append_hash:
 			states = _states_for_paths(set(new_map.values()), full_hash=full_hash, read_xattrs=False, max_workers=workers, listing=True)
 			lines = _list_lines({name: states[path] for name, path in new_map.items()})
+			for src in src_paths:
+				if not isinstance(src, _ListedSource) and not os.path.lexists(src):  # (one file that goes is a note: get_entry_state)
+					eprint(f'Listing error: {src} has gone while {file_list} was made: what the list holds of it can lack its hash')
 		else:
 			lines = natural_sort(new_map)
 		if exclude and all(name.endswith('/') for name in new_map):
