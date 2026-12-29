@@ -16944,7 +16944,9 @@ def remove_moved_sources(src_paths, file_list, sym_links, single_thread=False, m
 		found, candidate = (path if path in root_set else None), path
 		while True:
 			parent = os.path.dirname(candidate)
-			if parent == candidate or candidate != path and is_link(candidate):
+			# (A link ends the way up only above a root, which it is the way to. Below one, the removal's own walk meets it and says so: a folder that a link took
+			# the place of during the run. And nothing is asked of the folders of a source, one look each.)
+			if parent == candidate or holders and found and candidate != path and is_link(candidate):
 				return found
 			candidate = parent
 			if candidate in holders:

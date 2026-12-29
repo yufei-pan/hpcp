@@ -305,6 +305,32 @@ def test_a_move_of_what_lies_behind_a_link_of_another_source_takes_it(tmp_path, 
 	assert (tmp_path / ('out/f' if 'src/lb/x/f' in sources else 'out/x/f')).read_text() == 'far/x/f' and os.readlink(str(tmp_path / 'out/src/lb')) == '../far'
 
 
+def test_a_move_asks_of_no_folder_whether_it_is_a_link(tmp_path, monkeypatch, reset_hpcp_globals):
+	# (A look at each folder of the source, one after the other: a round trip each on a file server. Only what stands above a source can lead to one.)
+	files = ['src/%d/%d/f' % (n, k) for n in range(10) for k in range(10)]
+	_linked(tmp_path, [], files)
+	asked, real = [], os.path.islink
+	monkeypatch.setattr(os.path, 'islink', lambda path: asked.append(path) or real(path))
+	hpcp.remove_moved_sources([str(tmp_path / 'src')], [str(tmp_path / name) for name in files], {}, single_thread=True, remove_force=True)
+	assert not (tmp_path / 'src').exists() and not [path for path in asked if path.startswith(str(tmp_path / 'src') + os.sep)]
+
+
+@pytest.mark.parametrize('sources', [['src'], ['src', 'src/d'], ['src/d', 'src']], ids=lambda s: '+'.join(s).replace('/', '_'))
+def test_a_folder_that_a_link_took_the_place_of_during_a_move_is_an_error(tmp_path, sources):
+	# (It ended 0 with a note, and what the folder held stayed where it was now.)
+	_linked(tmp_path, [], ['src/top', 'src/d/f', 'other/f'])
+	swap = '''import os
+finish = hpcp.finish_directories
+def swapped(*a, **k):
+	done = finish(*a, **k)
+	os.rename("src/d", "moved")
+	os.symlink(os.path.abspath("moved"), "src/d")
+	return done
+hpcp.finish_directories = swapped'''
+	rc, output = _pooled(sources + ['-d', 'out/', '-rm', '-rf'], tmp_path, first='exec(%r)' % swap)
+	assert rc == 192 and b'no longer what the copy listed' in output and (tmp_path / 'moved/f').is_file(), output[-2000:]
+
+
 def test_a_file_that_two_sources_bring_to_one_place_gives_way_to_a_later_source(tmp_path):
 	# (Of a/r and a/, which both bring a/r/0 to out/r/0, one alone was left out: the other wrote it beside b/'s, and in half of the runs over it: 213.)
 	_linked(tmp_path, [], ['a/r/%d' % n for n in range(4)] + ['b/r/%d' % n for n in range(4)])
