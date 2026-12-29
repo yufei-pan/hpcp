@@ -448,3 +448,25 @@ def test_a_clean_goes_through_no_link_of_another_user(here, monkeypatch, capsys,
 		assert rc == 212 and names(here / 'app/r2') == ['extra', 'f'] and 'to clean that folder, name it: {}/app/r2/\n'.format(here) in said
 		assert _clean('app/r2/') == 0
 	assert names(here / 'app/r2') == ['f'] and (rc == 0 or others)
+
+
+# ---- sources that lie in one another
+
+@pytest.mark.parametrize('sources, holds', [(['app/r2/', 'app/', 'b/'], 'b'), (['app/', 'app/r2/', 'b/'], 'b'), (['b/', 'app/r2/', 'app/'], 'r2'), (['app/r2/', 'b/', 'app/r2/', 'app/'], 'r2'),
+	(['app/r2/', 'b/'], 'b')], ids=' '.join)
+@pytest.mark.parametrize('dests', [['out/'], ['out/', 'spill/']], ids=len)
+def test_a_file_that_a_later_source_replaced_is_no_clash_where_another_copy_of_it_is(tmp_path, sources, holds, dests):
+	# (213, `out/f is one file with out/f (from b/f)`, though `hpcp app/r2/ b/ -d out/` alone said 0: the later source has the place.)
+	for name in ('app/r2/f', 'app/r2/g', 'app/top', 'b/f'):
+		write(tmp_path / name, name.rsplit('/', 1)[0].rsplit('/', 1)[-1])
+	rc, output = run(sources + [word for dest in dests for word in ('-d', dest)], tmp_path)
+	assert rc == 0 and b'clash' not in output, output[-2000:]
+	assert (tmp_path / 'out/f').read_text() == holds and ('app/' not in sources or (tmp_path / 'out/r2/f').read_text() == 'r2')
+
+
+@pytest.mark.parametrize('dest', ['out/', 'bk/'])
+def test_a_link_and_the_folder_that_it_leads_to_are_no_clash_at_a_destination_that_is_a_link(tmp_path, dest):
+	_linked(tmp_path, [('app/current', 'r1'), ('app/previous', 'r2'), ('bk', 'far')], ['app/r1/f', 'app/r2/f', 'far/old'])
+	rc, output = run(['app/', 'app/current/', 'app/previous/', '-d', dest], tmp_path)
+	assert rc == 0 and b'clash' not in output, output[-2000:]
+	assert (tmp_path / dest / 'f').read_text() == 'app/r2/f' and os.readlink(str(tmp_path / dest / 'current')) == 'r1'

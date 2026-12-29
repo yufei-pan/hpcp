@@ -16517,7 +16517,7 @@ def _lstat_below(path, opened):
 		return os.lstat(path)
 	return os.lstat(name, dir_fd=fd)
 
-def _not_held(entries, src_paths, dests, dest_image=False, max_workers=1, move=True, began_ns=None):
+def _not_held(entries, src_paths, dests, dest_image=False, max_workers=1, move=True, began_ns=None, dropped=None):
 	"""The files and links of a copy (entries: absolute source paths) that no landing holds, as {path: why}: a move keeps
 	them. A backstop that needs no rule on names: whatever the destination took for one name (an 8.3 alias, a legacy
 	charset's other case, names of different lengths), one source's landing then holds another's content, or is one
@@ -16527,6 +16527,7 @@ def _not_held(entries, src_paths, dests, dest_image=False, max_workers=1, move=T
 	is reported, the clash itself, as both of its sources' lines, and a source that is at none of its landings. A landing
 	of the source's own file is held, and one that differs from a source changed during the copy is what cp copied:
 	neither is a clash, and nothing is read.
+	dropped: _settle_destinations' {job: the files that a later source replaced at its landing}: such a landing is the later one's.
 
 	A landing (each source above an entry gives one in each destination, as -rme's expected paths) holds its source when
 	it is there and of its kind (a file's landing that is a symlink the operator named with -d is what it leads to: the copy
@@ -16545,7 +16546,15 @@ def _not_held(entries, src_paths, dests, dest_image=False, max_workers=1, move=T
 	by_source = _by_source(_src_to_dest_map(src_paths, dests, dest_image))
 	# A file's landings are its directory's, with its name: each directory is mapped once (a source itself goes by _landings).
 	in_directory = {}
+	# {path: its landings that hold something else}: a later source's file; or, for a link that is also a source typed with a slash, what its folder holds (app/ app/current/).
+	others = {os.path.abspath(src): {_source_dest(src, dest, dest_image) for dest in dests} for src in src_paths if isinstance(src, _LinkedFolder)}
+	for (src, tops), paths in (dropped or {}).items():
+		for path in paths:
+			others.setdefault(path, set()).update(_below(top, _path_below(path, src)) for top in tops)
 	def landings_of(path):
+		landings = all_landings_of(path)
+		return [landing for landing in landings if landing not in others[path]] or landings if path in others else landings
+	def all_landings_of(path):
 		if path in by_source:
 			return list(dict.fromkeys(_landings(path, by_source)))
 		parent, name = os.path.split(path)
@@ -18916,7 +18925,7 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 				# to follow a copy of it.
 				failed = {error.source for error in ERRORS[copy_error_start:] if isinstance(error, _CopyFailure)}
 				for path, why in sorted(_not_held(_Joined(total_file_list, total_sym_links), src_paths, dests, bool(dest_image),
-						1 if single_thread else max_workers, move=False).items()):
+						1 if single_thread else max_workers, move=False, dropped=dropped).items()):
 					if path not in failed:
 						eprint(f'Destination clash: copied {path}, but {why}')
 					elif not why.startswith('it is at none of its landings'):
