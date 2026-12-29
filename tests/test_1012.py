@@ -470,6 +470,17 @@ def test_a_comparison_of_two_trees_takes_a_link_as_the_copy_does(tmp_path, sourc
 	assert rc == 0 and hpcp.read_changes(str(tmp_path / 'rows')) == [], output[-2000:]
 
 
+def test_a_comparison_of_two_trees_leaves_out_a_link_that_an_exclude_names_typed_with_a_slash(tmp_path):
+	# (The copy takes nothing of it, as of a link typed without the slash: each file of the folder it leads to was named as added.)
+	write(tmp_path / 'apps/v1/f', 'x')
+	os.symlink('v1', str(tmp_path / 'apps/current'))
+	(tmp_path / 'out').mkdir()
+	words = ['apps/current/', '-d', 'out/', '-e', 'apps/current']
+	assert run(words, tmp_path)[0] == 0 and os.listdir(str(tmp_path / 'out')) == []
+	rc, output = run(words + ['-dfl', 'rows'], tmp_path)
+	assert rc == 0 and hpcp.read_changes(str(tmp_path / 'rows')) == [], output[-2000:]
+
+
 def test_a_folder_that_is_a_source_and_an_exclude_is_compared_as_it_was_copied(tmp_path):
 	# (`hpcp * -d bk/ -e d` copies the folder d, a source itself: each file of it was named as added, where 10.11 named `d/`.)
 	for name in ('d/f', 'd/g/h', 'x/d/f', 'x/y'):

@@ -17125,8 +17125,10 @@ def process_compare_file_list(src_paths: list, dests, max_workers = multiprocess
 		rooted = bool(src_image_roots)
 		for src in src_paths:
 			src_exclude = _rooted_excludes(exclude or (), src) if src in src_image_roots else exclude
-			# (Listed as the copy lists it, by its full path, so that an exclude says the same of a file in both; a link typed with a slash is its folder there.)
-			root = _listed_root(src if isinstance(src, _ListedSource) else _linked_folder(src) or src)
+			# (Listed as the copy lists it, by its full path, so that an exclude says the same of a file in both; a link typed with a slash is its folder there, but for one
+			# that an exclude names, which the copy takes for the link and leaves out.)
+			linked = not isinstance(src, _ListedSource) and not is_excluded(os.path.abspath(src), src_exclude) and _linked_folder(src)
+			root = _listed_root(linked or src)
 			new_map.update(_source_entry_map(src, exclude=src_exclude, max_workers=max_workers, parallel_file_listing=parallel_file_listing, root=root))
 		for dest in dests:
 			dest_exclude = _rooted_excludes(exclude or (), dest) if rooted else exclude
