@@ -17,6 +17,15 @@ Block-image functionality is in **beta**. Only available on Linux. Possible use 
 
 hpcp.bat available on github: simple old tk based GUI intended for basic windows functionality.
 
+## Upgrading to 10.13 from 10.12
+
+**`-lt` is faster:** what links lead to is copied by the pool of workers, as the files of a source are (3,000 linked files: 1.4 s, before 3.3; two linked folders of 1,000 files: 0.6 s, before 2.1). What comes, what is left out and the exit code are as before. With more than 64 such files the output shows a copy's progress and summary there, and `-F` and `-L` hold for them. With several `-d` that goes for linked folders only.
+
+Check your scripts:
+- **A link copied to several destinations that are links to folders** (`hpcp current -d a -d b`, without slashes) ends with 162 now, a move with 212, and changes nothing. It took the place of `a` and removed `b`, with exit code 0. For what the link leads to: `hpcp current/ -d a -d b`; for the link itself, one run for each (`hpcp current -d a`, which replaces `a`, as before).
+- **A move of `current/.`** is refused as one of `current/` is (212): where the destination was a link to a folder, the link `current` took its place, with exit code 0.
+- **A patch applied by root (`-siff`)** gives the links that it adds, or leads elsewhere, their source's owner, group and time, as a copy does; they were root's. For that 10.13 has to make the patch too. The format is the same: 10.12 applies a new patch as before.
+
 ## Upgrading to 10.12 from 10.11
 
 - **On a Mac: a clean by a stored list (`-fl LIST -rme`) removed good files and links,** with exit code 0, in 10.11 and older, wherever the volume holds a name in another spelling than the list: a composed letter on FAT or HFS+ (`café`), or another case, on APFS too, and files in a folder that is spelled so. 10.12 asks the volume.
