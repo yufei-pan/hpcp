@@ -16552,7 +16552,9 @@ def _not_held(entries, src_paths, dests, dest_image=False, max_workers=1, move=T
 	in_directory = {}
 	# {path: its landings that hold something else}: a later source's file; or, for a link that is also a source typed with a slash, what its folder holds (app/ app/current/).
 	others = {os.path.abspath(src): {_source_dest(src, dest, dest_image) for dest in dests} for src in src_paths if isinstance(src, _LinkedFolder)}
-	for (src, tops), paths in (dropped or {}).items():
+	# (A replaced file has a second landing to hold it only where a source lies in another or is given twice: an overlay, a/ b/ -d out/, pays nothing for the rest.)
+	nested = len(by_source) < len(src_paths) or any(part in by_source for src in by_source for part in _path_and_parents(os.path.dirname(src)) if part != src)
+	for (src, tops), paths in (dropped or {}).items() if nested else ():
 		for path in paths:
 			others.setdefault(path, set()).update(_below(top, _path_below(path, src)) for top in tops)
 	def landings_of(path):
@@ -16747,8 +16749,8 @@ def _not_held(entries, src_paths, dests, dest_image=False, max_workers=1, move=T
 		sharing = [(path, landing) for path, landing in sharing if identity_of(path) not in (None, file_id)]
 		if len({identity_of(path) for path, _ in sharing}) > 1:
 			for path, landing in sharing:
-				others = ', '.join(f'{other_landing} (from {other})' for other, other_landing in sharing if identity_of(other) != identity_of(path))
-				not_held[path] = f'{landing} is one file with {others}: the destination took the names for one'
+				met_by = ', '.join(f'{other_landing} (from {other})' for other, other_landing in sharing if identity_of(other) != identity_of(path))
+				not_held[path] = f'{landing} is one file with {met_by}: the destination took the names for one'
 	return not_held
 
 class _Joined:

@@ -570,6 +570,17 @@ def test_a_file_that_a_later_source_replaced_is_no_clash_where_another_copy_of_i
 	assert (tmp_path / 'out/f').read_text() == holds and ('app/' not in sources or (tmp_path / 'out/r2/f').read_text() == 'r2')
 
 
+def test_the_files_that_an_overlay_replaced_are_not_gone_through_for_the_check(here):
+	# (`a/ b/ -d out/`: a set and a path were made for each replaced file, which nothing read: 31 MB more for 100,000 of them.)
+	class Unread(set):
+		def __iter__(self):
+			raise AssertionError('gone through')
+	for name in ('a/f', 'b/f', 'out/f'):
+		write(here / name, name[0])
+	dropped = {(str(here / 'a') + '/', (str(here / 'out') + '/',)): Unread([str(here / 'a/f')])}
+	assert hpcp._not_held([str(here / 'b/f')], ['a/', 'b/'], ['out/'], move=False, dropped=dropped) == {}
+
+
 @pytest.mark.parametrize('dest', ['out/', 'bk/'])
 def test_a_link_and_the_folder_that_it_leads_to_are_no_clash_at_a_destination_that_is_a_link(tmp_path, dest):
 	_linked(tmp_path, [('app/current', 'r1'), ('app/previous', 'r2'), ('bk', 'far')], ['app/r1/f', 'app/r2/f', 'far/old'])
