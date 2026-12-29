@@ -28,6 +28,31 @@ def _pooled(args, cwd, first='hpcp._POOL_FROM = 0'):
 
 # ---- -lt: what links lead to is copied by a pool
 
+@pytest.mark.parametrize('how, code', [([], 162), (['-rm', '-rf'], 212), (['-rme', '-rf'], 212)], ids=['copy', 'move', 'mirror'])
+def test_links_that_lead_into_one_another_are_followed_no_further_than_linux_follows(tmp_path, how, code):
+	# (`out` holds the destination: what `up` leads to holds the copy, the link `l` in it too, and that one leads into the copy again, one folder deeper. It ended at
+	# Python's recursion limit, 500 folders deep.)
+	_linked(tmp_path, [('s/l', '../out/t'), ('out/t/up', '../../out')], ['out/new/extra'])
+	rc, output = run(['s/', '-d', 'out/new/', '-lt'] + how, tmp_path, timeout=120)
+	assert rc == code and output.count(b'Nested Symbolic Links') == hpcp._LINK_ROUNDS + 1 and b'leave it out (-e), or copy without -lt' in output, (rc, output[-3000:])
+	assert os.path.islink(str(tmp_path / 's/l')) and (tmp_path / 'out/new/extra').is_file()
+
+
+def test_links_to_their_own_folder_are_followed_no_further(tmp_path):
+	# (`y3` and `y4` lead to their own folder: through them each turn found s/app and s/y again, two folders deeper, twice as many links as two turns before,
+	# and it did not end. With the cap of 40 that grows to a million links, so a smaller one here.)
+	_linked(tmp_path, [('s/y3', '.'), ('s/y4', '.'), ('s/app/a3', '../y3/y'), ('s/app/a4', '../y4/y'), ('s/y/cur', '../app')], [])
+	rc, output = _pooled(['s/y', '-d', 'out/new/', '-lt'], tmp_path, first='hpcp._LINK_ROUNDS = 10')
+	assert rc == 162 and b'copy without -lt' in output, output[-3000:]
+
+
+@pytest.mark.parametrize('how', [['-s'], ['-j', '4']], ids=['serial', 'pool'])
+def test_a_chain_of_thirty_linked_folders_is_brought_whole(tmp_path, how):
+	_linked(tmp_path, [('app/go', '../d0')] + [('d%d/go' % n, '../d%d' % (n + 1)) for n in range(29)], ['d29/f'])
+	rc, output = run(['app', '-d', 'out/', '-lt'] + how, tmp_path)
+	assert rc == 0 and (tmp_path / 'out/d29/f').read_text() == 'd29/f', output[-3000:]
+
+
 @pytest.mark.parametrize('kind', ['files', 'folder', 'both'])
 def test_what_links_lead_to_is_copied_by_one_pool(tmp_path, kind):
 	# (10.12 started a cp for one file after the other, in the parent: a fifth of the speed of the same files as sources.)
