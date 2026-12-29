@@ -88,6 +88,15 @@ def test_a_few_large_files_are_copied_side_by_side(tmp_path, kind, number, size,
 	assert [os.path.getsize(str(tmp_path / 'out/src' / name)) for name in names(tmp_path / 'out/src')] == [size << 20] * number
 
 
+def test_a_folder_of_small_files_gets_a_pool_by_its_files(tmp_path):
+	# (A worker for each of 80 small files where -j is large: the folders were copied more slowly than one at a time, for the time the workers take to start.)
+	_linked(tmp_path, [('app/all', '../src')], ['app/own'] + ['src/%d' % n for n in range(80)])
+	count = 'hpcp.pools, pool = [], hpcp._copy_pool; hpcp._copy_pool = lambda workers: hpcp.pools.append(workers) or pool(workers); import atexit; atexit.register(lambda pid=hpcp.os.getpid(): pid == hpcp.os.getpid() and print("POOLS", hpcp.pools))'
+	rc, output = _pooled(['app', '-d', 'out/', '-lt', '-j', '32'], tmp_path, first='hpcp._POOL_FROM = 0; ' + count)
+	assert rc == 0 and b'POOLS [32, 8]' in output, output[-2000:]
+	assert names(tmp_path / 'out/src') == names(tmp_path / 'src')
+
+
 def test_a_linked_folder_is_whole_before_the_next_is_made(tmp_path):
 	# (What is there is taken as it is: a run that is stopped can leave the folder it is at half there, and no other.)
 	_linked(tmp_path, [('app/' + name, '../sw' + name) for name in 'abc'], ['sw%s/%d' % (name, number) for name in 'abc' for number in range(3)] + ['app/own'])

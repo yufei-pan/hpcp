@@ -3885,7 +3885,10 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 			return copy_file(source, places)[2]
 		files, _, size, _ = ((), (), 0, ()) if max_workers == 1 or os.path.islink(source) else get_file_list(source, exclude=exclude, parallel_file_listing=False)
 		if _pool_pays(len(files), size, max_workers):
-			return copy_files_parallel_batch([(source, places)], min(max_workers, len(files)), exclude=exclude)[2]
+			# (A worker takes some ms to start, and a small folder is copied before many of them have: with -j 128, 60 folders of 66 files took 5.3 s with a worker
+			# for each file and 1.9 s with 8. So small files get a worker for every 16 of them, and 8 at least; large ones one each.)
+			workers = len(files) if size > _POOL_BYTES else min(len(files), max(8, len(files) // 16))
+			return copy_files_parallel_batch([(source, places)], min(max_workers, workers), exclude=exclude)[2]
 		return copy_files_serial_batch([(source, places)], exclude=exclude)[2]
 	def bring():
 		"""Copy the files that wait."""
