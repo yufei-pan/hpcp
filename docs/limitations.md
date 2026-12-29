@@ -428,11 +428,17 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Revisit when:** somebody meets it.
 - **Approved:** 2026-12-27, chief's decision C1616 (not the user's words); that a stop does it too by C1622, the same day. The user did not ask for it. To undo: "refuse a patch that brings another C library where there is too little room".
 
+### A move of sources that lie in one another, beside another source, can keep every source
+- **Kind:** deferred.
+- **What the operator sees:** `hpcp app/r2/ app/ b/ -d out/ -rm -rf`, where `r2` and `b` both hold a file `f`, ends with 212 and removes nothing, though everything is copied: the `f` of `r2` is at `out/r2/f`. A copy (without `-rm`) ends with 0. Way out: give the source that lies in another a run of its own. As in 10.10.
+- **Why:** a move keeps every source where a later source replaced a file of an earlier one, since that file's copy is gone, and does not ask whether another place in the copy holds it.
+- **Revisit when:** 10.13.
+
 ### A move of a source that lies behind a link of another source leaves what it holds
 - **Kind:** deferred.
 - **What the operator sees:** `hpcp -rm src/lb/x src -d out/`, where `src/lb` is a link to a folder, copies what `src/lb/x` holds and moves the link, but leaves those files at the source, mostly with exit code 0 and no word (now and then 192, with `not removing .../src/lb`). Way out: move the two sources in two runs, the inner one first. As in 10.10.
 - **Why:** the move removes the outer source, the link `src/lb` in it, and does not reach the inner source's files from there.
-- **Revisit when:** 10.12.
+- **Revisit when:** 10.13.
 
 ### A clean by a stored list can keep an extra link
 - **Kind:** deferred.
