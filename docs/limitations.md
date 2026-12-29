@@ -316,11 +316,11 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Revisit when:** somebody meets it.
 - **Approved:** 2026-12-25, chief's decision C1422 (not the user's words). The user did not ask for it; a review of 10.06 found it.
 
-### A comparison against a stored list misses a file that was written again within its second
+### A comparison against a stored list goes by the last 64 KiB of each file
 - **Kind:** deferred.
-- **What the operator sees:** `-cfl` or `-dfl` with a list (`-fl LIST`) says nothing of a file above 64 KiB that was written again a second or two after the list was made, with the same size and the same last 64 KiB, where times are whole seconds. Way out: make the list with `-fh`, and compare with `-fh`. Between two trees 10.10 ended it. 10.09 does the same.
-- **Why:** a list holds the time and the hash of the end that a file had, and there is nothing left to read the rest from.
-- **Revisit when:** 10.11: a list that notes that a time is a whole second, and the hash of the whole file for a young one.
+- **What the operator sees:** `-cfl` or `-dfl` with a list (`-fl LIST`) says nothing of a file above 64 KiB that was written again, at whatever time, with the same last 64 KiB: the list holds a hash of that end, and neither the size nor the time. Way out: make the list with `-fh`, and compare with `-fh`. A comparison of two trees goes by size and time too. As in every version.
+- **Why:** a hash of whole files reads all of a tree, and a line with more in it is one that hpcp 10.10 and older take for another file.
+- **Revisit when:** 10.12: a list that holds the size and the time of each such file.
 
 ### On a FAT a file that is written again within two seconds is taken for the same
 - **Kind:** known limitation.
@@ -364,40 +364,10 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Revisit when:** somebody needs both in one run.
 - **Approved:** 2026-12-27, chief's decision C1631 (not the user's words). The user did not ask for it. To undo: "keep patterns for each source".
 
-### A stored list of a relative source that ends in `/..`
-- **Kind:** deferred.
-- **What the operator sees:** `hpcp x/src/s/.. -fl LIST` names its entries `../...`, and `-cfl` or `-dfl` with that list shows all as added and as deleted. Write the source without `..`. As in every version.
-- **Why:** a source keeps its spelling in the lists that it gives; other names could make `-rme -rf` with an old list take files for extra.
-- **Revisit when:** 10.11.
-
-### Links of a source that lies in another source of the same run
-- **Kind:** deferred.
-- **What the operator sees:** `hpcp src/a src -d out/` makes `out/a` without its links, with exit code 0; its files are there, and `out/src/a` is whole. Way out: a run for each. 10.09 does the same.
-- **Why:** a run notes where each link goes once, by its path at the source, and the second source takes the place of the first.
-- **Revisit when:** 10.11.
-
-### `-lt` with a link inside a linked tree that another link leads through
-- **Kind:** deferred.
-- **What the operator sees:** `b -> ../../sw/lib64/f` and `a -> ../../sw` in the source, where `lib64` in `sw` is a link to `lib`: the first run ends 162 (`.../sw/lib64 is a directory in the destination`), and a move removes nothing; a rerun goes through and leaves `lib64` a folder. So too with `l -> ../../sw/lib64` beside a link to a file in `sw/lib64`. Way out: copy `sw` first, in a run of its own. 10.09 did so in some runs and left files out in others.
-- **Why:** the links inside a linked tree are made after the source's own, which make the folders on the way to their files.
-- **Revisit when:** 10.11.
-
-### `-lt` where something is missing behind a link that is copied too
-- **Kind:** deferred.
-- **What the operator sees:** `conf -> current/new` and `current -> ../shared` in the source, and a `shared` at the destination without `new`: the run says `Failed to bring what a link leads to` and ends with 162 (212 where it is to move or to clean), and `conf` leads nowhere. Where `conf` lies in a tree that another link brought along, only the first run says so. Way out: copy `shared` as well, or, where `-e` leaves it out, leave `conf` out too. With `-rds` a file can go to another destination than the link on its way: then each run ends so. Where `conf` leads to a folder and another link of the run brings a part of it, nothing is said, and the rest of that folder is missing there (a copy of `shared` brings it). 10.09 put a folder with this one file in the place of `current`.
-- **Why:** the file belongs where `current` leads. Following the links to it was built three times for 10.10 and taken out again: each review found a tree that it got wrong.
-- **Revisit when:** 10.11.
-
-### `-lt` where a link that is at the destination already is on the way
-- **Kind:** deferred.
-- **What the operator sees:** `etc/vi -> ../bin/vi`, with `bin -> usr/bin` beside `etc` and at the destination, whose `usr/bin` has no `vi`: `hpcp etc -d out/ -lt` puts a folder with `vi` alone in the place of `out/bin`, with a `Note` and exit code 0, and a link such as `etc/sh -> ../bin/sh` leads nowhere until the next run. Way out: copy `usr/bin` first. As in 10.09.
-- **Why:** `bin` is no link of this run, so it is taken for what the destination has at the place of a folder.
-- **Revisit when:** 10.11.
-
 ### An exclude that is a path to a link keeps the link, not what it leads to
 - **Kind:** known limitation.
 - **What the operator sees:** `hpcp -rf app/releases -e app/current` removes the release that `current` leads to, with a slash at the end of the exclude too, as 10.05 does. Way out: `-e "$(realpath app/current)"` keeps the release.
-- **Why:** a link is the link wherever hpcp takes a name (`hpcp -rf app/current/` removes the link). A second reading, for removals alone, was built for 10.06 and taken out again: each review found the next fault in it.
+- **Why:** an exclude and a removal take a link for the link (`hpcp -rf app/current/` removes the link). A second reading, for removals alone, was built for 10.06 and taken out again: each review found the next fault in it.
 - **Revisit when:** somebody loses what a link in an exclude led to.
 - **Approved:** 2026-12-25, chief's decision C1443 (not the user's words). The user did not ask for it. To undo: "a removal also keeps what an excluded link leads to".
 
@@ -463,3 +433,68 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Why:** a disk that cannot hold old and new at once has a moment with neither, and a refusal would turn away patches that 10.08 applies.
 - **Revisit when:** somebody meets it.
 - **Approved:** 2026-12-27, chief's decision C1616 (not the user's words); that a stop does it too by C1622, the same day. The user did not ask for it. To undo: "refuse a patch that brings another C library where there is too little room".
+
+### A move of a source that lies behind a link of another source leaves what it holds
+- **Kind:** deferred.
+- **What the operator sees:** `hpcp -rm src/lb/x src -d out/`, where `src/lb` is a link to a folder, copies what `src/lb/x` holds and moves the link, but leaves those files at the source, mostly with exit code 0 and no word (now and then 192, with `not removing .../src/lb`). Way out: move the two sources in two runs, the inner one first. As in 10.10.
+- **Why:** the move removes the outer source, the link `src/lb` in it, and does not reach the inner source's files from there.
+- **Revisit when:** 10.12.
+
+### A copy of sources that lie in one another, beside another source, can report a clash where nothing is wrong
+- **Kind:** deferred.
+- **What the operator sees:** `hpcp app/r2/ app/ b/ -d out/`, where `r2` and `b` both hold a file `f`, ends with 213 (`Destination clash`), a move with 212 and nothing removed, though everything is copied, and `hpcp app/r2/ b/ -d out/` alone ends with 0. So does `hpcp app/ app/current/ app/previous/ -d bk/` where `bk` is a link to a folder. Way out: give the source that lies in another a run of its own. As in 10.10.
+- **Why:** the check at the end of a copy cannot tell this overlap from two names that a destination took for one.
+- **Revisit when:** 10.12.
+
+### A stored list of a source that ends in `/..`
+- **Kind:** deferred.
+- **What the operator sees:** a list made of a relative `a/..` (`hpcp x/src/s/.. -fl LIST`) is compared right only with such a source, alone. Compared as `x/src/`, as `x/src/s/../` (a slash behind it), as `.`, by an absolute name or beside a second source, `-cfl` and `-dfl` show all as added and as deleted; so does a list that 10.05 or older made of an absolute `a/..`, or of `ln/..` where `ln` is a link, whatever it is compared with. Way out: compare as the list was made, or make a list of the folder by its own name. As in 10.10. Nor is a list made as `..` in a folder that is alone in its parent and holds a folder of its own name (`cd x/s && hpcp .. -fl LIST`, with `x/s/s`), however it is compared: no line of it tells it from a list of `x/`. Make that one of `x` by its name.
+- **Why:** such a list names its entries from `a`, and no line of it says so.
+- **Revisit when:** 10.12, where the lines of a list change.
+
+### A clean by a stored list can keep an extra link
+- **Kind:** deferred.
+- **What the operator sees:** `hpcp SRC -fl LIST -rme` leaves a link that the list does not hold, with exit code 0: one whose name and target together give a line of the list. With a list that 10.10 or older wrote, a link added or renamed since beside a listed link with the same target is one. A comparison with a list that 10.11 made (`-cfl`) names it. Way out: compare with such a list, or remove the link by its name.
+- **Why:** a list that an older hpcp wrote can hold a link under a line that does not name it, so a clean that finds such a line keeps the link, and no list says which hpcp wrote it.
+- **Revisit when:** 10.12, whose lists tell that they are new, so that such lines are asked of older lists alone.
+
+### A link typed with a slash that is led elsewhere while the run goes
+- **Kind:** known limitation.
+- **What the operator sees:** `hpcp current/ -d backup/` while a deploy leads `current` to another release: hpcp names it and ends with 190 (212 for a mirror, nothing removed). Until a second run the copy can lack files; on a Mac it can hold files of both releases. Way out: run it again.
+- **Why:** the source keeps the name that was typed in every step, so it is read through the link as the link stands then. To take the folder at the start gives excludes and messages another name than the typed one; to hold the folder open adds state to each worker.
+- **Revisit when:** it hits somebody's nightly run.
+- **Approved:** 2026-12-28, chief's decision C1726 (not the user's words). The user did not ask for it. To undo: "hpcp takes the real folder at the start" or "hpcp holds the source folder open".
+
+### A move and an image take a link typed with a slash as the link
+- **Kind:** known limitation.
+- **What the operator sees:** `hpcp -rm current/ -d out/`, where `current` is a link to a folder, ends with 212 and removes nothing; `hpcp current/ -di x.img` puts the link into the image, not what the folder holds, and ends with 0. A move's error names the folder; so does a `Note` where the image gets no file at all. Way out: name that folder, `hpcp -rm "$(realpath current)/" -d out/`. As `mv` has it, and as 10.10 did, but for a move onto a link to a folder (10.10 replaced the link, exit 0).
+- **Why:** a copy only reads through the link. A move would take away behind it what another source holds or an exclude names otherwise; in an image the folder and the link want one place. Three reviews found such states one after another. For a removal the same reading was built for 10.06 and taken out again.
+- **Revisit when:** somebody needs it in a script that cannot name the folder.
+- **Approved:** 2026-12-28, chief's decision C1762 (not the user's words; it rests on theirs of 2026-12-08). The user did not ask for it. To undo: "moves and images follow `current/` as well, with a guard for each state the reviews found".
+
+### `-lt` brings what is missing once, and follows no link of the copy
+- **Kind:** known limitation.
+- **What the operator sees:** `-lt` makes the links of a copy lead somewhere; it keeps nothing up to date. The way out is the same for all that follows: name the folder that the links lead to as a source too (`hpcp srv/app srv/shared -d out/`), or copy it first; then it comes whole, and later runs bring what is new.
+  - `conf -> current/new` and `current -> ../shared` in the source, and a `shared` at the destination without `new`: each run names `conf` and ends with 162 (212 where it is to move or to clean). With `-rds` a file can go to another destination than the link on its way: then each run ends so.
+  - `a -> ../sw` and `b -> ../sw/lib64/f`, where `lib64` in `sw` is a link to `lib`: the first run ends with 162, a second goes through and leaves `lib64` a folder.
+  - `etc/vi -> ../bin/vi`, with `bin -> usr/bin` at the destination and no `vi` there: a folder `bin` with `vi` alone takes that link's place, with a `Note`. Links that led through it (`etc/sh -> ../bin/sh`) are named, 162, and the next run brings what they need.
+  - A link that goes through a folder and up again (`../tool/bin/../lib/so`, or `cur/../lib/so` where `cur` is a link) is named at each run, 162, where that folder is not at the destination; name all that lies on its way (`tool`, or `cur` and `sw`).
+  - A folder that a link brings can hold a link that climbs above another link on the way to it (`releases/5/share/doc -> ../../../current/share`, with `current -> releases/5`, where `releases/5` is copied alone): the folder comes once, and the run that brings it names that link and ends with 162; a later run takes the folder as it is, with exit code 0, and the link in it stays dead. Copy both (`hpcp srv/app/releases srv/app/current -d out/`), or leave the link out (`-e doc`).
+  - What is there is taken as it is, with exit code 0: a linked folder does not get the files that are new in it, nor those that a stopped run or a full disk left out, nor the rest of one of which an earlier run, or one beside it, brought a part (`b/x -> ../shared/x` copied first, then `a/all -> ../shared`), and with `tool -> ../rel/current/tool` a release with the same file names keeps the old `tool`. Where a folder that `-lt` made stands in the place of a link (`rel/current`), a copy that names `rel` ends with 162 until you move it aside.
+  - `-rme` cleans after the links are looked at, so it can remove what one needs, with exit code 0 (a link of the destination's own on its way, `out/shared -> big`); and a move takes its source away after it, so a link that leads back there (`hpcp -rm srv/app/ -d srv/app2/`, with `app/l -> ../app/x`) leads nowhere then, as after `mv`. And with exit code 0 where two links want two different files in one place (`one/app/l` and `two/lib/l`, both `-> ../shared/x`), both read the one that is there: copy the two to destinations of their own. With `-rds` a linked folder can be spread over several destinations.
+- **Why:** to follow each link through what the destination has was built five times, for 10.10 and 10.11. Each review found trees that came out worse, some with exit code 0. A look at the end, whether each link leads somewhere, needs none of that.
+- **Revisit when:** somebody's nightly run needs it.
+- **Approved:** 2026-12-28, chief's decision C1756 (not the user's words; it rests on theirs of 2026-12-08). The user did not ask for it. To undo: "another try at -lt in 10.12", or "a dead link left says 0 again".
+
+
+### A mirror by a stored list removes in the folder that a link leads to
+- **Kind:** deferred.
+- **What the operator sees:** `hpcp current/ -fl LIST -rme` removes what LIST does not name from the folder that `current` leads to when the run begins, whoever made that link; so in 10.10. Way out: name the folder by its own name (`hpcp app/releases/5/ -fl LIST -rme`).
+- **Why:** a list is checked against what the source holds, and a link with a slash behind it holds what its folder does.
+- **Revisit when:** 10.12.
+
+### A comparison reads a link typed without a slash as its folder
+- **Kind:** deferred.
+- **What the operator sees:** where the copy or the stored list holds the link (`hpcp app/current app/etc/ -d out/`, or `-fl`), `-cfl` and `-dfl` show what it leads to as added and the link as deleted; so too where the copy left a link with a slash out for an exclude. As in 10.10.
+- **Why:** the comparison reads the folder behind the link, and does not ask what the copy left out.
+- **Revisit when:** 10.12.

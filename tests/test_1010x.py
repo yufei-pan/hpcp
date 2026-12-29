@@ -346,11 +346,9 @@ def test_a_closed_stdin_is_one_with_nothing_in_it(tmp_path, words):
 @pytest.mark.parametrize('source', ['x/src/.', 'x/src/s/..', 'x/src/./', '{top}/x/src/.', '{top}/x/src/s/..', 'x/src/'])
 @pytest.mark.parametrize('how', ['destination', 'list'])
 def test_a_source_that_ends_in_a_dot_is_compared_as_what_it_holds(tmp_path, source, how):
-	# (As a copy lands it. 10.09 showed all of it as added, below 'src/', and as deleted. A list of '..' keeps the names that such a list had.)
+	# (As a copy lands it. 10.09 showed all of it as added, below 'src/', and as deleted.)
 	write(tmp_path / 'x' / 'src' / 's' / 'f')
 	write(tmp_path / 'x' / 'src' / 'g')
-	if (how, source) == ('list', 'x/src/s/..'):
-		pytest.skip('a stored list of such a source')
 	source = source.format(top=os.path.realpath(str(tmp_path)))
 	against = ['-d', 'out/'] if how == 'destination' else ['-fl', 'LIST']
 	assert run([source] + against, tmp_path)[0] == 0
@@ -420,14 +418,14 @@ def test_a_link_is_made_behind_those_on_the_way_to_its_target(tmp_path, links):
 def test_the_order_keeps_each_link_also_in_two_spellings(tmp_path, monkeypatch, hpcp_mod):
 	_linked(tmp_path, [('src/x', 'lib64/f'), ('src/lib64', 'lib')], ['src/lib/f'])
 	monkeypatch.chdir(str(tmp_path))
-	assert hpcp_mod._targets_first(['src/x', './src/x', 'src/gone', 'src/lib64']) == ['src/lib64', 'src/x', './src/x', 'src/gone']
+	assert [link for link, _ in hpcp_mod._targets_first([(link, []) for link in ('src/x', './src/x', 'src/gone', 'src/lib64')])] == ['src/lib64', 'src/x', './src/x', 'src/gone']
 
 
 def test_a_link_that_leads_through_itself_costs_no_memory(tmp_path, hpcp_mod):
 	# (Each step put its whole target in front of what was left: 40 of them, each with the names of all folders above, took hundreds of MB.)
 	for name in 'ab':
 		os.symlink(name + '/x' * 500, str(tmp_path / name))  # (XFS holds 1,023 bytes)
-	links = [str(tmp_path / name) for name in 'ab']
+	links = [(str(tmp_path / name), []) for name in 'ab']
 	tracemalloc.start()
 	try:
 		assert sorted(hpcp_mod._targets_first(links)) == links and tracemalloc.get_traced_memory()[1] < 20 << 20
@@ -447,7 +445,7 @@ def test_tracking_copies_a_tree_that_holds_all_its_targets_as_it_is(tmp_path, hp
 			way = draw.choice(folders + [link + '/' for link in links if os.path.isdir(str(root / link))]) + draw.choice(['f', ''] + ['l{}'.format(i) for i in range(number)])
 			os.symlink(os.path.relpath(way or '.', os.path.dirname(name) or '.'), str(root / name))
 			links.append(name)
-		order = [os.path.relpath(link, str(root)) for link in hpcp_mod._targets_first([str(root / link) for link in sorted(links)])]
+		order = [os.path.relpath(link, str(root)) for link, _ in hpcp_mod._targets_first([(str(root / link), []) for link in sorted(links)])]
 		assert sorted(order) == sorted(links), seed
 		texts = {link: os.readlink(str(root / link)) for link in links}
 		leads = {link: os.path.exists(str(root / link)) for link in links}
@@ -517,11 +515,12 @@ def test_a_link_of_a_linked_tree_puts_no_folder_in_the_place_of_one_of_the_sourc
 	assert rc == 162 and names(tmp_path / 'out') == ['app/a', 'app/current', 'app/data', 'ext/conf', 'shared/old'], output[-2000:]
 
 
-def test_a_source_behind_a_link_leaves_its_links_and_says_what_is_missing(tmp_path):
-	# (10.09 put db.yml into a folder in the place of `config`, with exit code 0 or 162; a form of 10.10 said nothing and ended with 0.)
+def test_a_source_behind_a_link_brings_what_its_links_lead_to(tmp_path):
+	# (10.09 put db.yml into a folder in the place of `config`, with exit code 0 or 162; 10.10 named it, 162.)
 	_linked(tmp_path, [('app/current', 'releases/1'), ('app/releases/1/etc/config', '../../../shared/config'), ('app/releases/1/etc/db.yml', 'config/db.yml')], ['app/shared/config/db.yml'])
-	rc, output = run(['app/current/etc', '-d', 'd/x/y/', '-lt'], tmp_path)
-	assert rc == 162 and b'Failed to bring what a link leads to' in output and names(tmp_path / 'd') == ['x/y/etc/config', 'x/y/etc/db.yml'], output[-2000:]
+	for _ in range(2):
+		rc, output = run(['app/current/etc', '-d', 'd/x/y/', '-lt'], tmp_path)
+		assert rc == 0 and names(tmp_path / 'd') == ['shared/config/db.yml', 'x/y/etc/config', 'x/y/etc/db.yml'], output[-2000:]
 
 
 @pytest.mark.parametrize('move', [[], ['-rm', '-rf']], ids=['copy', 'move'])
@@ -537,10 +536,10 @@ def test_what_a_later_link_brings_is_not_missing(tmp_path, links, files, move):
 	assert (tmp_path / 'out/app/libfoo.so').read_text() == files[0] and (tmp_path / 'src/app').exists() is not bool(move)
 
 
-def test_what_is_left_out_behind_a_link_is_no_error_where_the_link_to_it_is_left_out_too(tmp_path):
+def test_what_is_left_out_behind_a_link_is_no_error(tmp_path):
 	_linked(tmp_path, [('src/app/current', 'releases/2'), ('src/app/conf', 'current/conf.yml')], ['src/app/releases/2/conf.yml', 'src/app/a'])
 	rc, output = run(['src/app', '-d', 'out/', '-lt', '-e', 'releases'], tmp_path)
-	assert rc == 162 and b'(-e)' in output and names(tmp_path / 'out/app') == ['a', 'conf', 'current'], output[-2000:]
+	assert rc == 0 and b'is excluded: not copying it' in output and names(tmp_path / 'out/app') == ['a', 'conf', 'current'], output[-2000:]
 	rc, output = run(['src/app', '-d', 'new/', '-lt', '-e', 'releases', '-e', 'conf'], tmp_path)
 	assert rc == 0 and names(tmp_path / 'new/app') == ['a', 'current'], output[-2000:]
 

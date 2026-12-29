@@ -731,3 +731,33 @@ entries go last, in the same commit as the change:
 - Why we had to change: the image is mounted below `/tmp` for the run, so `-e '/tmp/*'` or `-e 'tmp*'` left out all of it, with exit code 0.
 - Original design was wrong because: a pattern was held against the path that hpcp reads from, and for an image that path is hpcp's own choice. Three other routes had been mended for that one by one.
 - Lesson: where a run makes the place at which it reads what the operator named, hold no word of theirs against that place's own name; and when one route gets such a rule, look for the others that mount.
+
+## 2026-12-27 One name can have two places
+- Changed: with a source that lies in another (`hpcp src/a src -d out/`) each of the two gives its links their places. They came to one of them only, with exit code 0.
+- Why we had to change: the links of a run were kept in a dict from a link to its places, so the second source that held a link took the entry of the first. Files are kept by source, and were right.
+- Original design was wrong because: a path at the source was taken for a job. The job is the path and the source that brings it.
+- Lesson: before a dict is keyed by a thing, ask whether one thing can have two entries; test the route that merges with two inputs that overlap.
+
+## 2026-12-28 A name that was typed is not swapped for the one it leads to
+- Changed: a source that is a link typed with a slash (`current/`) keeps that name in every step: excludes, messages and mirrors meet `current`. A run that finds the link led elsewhere at its end says so and ends with 190 (212 for a mirror).
+- Why we had to change: the first form put the folder behind the link in the source's place before anything else. An exclude typed below `current/` held no longer, so a move took what it was to leave; a source behind a `..` was read by the text of its path; a source that an exclude names was moved all the same; an image got the folder by its own name.
+- Original design was wrong because: one name was swapped for another at the start, and every later step that knows something of the typed name (an exclude, a guard, a message) met a name it had not heard of. Each wanted a translation of its own, and each translation missed a form.
+- Lesson: keep the name that was typed as the name of the thing; ask where it leads at the step that needs the answer, and never put the answer in the name's place.
+
+## 2026-12-28 A new reading of a name goes to the steps that only read
+- Changed: `current/`, a link typed with a slash, is its folder in a copy and in a mirror. A move, an image and a removal keep the link. Whether it is one is noted once, from the word that was typed, before hpcp puts a slash of its own behind a name.
+- Why we had to change: the first form gave the new reading to moves and images too. Three reviews found, one after another, a move that took away through the link what an exclude had left out of another source, or what lay behind another user's link; and images in which the folder and the link wanted one place.
+- Original design was wrong because: a wrong reading costs a copy a file too many, and a move the source. Each guard answered one state, and the states come from what may lie beside a link, which has no end.
+- Lesson: give a name's new meaning first to what only reads. Where a wrong one takes something away, keep the old meaning, say what to type, and wait for somebody who needs more.
+
+## 2026-12-28 Ask the result, not the plan
+- Changed: when all links are made, `-lt` looks at each link that leads to something at the source. One that leads nowhere at the destination is named, and the run ends with 162 (212 for a move or a mirror). What an exclude leaves out is no error, also behind another link. A link of a source that was named through a link is read from the folder where it really lies.
+- Why we had to change: whether a link leads somewhere was worked out ahead, from the texts of the links, their order and what the destination had. Where that was wrong the run ended with 0 and a dead link. Five forms, for 10.10 and 10.11, each cured what the last review had found, and each next review found another tree; the last one took 240 lines.
+- Original design was wrong because: the promise is about the result, and nothing looked at the result.
+- Lesson: where a promise can be asked of the finished work in one cheap look, ask it there. The plan may then be simple and miss a case, as what it misses is named.
+
+## 2026-12-28 A path with a value joined to it is no path
+- Changed: the line of a stored list (`-fl`) for a link whose target has a `..` that reached back over the link's name holds `path:target` now; every other line is as it was. A clean by an older list keeps such a link by the line that the older writer made of it.
+- Why we had to change: `path:target` was made relative as one path, so the `..` of the target took the link's own name away. `-rme` by the list took the link for extra and removed it, with exit code 0, on a tree that had not changed.
+- Original design was wrong because: two things were joined into one string before a step that reads one of them by its own rules.
+- Lesson: keep a name apart from what is written beside it until every step on the name is done; and when a written format is mended, read what the old writer made of live things too.

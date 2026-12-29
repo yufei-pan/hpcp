@@ -15,10 +15,11 @@ def _run_with_embedded_multicmd(tmp_path, code):
 
 
 @pytest.mark.parametrize('installed, uses_installed', [
-	("'1.86'", True),
+	("'1.87'", True),
 	("'1.100'", True),   # float('1.100') == 1.1 would wrongly reject it
 	("'2.0'", True),
-	("'1.85'", False),   # older than the embedded copy
+	("'1.86'", False),   # older than the embedded copy
+	("'1.85'", False),   # older still: 10.06 to 10.08's copy
 	("'1.83'", False),   # older still: 10.05's copy
 	("'1.82'", False),   # older still: it showed a later atexit handler's unwaited commands live (1.83)
 	("'1.81'", False),   # older still: an exit while a command's output was still shown could abort (1.82)
@@ -36,7 +37,7 @@ def _run_with_embedded_multicmd(tmp_path, code):
 	("'1.59'", False),   # older still: no thread-start fix (1.60)
 	("'1.58'", False),   # older still: no pass_fds
 	("'1.56'", False),   # the floor pip accepts, older than the embedded copy
-	("'1.9'", False),    # minor 9 < 86, though float('1.9') > 1.86
+	("'1.9'", False),    # minor 9 < 87, though float('1.9') > 1.87
 	("'garbage'", False),
 	(None, False),       # a module without a version
 ])
@@ -47,11 +48,11 @@ def test_an_installed_multicmd_is_used_only_when_not_older_than_the_embedded_one
 		cwd=str(tmp_path), env=env, universal_newlines=True, check=True).stdout.split()
 	assert out[0] == str(uses_installed)
 	if not uses_installed:
-		assert out[1] == '1.86'
+		assert out[1] == '1.87'
 
 
 def test_embedded_multicmd_is_used_when_the_installed_one_is_older(tmp_path):
-	assert _run_with_embedded_multicmd(tmp_path, 'import hpcp; print(hpcp.multiCMD.version)').strip() == '1.86'
+	assert _run_with_embedded_multicmd(tmp_path, 'import hpcp; print(hpcp.multiCMD.version)').strip() == '1.87'
 
 
 @pytest.mark.skipif(os.name != 'posix', reason='pass_fds is POSIX')
@@ -63,7 +64,7 @@ r, w = os.pipe()
 task = hpcp.multiCMD.run_commands([['sh', '-c', 'echo through >&%d' % w]], quiet=True, return_object=True, pass_fds=(w,))[0]
 os.close(w)
 print(hpcp.multiCMD.version, task.returncode, os.read(r, 100).decode().strip())"""
-	assert _run_with_embedded_multicmd(tmp_path, code).split() == ['1.86', '0', 'through']
+	assert _run_with_embedded_multicmd(tmp_path, code).split() == ['1.87', '0', 'through']
 
 
 def test_the_import_gate_tracks_the_embedded_copy_and_no_installer_is_asked_for_multicmd():
@@ -75,7 +76,7 @@ def test_the_import_gate_tracks_the_embedded_copy_and_no_installer_is_asked_for_
 		source = f.read()
 	# the embed sits one tab in, inside the import's signal mask (9.88)
 	gate = re.search(r"\) < \((\d+), (\d+)\):\n\t\t\traise ImportError\('multiCMD too old'\)", source)
-	assert '%s.%s' % gate.groups() == '1.86'
+	assert '%s.%s' % gate.groups() == '1.87'
 	header = source[:source.index('# ///\n', source.index('# /// script\n') + 1)]
 	assert 'xxhash' in header and 'multicmd' not in header.lower()
 	with open(os.path.join(_ROOT, 'setup.py'), encoding='utf-8') as f:
