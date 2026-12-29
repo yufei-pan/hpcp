@@ -539,6 +539,33 @@ def test_a_destination_that_lies_in_a_source_or_is_one_is_no_part_of_what_is_com
 	assert rc == 0 and sorted((row.op, row.path) for row in hpcp.read_changes(str(tmp_path / 'rows'))) == [('D', 'old/'), ('D', 'old/f')], output[-2000:]
 
 
+@pytest.mark.parametrize('sources, dest', [(['./'], 'bk/'), (['a', 'bk', 'd'], 'bk/'), (['a', 'bk', 'd'], '../real/')], ids=['holds-it', 'among-the-sources', 'by-its-own-name'])
+def test_a_link_to_the_destination_is_no_part_of_what_is_compared(tmp_path, sources, dest):
+	for name in ('s/a', 's/d/f', 'real/old'):
+		write(tmp_path / name, name)
+	os.symlink('../real', str(tmp_path / 's/bk'))
+	words = sources + ['-d', dest]
+	assert run(words, tmp_path / 's')[0] == 0 and names(tmp_path / 'real') == ['a', 'd/f', 'old']
+	rc, output = run(words + ['-dfl', str(tmp_path / 'rows')], tmp_path / 's')
+	assert rc == 0 and [(row.op, row.path) for row in hpcp.read_changes(str(tmp_path / 'rows'))] == [('D', 'old')], output[-2000:]
+
+
+@pytest.mark.skipif(os.name != 'posix' or os.geteuid() == 0, reason='root reads every folder')
+@pytest.mark.parametrize('how', [[], ['-pfl']], ids=['walk', 'pool'])
+def test_a_folder_that_an_exclude_keeps_unread_at_the_destination_stays_unread_beside_an_exclude_for_folders_that_fits_it(tmp_path, how):
+	# (-e backup/ lists the destination with the excludes, as up to 10.11: a lost+found there ended the comparison with 209.)
+	write(tmp_path / 's/d/f', 'x')
+	write(tmp_path / 'backup/lost+found/f', 'x')
+	words = ['s/', '-d', 'backup/', '-e', 'backup/', '-e', 'lost+found'] + how
+	assert run(words, tmp_path)[0] == 0 and names(tmp_path / 'backup') == ['d/f', 'lost+found/f']
+	os.chmod(str(tmp_path / 'backup/lost+found'), 0)
+	try:
+		rc, output = run(words + ['-dfl', 'rows'], tmp_path)
+	finally:
+		os.chmod(str(tmp_path / 'backup/lost+found'), 0o700)
+	assert rc == 0 and hpcp.read_changes(str(tmp_path / 'rows')) == [], output[-2000:]
+
+
 @pytest.mark.skipif(not hasattr(os, 'mkfifo'), reason='FIFOs')
 @pytest.mark.parametrize('pattern', ['zz', 'bk/a', 'bk/pipe'], ids=['unrelated', 'the-folder-above', 'the-fifo'])
 def test_a_comparison_of_two_trees_with_an_exclude_names_what_is_not_the_same_thing(tmp_path, pattern):
@@ -577,20 +604,22 @@ def test_a_file_that_a_list_cannot_read_is_a_listing_error_as_before(here, capfd
 	assert "Listing error: s/no: [Errno 13] Permission denied: 's/no'" in capfd.readouterr().err
 
 
-@pytest.mark.parametrize('renamed', [False, True], ids=['removed', 'renamed'])
-def test_a_file_that_goes_while_a_list_is_made_is_an_error_and_keeps_its_name(here, monkeypatch, capfd, renamed):
-	# (It was left out, with exit code 0: a clean by the list took the file under its new name, or back in its place, for extra. Up to 10.11 as here.)
+@pytest.mark.parametrize('what', ['s/d/f', 's/e'], ids=['file', 'folder'])
+def test_what_goes_while_a_list_is_made_keeps_its_name_and_is_a_note(here, monkeypatch, capfd, what):
+	# (A tree in use loses files at any time: the list is hashed only when all of it is listed, and each such run ended with 209.)
 	for name in ('s/a', 's/d/f', 's/z'):
 		_file(here / name)
+	os.mkdir('s/e')
 	state = hpcp.get_entry_state
 	def late(path, *args, **how):
-		if path.endswith('d/f') and os.path.exists('s/d/f'):
-			os.rename('s/d/f', 's/d/g' if renamed else 'gone')
+		if os.path.exists(what):
+			os.rename(what, 'gone')
 		return state(path, *args, **how)
 	monkeypatch.setattr(hpcp, 'get_entry_state', late)
-	assert hpcp.hpcp(['s/'], target_file_list='L', single_thread=True) == 209
-	assert "Listing error: s/d/f: [Errno 2]" in capfd.readouterr().err
-	assert 'd/f:' in (here / 'L').read_text().splitlines()
+	assert hpcp.hpcp(['s/'], target_file_list='L', single_thread=True) == 0
+	assert 'Gone since it was listed: {}: [Errno 2]'.format(what) in capfd.readouterr().err
+	lines = (here / 'L').read_text().splitlines()
+	assert 'd/f:' in lines if what == 's/d/f' else 'e/' in lines
 
 
 def test_a_tab_is_written_as_it_is_where_the_line_would_not_pass_for_a_second_one(here):
