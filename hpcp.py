@@ -18556,11 +18556,15 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 			raise _Finished("Exiting after comparing file list.")
 
 		# {each source that is a link typed as its folder: that folder}. One is left out whole where an exclude names it, or by a path what it leads to, or
-		# where it leads into a source that is left out whole (runs/*/ -e r2/ with latest -> r2: those are the files of r2); nothing is asked of it then.
+		# where another source leaves that folder out, itself or all it lies in (app/*/ -e r2/ with current -> releases/r2: those are the files of r2);
+		# nothing is asked of it then.
 		behind = {src: folder for src, folder in zip(src_paths, map(_folder_behind, src_paths)) if folder}
-		gone = [os.path.realpath(path) for path in _excluded_roots([src for src in src_paths if behind and exclude and not os.path.islink(os.path.abspath(src))], exclude)]
+		tops = {os.path.abspath(src): os.path.realpath(src) for src in src_paths if behind and exclude and src not in behind and _is_folder(src)}
+		def left_out_elsewhere(folder):
+			ways = [(top, os.path.normpath(os.path.join(top, os.path.relpath(folder, real)))) for top, real in tops.items() if _lies_in(real, folder)]
+			return any(is_excluded(top + os.sep, exclude) or way != top and (_excluded_or_below(way, exclude, stop=top, directory=True) or is_excluded(way + os.sep, exclude)) for top, way in ways)
 		exclude = exclude.union(glob.escape(os.path.abspath(src)) + '/' for src, folder in behind.items()
-			if is_excluded(os.path.abspath(src), exclude) or is_excluded(folder, _paths(exclude)) or any(_lies_in(root, folder) for root in gone))
+			if is_excluded(os.path.abspath(src), exclude) or is_excluded(folder, _paths(exclude)) or left_out_elsewhere(folder))
 		left_whole = _excluded_roots(behind, exclude)
 
 		# Nothing below names a path through the working directory: sources and destinations are resolved, and one that needed

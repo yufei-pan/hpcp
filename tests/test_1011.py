@@ -355,6 +355,39 @@ def test_a_link_that_leads_into_a_source_that_is_left_out_whole_is_left_out_with
 	assert names(tmp_path / 'runs') == (['latest', 'r2/b', 'r2/sub/s'] if move else ['latest', 'r1/a', 'r2/b', 'r2/sub/s']), output[-2000:]
 
 
+# ---- a source that an exclude leaves out in part
+
+def _copy_of_an_app(tmp_path, monkeypatch, sources, image, exclude, move):
+	'''Return code and the names that hold the copy of app/, current -> releases/r2 (image: a folder stands for the mounted image).'''
+	_linked(tmp_path, [('app/current', 'releases/r2')], ['app/releases/r1/a', 'app/releases/r2/b', 'app/releases/r2/sub/s', 'app/releases/r2/cache/c', 'app/etc/e', 'x.img'])
+	monkeypatch.chdir(tmp_path)
+	how = {'dest_image': str(tmp_path / 'x.img')} if image else {'dest_paths': ['out/']}
+	if image:
+		(tmp_path / 'out').mkdir()
+		monkeypatch.setattr(hpcp, 'get_dest_from_image', lambda *args, **how: (str(tmp_path / 'out') + '/', str(tmp_path / 'out')))
+		monkeypatch.setattr(hpcp.time, 'sleep', lambda seconds: None)  # (its pause for a runner who is not root)
+	rc = hpcp.hpcp(list(sources), exclude=[exclude.format(top=tmp_path)], single_thread=True, remove=move, remove_force=move, **how)
+	return rc, names(tmp_path / 'out')
+
+
+@pytest.mark.parametrize('sources', [['app/current/', 'app/etc/', 'app/releases/'], ['app/', 'app/current/']], ids=['glob', 'beside'])
+@pytest.mark.parametrize('exclude', ['r2', 'r2/', 'releases/r2', 'r2/*', 'releases/r2/*', '{top}/app/releases/r2'])
+@pytest.mark.parametrize('image', [False, True], ids=['d', 'di'])
+@pytest.mark.parametrize('move', [False, True], ids=['copy', 'move'])
+def test_what_an_exclude_leaves_out_of_another_source_does_not_come_through_a_link(tmp_path, monkeypatch, capsys, reset_hpcp_globals, sources, exclude, image, move):
+	# (`app/*/ -rm -e r2/` with current -> releases/r2: r2 was left out of releases/, its files went through current/ all the same, and r2 was removed, exit code 0. 10.10 kept it.)
+	rc, copied = _copy_of_an_app(tmp_path, monkeypatch, sources, image, exclude, move)
+	assert rc == 0 and not [name for name in copied if name.rsplit('/', 1)[-1] in ('b', 's', 'c')], (copied, capsys.readouterr())
+	assert [name.rsplit('/', 1)[-1] for name in names(tmp_path / 'app/releases/r2')] == ['b', 'c', 's']
+
+
+@pytest.mark.parametrize('exclude', ['r1/', 'cache', 'releases/r2/sub'])
+@pytest.mark.parametrize('move', [False, True], ids=['copy', 'move'])
+def test_an_exclude_of_something_else_in_another_source_leaves_the_link_its_folder(tmp_path, monkeypatch, capsys, reset_hpcp_globals, exclude, move):
+	rc, copied = _copy_of_an_app(tmp_path, monkeypatch, ['app/current/', 'app/etc/', 'app/releases/'], False, exclude, move)
+	assert rc == 0 and 'b' in copied and 'r2/b' in copied, (copied, capsys.readouterr())  # (b: by current/, r2/b: by releases/)
+
+
 @pytest.mark.parametrize('move', [False, True], ids=['copy', 'move'])
 def test_a_link_with_a_slash_that_is_left_out_and_led_elsewhere_is_no_error(tmp_path, monkeypatch, capsys, reset_hpcp_globals, move):
 	# (`app/*/ -e current` with a deploy meanwhile ended with 190, a move with 212 and nothing removed, though nothing of current/ was copied.)
