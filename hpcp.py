@@ -18549,7 +18549,7 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 		unread_sources = sum(map(_is_failure, ERRORS[source_errors:]))
 		named, held_back = _named_sources(src_path, not target_file_list)
 		if not (remove or dest_image or target_file_list or compare_file_list or diff_file_list):
-			named, held_back = [_linked_folder(src) or src for src in named], held_back and _linked_folder(held_back) or held_back
+			named = [_linked_folder(src) or src for src in named]  # (the word held back is not there, so no link with a slash)
 		src_paths.extend(named)
 		# A source that is not there stops -rme, and a move as a file that failed to copy does: see copy_failures.
 		absent = []  # those that an exclude names, too: -rme keeps their copies, as the copy of an excluded source that is there
