@@ -1,4 +1,4 @@
-'''hpcp 10.11: a link that leads nowhere after -lt is an error, a source that is a link with a slash behind it, one source in another, and what a refused image leaves.'''
+'''hpcp 10.11: a link that leads nowhere after -lt is an error, a source that is a link with a slash behind it, one source in another, what a refused image leaves, and a stored list of links whose targets have a '..'.'''
 import os
 import subprocess
 import sys
@@ -648,3 +648,71 @@ def test_a_file_that_got_shorter_since_the_look_is_copied(tmp_path, monkeypatch,
 	monkeypatch.setattr(hpcp, 'is_file_identical', shorter)
 	assert hpcp.hpcp([str(tmp_path / 'src/f')], [str(tmp_path / 'out') + '/'], single_thread=True) == 0, capsys.readouterr()
 	assert cut and (tmp_path / 'out/f').read_text() == (tmp_path / 'src/f').read_text() == ('src/f' if at == 'landing' else '')
+
+
+# ---- a stored list and links whose target has a `..`
+
+_CLIMBING = [('app/lib/x/near', 'own'), ('app/lib/x/up1', '../x/own'), ('app/lib/x/doc', '../../share/doc/x'), ('app/lib/x/y/up3', '../../../share/doc/x/f'),
+	('app/lib/x/y/z/up4', '../../../../share/doc/x/f'), ('app/lib/x/a:b', '../../share/doc/x/f'), ('app/lib/x/mid', 'y/../own'), ('app/lib/x/abs', '/etc/hosts'),
+	('app/lib/x/abs2', '/nowhere/../../x'), ('app/lib/far', '../../../out'), ('app/top', '../elsewhere')]
+
+# `hpcp app -fl L -hs 0` of that tree as 10.10 wrote it, byte for byte: 'path:target' trimmed as one path, so a '..' of the target took the link's own name away
+# (app/lib/far is `app/out`, mid is the line of the file own, and three links share one line). OF_APP_SLASH: the list of `app/`; that of `.` lacks its './'.
+_LIST_OF_10_10 = (b'app/\napp/lib/\napp/lib/x/\napp/lib/x/abs:/etc/hosts\napp/lib/x/near:own\napp/lib/x/own\napp/lib/x/own:\napp/lib/x/share/doc/x\napp/lib/x/share/doc/x/f\n'
+	b'app/lib/x/up1:../x/own\napp/lib/x/x\napp/lib/x/y/\napp/lib/x/y/z/\napp/out\napp/share/\napp/share/doc/\napp/share/doc/x/\napp/share/doc/x/f:\napp/top:../elsewhere\n')
+_LIST_OF_10_10_OF_APP_SLASH = (b'./\nlib/\nlib/x/\nlib/x/abs:/etc/hosts\nlib/x/near:own\nlib/x/own\nlib/x/own:\nlib/x/share/doc/x\nlib/x/share/doc/x/f\nlib/x/up1:../x/own\n'
+	b'lib/x/x\nlib/x/y/\nlib/x/y/z/\nout\nshare/\nshare/doc/\nshare/doc/x/\nshare/doc/x/f:\ntop:../elsewhere\n')
+
+_SPELLED = pytest.mark.parametrize('typed, cwd', [('app', ''), ('app/', ''), ('.', 'app'), ('{top}/app', 'elsewhere'), ('../app', 'elsewhere')], ids=['name', 'slash', 'dot', 'absolute', 'dot-dot'])
+
+
+def _climbing_tree(tmp_path):
+	_linked(tmp_path, _CLIMBING, ['app/share/doc/x/f', 'app/lib/x/own'])
+	(tmp_path / 'elsewhere').mkdir()
+
+
+def _clean(tmp_path, typed, cwd, flags):
+	rc, output = run([typed, '-fl', str(tmp_path / 'L'), '-rme', '-rf'] + flags, tmp_path / cwd)
+	assert rc == 0, output[-2000:]
+	return sorted(name for name, _ in _CLIMBING if os.path.islink(str(tmp_path / name)))
+
+
+@pytest.mark.parametrize('flags', [[], ['-pfl'], ['-nhfl'], ['-hs', '0'], ['-fh']], ids=lambda flags: ' '.join(flags) or 'hashed')
+@_SPELLED
+def test_a_clean_by_a_stored_list_of_an_unchanged_tree_removes_no_link(tmp_path, typed, cwd, flags):
+	# (The list named a link whose target climbs two folders or more without its own name: -rme took it for extra and removed it, exit code 0.)
+	_climbing_tree(tmp_path)
+	typed = typed.format(top=tmp_path)
+	rc, output = run([typed, '-fl', str(tmp_path / 'L')] + flags, tmp_path / cwd)
+	assert rc == 0, output[-2000:]
+	before = names(tmp_path / 'app')
+	assert _clean(tmp_path, typed, cwd, flags) == sorted(name for name, _ in _CLIMBING) and names(tmp_path / 'app') == before
+	# (What the list does not name goes, a link that climbs too.)
+	_linked(tmp_path, [('app/lib/x/new', '../../share/doc')], ['app/lib/x/extra'])
+	_clean(tmp_path, typed, cwd, flags)
+	assert names(tmp_path / 'app') == before
+
+
+@pytest.mark.parametrize('flags', [[], ['-pfl']], ids=lambda flags: ' '.join(flags) or 'hashed')
+@_SPELLED
+def test_a_clean_by_a_list_that_10_10_wrote_removes_no_link(tmp_path, typed, cwd, flags):
+	_climbing_tree(tmp_path)
+	old = _LIST_OF_10_10
+	if typed in ('app/', '.'):
+		old = _LIST_OF_10_10_OF_APP_SLASH if typed == 'app/' else _LIST_OF_10_10_OF_APP_SLASH.replace(b'./\n', b'', 1)
+	write(tmp_path / 'L', old)
+	before = names(tmp_path / 'app')
+	_linked(tmp_path, [('app/lib/x/new', '../../share/doc')], ['app/lib/x/extra'])
+	assert _clean(tmp_path, typed.format(top=tmp_path), cwd, flags) == sorted(name for name, _ in _CLIMBING) and names(tmp_path / 'app') == before
+
+
+def test_a_stored_list_names_each_link_and_writes_every_other_line_as_before(tmp_path):
+	_climbing_tree(tmp_path)
+	rc, output = run(['app', '-fl', 'L', '-hs', '0'], tmp_path)
+	assert rc == 0, output[-2000:]
+	lost = {b'app/lib/x/own', b'app/lib/x/share/doc/x', b'app/lib/x/share/doc/x/f', b'app/lib/x/x', b'app/out'}
+	named = {b'app/lib/x/doc:../../share/doc/x', b'app/lib/x/y/up3:../../../share/doc/x/f', b'app/lib/x/y/z/up4:../../../../share/doc/x/f', b'app/lib/x/a:b:../../share/doc/x/f',
+		b'app/lib/x/mid:y/../own', b'app/lib/x/abs2:/nowhere/../../x', b'app/lib/far:../../../out'}
+	assert sorted((tmp_path / 'L').read_bytes().split(b'\n')) == sorted((set(_LIST_OF_10_10.split(b'\n')) - lost) | named)
+	rc, output = run(['app', '-fl', 'L', '-cfl', '-hs', '0'], tmp_path)
+	assert rc == 0 and b'Added (in src, not in dest) count: 0' in output and b'Deleted (in dest, not in src) count: 0' in output, output[-2000:]

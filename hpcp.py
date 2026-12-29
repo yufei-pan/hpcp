@@ -4335,13 +4335,19 @@ def _hash_side(path, opener, size, full_hash):
 class _NameKept(str):
 	"""A 'Listing error' in ERRORS of an entry that is in the listing all the same, by its name (get_file_repr)."""
 
+class _LinkLine(str):
+	"""A link's line of a stored list, 'path:target' (get_file_repr), that knows its path: _link_line trims that by itself too."""
+	__slots__ = ('path',)
+
 def get_file_repr(filename,append_hash=False,full_hash=False):
 	"""filename as a listing holds it; with append_hash as a line of a stored list (-fl): with its hash, or a link's target. One that
 	cannot be read is an error and keeps its name, with no hash (as with -hs 0): the list says that it is there."""
 	if append_hash:
 		try:
 			if os.path.islink(filename):
-				return f'{filename}:{os.readlink(filename)}'
+				line = _LinkLine(f'{filename}:{os.readlink(filename)}')
+				line.path = filename
+				return line
 			return f'{filename}:{hash_file(filename,os.path.getsize(filename),full_hash)}'
 		except OSError as e:
 			error = _NameKept(f'Listing error: {filename}: {e}')
@@ -14112,7 +14118,7 @@ def _landings(entry_abs, by_source):
 			rel = os.path.relpath(entry_abs, src_abs)
 			yield from (os.path.join(actual_dest, rel) for actual_dest in actual_dests)
 
-def remove_extra_files(total_file_list, dests,max_workers,verbose,files_per_job,single_thread=False,exclude=None,parallel_file_listing=False,src_paths=None,sym_links=None,dest_image=False,keep=(),dest_roots=None,listed=None,named=None,remove_force=False,find_dirs=None):
+def remove_extra_files(total_file_list, dests,max_workers,verbose,files_per_job,single_thread=False,exclude=None,parallel_file_listing=False,src_paths=None,sym_links=None,dest_image=False,keep=(),dest_roots=None,listed=None,named=None,remove_force=False,find_dirs=None,list_lines=frozenset()):
 		"""Remove files in ``dests`` that have no counterpart in ``total_file_list``. ``remove_force`` (-rf): no prompt.
 		``find_dirs`` (_extra_directories, with this run's arguments): the extra directories too are listed before the prompt; they are
 		returned, for the caller to remove once the files are gone.
@@ -14132,6 +14138,7 @@ def remove_extra_files(total_file_list, dests,max_workers,verbose,files_per_job,
 		create_sym_links tracked (see _kept_paths). ``dest_roots``: the
 		destinations as _checked_destination_roots gave them (pinned before
 		the copy); a destination left out of it is not cleaned.
+		``list_lines``: the lines of the stored list that ``total_file_list`` was read from.
 		"""
 		print(f"Removing extra files from {dests} with {max_workers} workers")
 		# Each destination's identity, before it is listed (pinned before the copy when hpcp() runs it): the removal,
@@ -14233,6 +14240,10 @@ def remove_extra_files(total_file_list, dests,max_workers,verbose,files_per_job,
 						not_comparable += 1
 						continue
 					path = os.path.join(dest_base, file)
+					# (hpcp 10.10 and older wrote a link whose target climbs under another name, 'path:target' trimmed as one path (_link_line): where the list has
+					# that line, the link is in the list.)
+					if os.path.islink(path) and os.path.relpath(f'{path}:{os.readlink(path)}', dest_base) in list_lines:
+						continue
 					inDestNotInSrc.add(path)
 					extra_roots[path] = dest
 				if not_comparable:
@@ -14940,6 +14951,16 @@ def _trim_source_paths(paths, src):
 	parent = os.path.dirname(src.landing)
 	return {os.path.join(parent, os.path.relpath(path, os.path.dirname(base))) for path in paths}
 
+def _link_line(line, src):
+	"""The line of a list for line, a link as get_file_repr gave it (one that could not be read, or without a hash, is not a _LinkLine). 'path:target' is trimmed as one
+	path, as ever, but where the '..' of the target then take the link's own name away (lib/x/doc:../../share/doc/x): -rme by such a list removed the link."""
+	trimmed = _trim_source_paths([str(line)], src).pop()
+	if isinstance(line, _LinkLine):
+		name = _trim_source_paths([line.path], src).pop()
+		if not trimmed.startswith(name + ':'):
+			return name + line[len(line.path):].rstrip(os.sep)  # (a line that ends in a slash is a folder's)
+	return trimmed
+
 def _stored_names(lines):
 	"""Every name a line of a stored list (-fl) may mean, so that none of them is taken for extra: the line, stripped of
 	surrounding whitespace as well (a name may have some, a hand-edited line may add it), and each part of either before a
@@ -15028,7 +15049,8 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 			# Nothing is known of what belongs: every file would be extra.
 			eprint(f"File list not found: {file_list} does not exist, not removing extra files")
 			raise _Finished("Not removing extra files, exiting")
-		file_list_file = _stored_names(_read_list_entries(file_list, stored=True)[0])
+		lines = _read_list_entries(file_list, stored=True)[0]
+		file_list_file = _stored_names(lines)
 		# Not with a source from a list: the stored names keep the list's tree, and this comparison would take them all for
 		# extra.
 		if len(src_paths) == 1 and not _has_listed(src_paths):
@@ -15036,7 +15058,7 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 			# file_list_file already holds trimmed (relative) paths, so we don't
 			# pass src_paths -- entries are used as-is for the comparison.
 			remove_extra_files(file_list_file, [src_paths[0]], max_workers, verbose, files_per_job, single_thread, exclude=exclude, parallel_file_listing=parallel_file_listing,
-				remove_force=remove_force)
+				remove_force=remove_force, list_lines=frozenset(lines))
 			print('-' * 80)
 		else:
 			print("Currently only supports removing extra files for a single src_path, given as an argument, when using file_list")
@@ -15083,7 +15105,7 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 		for src in src_paths:
 			files, links, _,folders  = get_file_list(src, max_workers=max_workers, exclude=_in_words_of(src, exclude),append_hash=append_hash,full_hash=full_hash,parallel_file_listing=parallel_file_listing)
 			fileList.update(_trim_source_paths(files, src))
-			fileList.update(_trim_source_paths(links, src))
+			fileList.update(_link_line(link, src) for link in links)
 			fileList.update([folder_path + os.path.sep for folder_path in _trim_source_paths(folders, src)])
 			if isinstance(src, _ListedSource):
 				fileList.update(landing + os.path.sep for _, landing in _implied_parents(src))

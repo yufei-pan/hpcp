@@ -755,3 +755,9 @@ entries go last, in the same commit as the change:
 - Why we had to change: whether a link leads somewhere was worked out ahead, from the texts of the links, their order and what the destination had. Where that was wrong the run ended with 0 and a dead link. Five forms, for 10.10 and 10.11, each cured what the last review had found, and each next review found another tree; the last one took 240 lines.
 - Original design was wrong because: the promise is about the result, and nothing looked at the result.
 - Lesson: where a promise can be asked of the finished work in one cheap look, ask it there. The plan may then be simple and miss a case, as what it misses is named.
+
+## 2026-12-28 A path with a value joined to it is no path
+- Changed: the line of a stored list (`-fl`) for a link whose target has a `..` that reached back over the link's name holds `path:target` now; every other line is as it was. A clean by an older list keeps such a link by the line that the older writer made of it.
+- Why we had to change: `path:target` was made relative as one path, so the `..` of the target took the link's own name away. `-rme` by the list took the link for extra and removed it, with exit code 0, on a tree that had not changed.
+- Original design was wrong because: two things were joined into one string before a step that reads one of them by its own rules.
+- Lesson: keep a name apart from what is written beside it until every step on the name is done; and when a written format is mended, read what the old writer made of live things too.
