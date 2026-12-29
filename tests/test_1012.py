@@ -197,6 +197,20 @@ def test_any_target_reads_back(here, target, other):
 			os.symlink(target, str(here / link))
 
 
+def test_a_target_that_lost_or_got_its_last_slash_is_named(here):
+	# (A line of a list that ends in a slash is a folder's, so the slash went as the line was written, and a comparison said nothing.)
+	_file(here / 's/d/f')
+	links = [('s/a', 'd/'), ('s/b', 'd'), ('s/c', '/'), ('s/e', 'x '), ('s/g', '../s//'), ('s/h:i', 'd/')]
+	_linked(here, links, [])
+	_store('s/')
+	assert [line for line in (here / 'L').read_text().splitlines() if 'd/' in line and '\t' in line] == ['./:a\t-\t-\td/\t-', 'd/:f\t1\t1700000000123456789', './:h:i\t-\t-\td/\t-']
+	assert _rows('s/') == []
+	for link, target in links:
+		os.unlink(link)
+		os.symlink('d' if target == 'd/' else 'd/' if target == 'd' else target.rstrip('/ ') or 'root', link)
+	assert _rows('s/') == [('M', link[2:]) for link, _ in links]
+
+
 def test_list_and_tree_say_the_same(here):
 	# (One set of changes, asked of the list and of a copy that was made with it.)
 	how = random.Random(1012)

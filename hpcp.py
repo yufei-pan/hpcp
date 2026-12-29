@@ -9658,8 +9658,9 @@ def _value_from_state(state):
 
 # The second line of a file in a stored list (-fl), behind all the lines that every hpcp knows: the file's name, escaped as in a change list, with a ':' behind its first
 # folder (behind './' where it lies in none), a tab, its size, a tab, its time in nanoseconds. '-' and '-' stand for what is no file: such a line gives a name that the
-# entry's first line does not give exactly. hpcp 10.11 and older take a second line for that folder's, which they compare with nothing. Further fields are for a later hpcp.
-_LIST_TIME_RE = re.compile(r'([^/]*/):([^\t]+)\t(-|[0-9]+)\t(-|-?[0-9]+)(?:\t.*)?\s*')
+# entry's first line does not give exactly, and for a link the target follows in a field of its own, with one more '-' behind it (else a line could end in a slash, or in a
+# digest). hpcp 10.11 and older take a second line for that folder's, which they compare with nothing. Further fields are for a later hpcp.
+_LIST_TIME_RE = re.compile(r'([^/]*/):([^\t]+)\t(-|[0-9]+)\t(-|-?[0-9]+)(?:\t([^\t\r]*))?(?:\t.*)?\s*')
 
 def _first_line_name(name):
 	"""name as the first line of its entry in a stored list spells it: a line break as \\n, and a tab as \\t where the line could pass for a second one."""
@@ -9686,10 +9687,10 @@ def _list_lines(states):
 				first += info['hash'].strip('-')
 				more = f"{info['size']}\t{info['mtime_ns']}"
 			elif info['type'] == 'l':
-				target = _link_value(info['target'])
-				first += target
-				if target.endswith(':') or _LIST_DIGEST_RE.fullmatch(target.rpartition(':')[2]):
-					more = '-\t-'
+				target, value = info['target'], _link_value(info['target'])
+				first += value
+				if more or target != value.strip() or target.endswith(':') or _LIST_DIGEST_RE.fullmatch(target.rpartition(':')[2]):
+					more = f'-\t-\t{_escape_field(target)}\t-'
 		if more:
 			top, _, below = name.partition('/')
 			top, below = (top, below) if below and '\n' not in top else ('.', name)
@@ -9699,19 +9700,23 @@ def _list_lines(states):
 	return itertools.chain((first for _, first, _ in lines), (more for _, _, more in lines if more))
 
 def _split_list(lines):
-	"""The lines of a stored list as (its first lines, {name: (size, mtime_ns), or None for what is no file} of its second lines, none in a list of hpcp 10.11 or older)."""
-	first, said = [], {}
+	"""The lines of a stored list as (its first lines, {name: (size, mtime_ns), or None for what is no file} of its second lines, none in a list of hpcp 10.11 or older,
+	{name: target} of the links that have one)."""
+	first, said, targets = [], {}, {}
 	for line in lines:
 		second = _LIST_TIME_RE.fullmatch(line)
 		if not second:
 			first.append(line)
 			continue
-		top, below, size, mtime_ns = second.groups()
+		top, below, size, mtime_ns, target = second.groups()
 		with contextlib.suppress(ValueError):  # (an escape that is none: no line of hpcp's)
-			said[('' if top == './' else top) + _unescape_field(below)] = None if '-' in (size, mtime_ns) else (int(size), int(mtime_ns))
-	return first, said
+			name = ('' if top == './' else top) + _unescape_field(below)
+			said[name] = None if '-' in (size, mtime_ns) else (int(size), int(mtime_ns))
+			if target and not said[name]:
+				targets[name] = _unescape_field(target)
+	return first, said, targets
 
-def _said_entries(lines, said, live_keys):
+def _said_entries(lines, said, targets, live_keys):
 	"""{name: value} of a list with second lines (_split_list's parts), as _parse_file_list_lines gives it: which name a first line holds, said tells exactly."""
 	spelled = {first: name for name in said if '\n' in name or '\t' in name for first in (_first_line_name(name),) if first != name}
 	known = {**said, **{first: said[name] for first, name in spelled.items()}} if spelled else said
@@ -9722,6 +9727,7 @@ def _said_entries(lines, said, live_keys):
 			entries[name] = None if first in said else entries.pop(first)
 			if first in said:
 				entries[first] = None
+	entries.update((name, target) for name, target in targets.items() if name in entries)
 	return entries
 
 def _told_by_size_and_time(new_states, new_entries, base_entries, said, paths, full_hash):
@@ -15181,7 +15187,7 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 			# Nothing is known of what belongs: every file would be extra.
 			eprint(f"File list not found: {file_list} does not exist, not removing extra files")
 			raise _Finished("Not removing extra files, exiting")
-		lines, said = _split_list(_read_list_entries(file_list, stored=True)[0])
+		lines, said, _ = _split_list(_read_list_entries(file_list, stored=True)[0])
 		file_list_file = _stored_names(lines).union(said)
 		# Not with a source from a list: the stored names keep the list's tree, and this comparison would take them all for
 		# extra.
@@ -15248,11 +15254,12 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 		return
 	states = _states_for_paths(set(new_map.values()), full_hash=full_hash, max_workers=workers)
 	new_states = {key: states[path] for key, path in new_map.items()}
-	lines, said = _split_list(_read_list_entries(file_list, stored=True)[0])
-	# (On both sides as a list holds it: no slash at the end of a target.)
-	new_entries = {key: value and _link_value(value) for key, value in ((key, _value_from_state(state)) for key, state in new_states.items())}
+	lines, said, targets = _split_list(_read_list_entries(file_list, stored=True)[0])
+	new_entries = {key: _value_from_state(state) for key, state in new_states.items()}
+	if not said:  # (hpcp 10.11 and older wrote no slash at the end of a target)
+		new_entries = {key: value and value.rstrip('/') for key, value in new_entries.items()}
 	if said:
-		base_entries = _said_entries(lines, said, new_entries)
+		base_entries = _said_entries(lines, said, targets, new_entries)
 	elif len(src_paths) == 1 and os.path.basename(src_paths[0]) == os.pardir and not _has_listed(src_paths):
 		# (The list that 10.11 or older made of 'a/..' names its entries from a, '../f' for f, where one made of the folder by another spelling names them as the source
 		# holds them: read both ways, the one that names more of what is there is taken. But a list with a line 'a/' and none that begins with '../' is of the folder.)
