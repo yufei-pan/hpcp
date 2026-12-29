@@ -19,14 +19,15 @@ hpcp.bat available on github: simple old tk based GUI intended for basic windows
 
 ## Upgrading to 10.13 from 10.12
 
-**`-lt` is faster:** what links lead to is copied by the pool of workers, as the files of a source are (3,000 linked files: 1.4 s, before 3.3; two linked folders of 1,000 files: 0.6 s, before 2.1; 20 linked files of 120 MiB: 1.6 s, before 3.7). What comes, what is left out and the exit code are as before. With more than 64 such files, or two and more that hold over 64 MiB, the output shows a copy's progress and summary there, and `-F` and `-L` hold for them. With several `-d` that goes for linked folders only.
+Check your scripts. Two moves now remove sources that stayed before:
+- **Sources that lie in one another, beside another one** (`hpcp app/r2/ app/ b/ -d out/ -rm`, `r2` and `b` both holding `f`): goes through (0), the `f` of `r2` at `out/r2/f`; it was 212. A replaced file held nowhere else still keeps every source, as does any where one `-d` lies in another. And `hpcp a/r a/ b/ -d out/` no longer ends with 213 now and then.
+- **A source behind a link of another one** (`hpcp -rm src/lb/x src -d out/`, `src/lb` a link to a folder): what `src/lb/x` holds goes too. It stayed, mostly with exit code 0; earlier moves can have left such files ([what still stays](docs/limitations.md#a-move-of-a-source-that-lies-behind-a-link-of-a-source-leaves-what-it-holds)).
+- **Refused now, a link copied to several destinations that are links to folders** (`hpcp current -d a -d b`): 162 (a move 212), nothing changed. It took the place of `a` and removed `b`, with 0. Use `current/`, or one `-d` a run.
+- **Refused now, a move of `current/.`**, as one of `current/` is (212): the link took the place of a destination that was a link to a folder.
+- **`-lt` stops after 40 rounds** of links in what it brought: those left are made, not followed, with 162 (a move 212). Links that lead into one another went on without end; ones that multiply still run long.
+- **A patch made and applied by root (`-siff`)** gives new and changed links their source's owner, group and time, not root's; 10.13 has to make the patch too.
 
-Check your scripts:
-- **A link copied to several destinations that are links to folders** (`hpcp current -d a -d b`, without slashes) ends with 162 now, a move with 212, and changes nothing. It took the place of `a` and removed `b`, with exit code 0. For what the link leads to: `hpcp current/ -d a -d b`; for the link itself, one run for each (`hpcp current -d a`, which replaces `a`, as before).
-- **A move of `current/.`** is refused as one of `current/` is (212): where the destination was a link to a folder, the link `current` took its place, with exit code 0.
-- **A patch applied by root (`-siff`)** gives the links that it adds, or leads elsewhere, their source's owner, group and time, as a copy does; they were root's. For that 10.13 has to make the patch too. The format is the same: 10.12 applies a new patch as before.
-- **A move of sources that lie in one another, beside another one** (`hpcp app/r2/ app/ b/ -d out/ -rm`, where `r2` and `b` both hold `f`) goes through (0): the `f` of `r2` is at `out/r2/f`. It ended with 212 and removed nothing. A file that a later source replaced and that no other place holds keeps every source, as before. And a file that two sources bring to one place (`hpcp a/r a/ b/ -d out/`) no longer comes in the way of the later source's: such a copy could end with 213.
-- **A move of a source that lies behind a link of another one** (`hpcp -rm src/lb/x src -d out/`, where `src/lb` is a link to a folder) takes away what `src/lb/x` holds too. It was copied and stayed at the source, mostly with exit code 0. Earlier moves can have left such files where the link led.
+**`-lt` is faster:** what links lead to is copied by the pool of workers (3,000 linked files: 1.8 s, before 4.2; two linked folders of 1,000: 0.7 s, before 2.3; 20 linked files of 120 MiB: 1.7 s, before 3.6), and a new file takes its name once whole. With more than 64 such files, or two or more holding over 64 MiB, the output shows a copy's progress there, and `-F` and `-L` hold for them (with several `-d`, for linked folders only).
 
 ## Upgrading to 10.12 from 10.11
 
