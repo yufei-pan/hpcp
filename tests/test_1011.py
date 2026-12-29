@@ -174,6 +174,17 @@ def test_a_run_that_is_stopped_leaves_one_folder_begun(tmp_path, monkeypatch, re
 	assert rc == 0 and names(tmp_path / 'out/data') == ['a/in/f', 'b/in/', 'c/in/f', 'd/in/f'], output[-2000:]
 
 
+@pytest.mark.parametrize('links, source, dest, comes', [
+	([('s/x/f/n', '../../x/q/w/f'), ('s/x/q/w', '..')], 's/x/f', 'out/', ['out/f/n', 'out/f/own', 'x/q/w/f/n', 'x/q/w/f/own']),
+	([('s/app/rel/5/share/doc', '../../../current/share'), ('s/app/current', 'rel/5')], 's/app/rel/5/share', 'b/k/h/app/', ['b/k/current/share/doc', 'b/k/current/share/own', 'b/k/h/app/share/doc', 'b/k/h/app/share/own']),
+], ids=['below-itself', 'in-each-folder-above'])
+def test_a_linked_folder_with_a_link_that_leads_back_to_it_comes_once(tmp_path, links, source, dest, comes):
+	# (Each copy of it brought the next one, in a new place: 980 of them, one below the other, or one in each folder above the destination up to '/', where a user may not write: 193.)
+	_linked(tmp_path, links, [source + '/own'])
+	rc, output = run([source, '-d', dest, '-lt'], tmp_path)
+	assert [name for name in names(tmp_path) if not name.startswith('s/')] == comes and rc == 162 and output.count(b'Failed to bring what a link leads to') == 2, output[-2000:]
+
+
 @pytest.mark.parametrize('move', [[], ['-rm', '-rf']], ids=['copy', 'move'])
 def test_an_exclude_of_all_that_a_linked_folder_holds_is_no_error(tmp_path, move):
 	# (162 at each run, 212 for a move.)

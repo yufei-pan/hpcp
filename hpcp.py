@@ -3925,9 +3925,10 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 					dest = next((d for d, destLinkedFile in zip(dests, destLinkedFiles) if os.path.exists(destLinkedFile)), '')
 				# The target by the link's own spelling with '..' resolved, so -e patterns match it and the tracked tree;
 				# used only when the kernel resolves the link to that same file (no '..' after a symlinked directory).
-				# (Of a source that was named through a link, app/current/ say, a '..' leaves the folder that the link leads to: asked again by that folder's own name.)
+				# (Of a source that was named through a link, app/current/ say, a '..' leaves the folder that the link leads to: asked again by that folder's own name.
+				# Not of a link that came with what another leads to: one that leads back to its own folder would bring that again at each turn, each time in a new place.)
 				linked = os.path.join(os.path.dirname(src), linkedTargetFile)
-				for named in (os.path.abspath, os.path.realpath):
+				for named in (os.path.abspath, os.path.realpath) if last else (os.path.abspath,):
 					above = named(os.path.dirname(src))
 					sourceLinkedFile = os.path.normpath(os.path.join(above, linkedTargetFile))
 					# Not copied, but an earlier copy of it in the destination is kept, as for any excluded path: with or
