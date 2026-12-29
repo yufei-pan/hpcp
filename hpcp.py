@@ -10153,7 +10153,10 @@ def _build_payload(rows, new_base, volume_roots, max_workers=1, verbose=False, e
 			total_item_count=len(files), total_size_count=estimated_size)
 	for row in payload:
 		if row.new.startswith('l:'):
-			_place_symlink(decode_state(row.new)['target'], _key_path(volume_roots[0], row.path))
+			link, source = _key_path(volume_roots[0], row.path), _key_path(new_base, row.path)
+			_place_symlink(decode_state(row.new)['target'], link)
+			with contextlib.suppress(OSError):
+				_settle_link(os.path.dirname(link), os.path.basename(link), source, os.lstat(source))
 	# Directories last and deepest first, so later writes cannot disturb their mtimes.
 	for key in sorted(dir_keys, key=_key_depth, reverse=True):
 		source = _key_path(new_base, key)
@@ -10893,8 +10896,9 @@ def _replace_files(files, target_root, max_workers=1, verbose=False, metadata=Tr
 			for *_, tmp in [job for job, _ in making] + (ready or []):
 				_discard_temp(tmp)
 
-def _replace_with_symlink(row, link_target, dest, target_root, gives_way=False):
-	"""Create the symlink at a temporary sibling of dest and rename it over dest, both in the directory that was checked."""
+def _replace_with_symlink(row, link_target, dest, target_root, gives_way=False, like=()):
+	"""Create the symlink at a temporary sibling of dest and rename it over dest, both in the directory that was checked. like: where the patch may
+	have the link: it is given the owner and the times of the first that is there."""
 	try:
 		reason = _unsafe_parent(target_root, dest, planned=True)
 		if reason:
@@ -10907,6 +10911,9 @@ def _replace_with_symlink(row, link_target, dest, target_root, gives_way=False):
 			except BaseException:
 				os.unlink(tmp, dir_fd=above)
 				raise
+			st = next((os.lstat(link) for link in like if os.path.islink(link)), None)
+			if st:  # (in its place first: what it replaces, a folder of libraries say, can be gone until then. No label: a patch holds none.)
+				_settle_link(above, name, '', st)
 	except (OSError, RuntimeError) as e:
 		_not_made(target_root, row, e, gives_way, 'Failed to create symbolic link')
 
@@ -11234,7 +11241,7 @@ def _apply_rows(rows, volume_roots, target_root, max_workers=1, verbose=False, f
 				if path is not None:
 					make_way(row)
 					remove_other_type(row)
-					_replace_with_symlink(row, decode_state(row.new)['target'], path, target_root, gives_way)
+					_replace_with_symlink(row, decode_state(row.new)['target'], path, target_root, gives_way, [_key_path(root, row.path) for root in volume_roots] if metadata else ())
 
 	def leads_nowhere(row):
 		"""Whether row's directory is there (not still a link that a folder will replace), and nothing at its name but maybe a link to nothing (an absolute one leads

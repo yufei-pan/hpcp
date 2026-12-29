@@ -1,6 +1,7 @@
 '''hpcp 10.13: what -lt brings is copied by the pool, as files of a source are, and nothing else about -lt changes.'''
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -10,6 +11,7 @@ import hpcp
 import links_oracle
 from test_1006_names import names
 from test_1010x import _linked
+from test_diff_image import _patch_from
 from test_landings import HPCP, run
 
 pytestmark = pytest.mark.skipif(os.name != 'posix', reason='POSIX')
@@ -114,3 +116,24 @@ def test_a_move_of_what_a_link_leads_to_is_refused_however_the_slash_is_typed(tm
 	rc, output = run([source, '-d', 'previous', '-rm', '-rf'], tmp_path)
 	assert rc == 212 and str(tmp_path / 'data').encode() in output, output[-2000:]
 	assert [os.readlink(str(tmp_path / name)) for name in ('current', 'previous')] == ['data', 'old'] and names(tmp_path / 'data') == ['f']
+
+
+# ---- a link in a patch
+
+@pytest.mark.skipif(not hpcp._PATH_FDS, reason='what a link is given, it is given through /proc')
+def test_a_link_that_a_patch_brings_has_its_source_s_owner_and_time(tmp_path, hpcp_mod, reset_hpcp_globals):
+	# (It was root's, and as old as the patch or the apply.)
+	new, base, target, root = tmp_path / 'new', tmp_path / 'base', tmp_path / 'target', os.geteuid() == 0
+	_linked(new, [('d/added', 'f'), ('d/led', 'f')], ['d/f'])
+	_linked(base, [('d/led', 'gone')], ['d/f'])
+	shutil.copytree(str(base), str(target), symlinks=True)
+	for name in ('d/added', 'd/led'):
+		os.utime(str(new / name), ns=(10**18, 10**18), follow_symlinks=False)
+		if root:
+			os.lchown(str(new / name), 1000, 1001)
+	_patch_from(hpcp_mod, new, base, [tmp_path / 'vol'])
+	assert hpcp_mod.apply_patch_tree([str(tmp_path / 'vol')], str(target), max_workers=1)['failed'] == 0
+	for name in ('d/added', 'd/led'):
+		st = os.lstat(str(target / name))
+		assert os.readlink(str(target / name)) == 'f' and st.st_mtime_ns == 10**18
+		assert (st.st_uid, st.st_gid) == ((1000, 1001) if root else (os.geteuid(), st.st_gid))
