@@ -435,6 +435,12 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Why:** a comparison leaves the destination out of a folder that holds it, and does not ask of each entry of a list whether it lies there.
 - **Revisit when:** 10.13.
 
+### A move of a source that lies behind a link of a source leaves what it holds
+- **Kind:** deferred.
+- **What the operator sees:** `hpcp -rm a/r/lc/r -d out/`, where `a/r/lc` is a link back to `a` (the source is typed through a link that lies in it), copies everything and can leave the files at the source, with exit code 0 and no word (`-s` takes them). A source typed through several links that lead back into one another (`..`, `.`) can do the same. Way out: name the source by its own path (`hpcp -rm a/r -d out/`). As in 10.12.
+- **Why:** the move can remove a link that the source's path goes through before the files that are reached by it.
+- **Revisit when:** 10.14: take every link that a source's path goes through last.
+
 ### A clean by a list that hpcp 10.11 or older made of `..` can remove good files
 - **Kind:** known limitation.
 - **What the operator sees:** `cd x/s && hpcp .. -fl LIST` with 10.11 or older, where `x` holds no other folder than `s`, and then `hpcp x/ -fl LIST -rme -rf`: files of `x` that are in the list can be removed, with exit code 0: where a name of the list is also a name as seen from `x` (`s/s/f` beside `s/f`; with a list of names alone, a file of one name in both `x` and `s`). With no such name nothing is removed (212). As in every version. Where a line shows how such a list was made, nothing is removed either: each one made of `x/s/..`, and one of `..` where `x` holds another folder, or a file and the list has hashes. Compared by the folder's own name, such a list shows files as added and as deleted that are there. Way out: compare with the words that made the list (`-cfl`), remove what is extra by its name, and write the list again; where `x` holds `s` alone and `s` holds a folder `s`, that comparison misreads the list too, so compare with `x/s/` there.

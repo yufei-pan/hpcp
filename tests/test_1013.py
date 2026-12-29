@@ -305,6 +305,19 @@ def test_a_move_of_what_lies_behind_a_link_of_another_source_takes_it(tmp_path, 
 	assert (tmp_path / ('out/f' if 'src/lb/x/f' in sources else 'out/x/f')).read_text() == 'far/x/f' and os.readlink(str(tmp_path / 'out/src/lb')) == '../far'
 
 
+@pytest.mark.parametrize('how', [['-s'], ['-j', '4']], ids=['serial', 'pool'])
+@pytest.mark.parametrize('links, files, sources, gone', [
+	([('srv/today', 'releases/5'), ('srv/releases/5/shared', '../../../shared')], ['srv/releases/5/bin', 'shared/x/f'], ['srv/today/shared/x', 'srv/releases/5'], 'shared/x/f'),
+	([('src/lb', '../far'), ('z/q', '../src/lb')], ['src/own', 'far/x/f'], ['src', 'z/q/x'], 'far/x/f'),
+	([('lb', 'real'), ('real/x/lc', '../../other')], ['real/own', 'other/g'], ['lb', 'lb/x/lc'], 'real/x/lc'),
+], ids=['another-name', 'two-links-on-the-way', 'two-named-links'])
+def test_a_move_takes_what_lies_behind_links_by_any_name(tmp_path, links, files, sources, gone, how):
+	# (The source that holds the link went first, or at the same time, the link with it: what the other one held was copied and stayed, with exit code 0.)
+	_linked(tmp_path, links, files)
+	rc, output = run(sources + ['-d', 'out/', '-rm', '-rf'] + how, tmp_path)
+	assert rc == 0 and not os.path.lexists(str(tmp_path / gone)), output[-2000:]
+
+
 def test_a_move_asks_of_no_folder_whether_it_is_a_link(tmp_path, monkeypatch, reset_hpcp_globals):
 	# (A look at each folder of the source, one after the other: a round trip each on a file server. Only what stands above a source can lead to one.)
 	files = ['src/%d/%d/f' % (n, k) for n in range(10) for k in range(10)]

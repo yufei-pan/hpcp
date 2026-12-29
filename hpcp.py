@@ -16972,10 +16972,11 @@ def remove_moved_sources(src_paths, file_list, sym_links, single_thread=False, m
 	# Nothing is removed for a run that was stopped.
 	_check_stop()
 	start_time = time.monotonic()
-	# A root behind a link that another root holds (src/lb/x beside src) goes before that one, which takes the link away: those with the most links on their way first.
+	# A root behind a link that another root may hold (src/lb/x beside src, by that name or another one) goes before that one, which takes the link away: those with
+	# the most links on their way first.
 	def links_on_the_way(root):
 		parents = list(_path_and_parents(os.path.dirname(root))) if holders else ()
-		return 0 if holders.isdisjoint(parents) or outermost_root(root) != root else sum(map(is_link, parents))
+		return 0 if outermost_root(root) != root else sum(map(is_link, parents))
 	turns = {root: links_on_the_way(root) for root in roots}
 	tops = [root for root in roots if root in holders and outermost_root(root) == root]
 	# A named link goes last, after the trees too: a path named through it (lb/x, lb/d/) is reached while it is there.
@@ -17001,7 +17002,10 @@ def remove_moved_sources(src_paths, file_list, sym_links, single_thread=False, m
 				else:
 					eprint(f'Remove directory failed: {directory}: {e}')
 	if last:
-		_remove_items(last, single_thread, max_workers, verbose, files_per_job, progress=progress)
+		# (A link that is named through another one, lb/x/lc beside lb, goes before it: the longest path first, one after another.)
+		names = {item[0] for item in last}
+		nested = any(not names.isdisjoint(_path_and_parents(os.path.dirname(name))) for name in names)
+		_remove_items(sorted(last, key=lambda item: -len(item[0])) if nested else last, single_thread or nested, max_workers, verbose, files_per_job, progress=progress)
 	_end_line()
 	if left:
 		shown = ', '.join(pformat(path) for path in left[:10]) + (f' and {len(left) - 10} more' if len(left) > 10 else '')
