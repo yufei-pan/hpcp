@@ -486,6 +486,8 @@ ERROR_TO_RETURNCODE_TABLE = {
 	'FS param probe warning': 0,
 	# A FIFO, socket or device node: not copied (a note, rc 0); a move (-rm) leaves it in place.
 	'Special file skipped': 0,
+	# What a stored list (-fl) names and has gone since it was listed, as in any tree that is in use: its name stays in the list (a note, rc 0).
+	'Gone since it was listed': 0,
 	# A copy that may not fit, tried anyway as cp tries (_space_warning): the copy's own result decides the exit code.
 	'Space warning': 0,
 	# -rme met another filesystem below the destination while removing (one mountinfo did not list): left alone.
@@ -9044,7 +9046,7 @@ def get_entry_state(path, full_hash=False, read_xattrs=True, mark_full=False, st
 	is '?' too, without an error: hpcp ignores special files, but they are not absent.
 	mark_full: hash a regular file in full and mark the hash (_FULL_HASH_MARK), unless full_hash already hashes every file in full.
 	stats: a dict; a regular file's _scan_stat values, from the lstat taken before the file is read, are stored under path.
-	listing: the state is for a stored list (-fl), whose writer says of a failure what a listing does ('Listing error', 209).
+	listing: the state is for a stored list (-fl), whose writer says of a failure what a listing does ('Listing error', 209), and of a path that has gone since it was listed that it has, in a note: its name stays in the list.
 	"""
 	path = path.rstrip(os.sep) or os.sep
 	try:
@@ -9063,10 +9065,11 @@ def get_entry_state(path, full_hash=False, read_xattrs=True, mark_full=False, st
 				file_hash = _FULL_HASH_MARK + file_hash
 			return encode_state({'type': 'f', 'size': st.st_size, 'mtime_ns': st.st_mtime_ns, 'mode': st.st_mode,
 				'uid': st.st_uid, 'gid': st.st_gid, 'hash': file_hash, 'xattr': xattr})
-	except (FileNotFoundError, NotADirectoryError):
-		return '-'
 	except OSError as e:
-		eprint(f"{'Listing error: ' if listing else 'Entry state error: cannot read '}{path}: {e}")
+		gone = isinstance(e, (FileNotFoundError, NotADirectoryError))
+		if gone and not listing:
+			return '-'
+		eprint(f"{'Entry state error: cannot read ' if not listing else 'Gone since it was listed: ' if gone else 'Listing error: '}{path}: {e}")
 		return '?'
 	return '?'
 
@@ -9739,8 +9742,6 @@ def _list_lines(states):
 	lines = []
 	for name, state in states.items():
 		info = decode_state(state)
-		if info is None:
-			continue  # (gone since it was listed)
 		folder, first = name.endswith('/'), _first_line_name(name)
 		more = '-\t-' if first != name or name != name.strip() or '\\' in name or ':' in name and not folder else ''
 		if not folder:
@@ -17199,26 +17200,34 @@ def process_compare_file_list(src_paths: list, dests, max_workers = multiprocess
 	else:
 		# With image sources, patterns match '/' + the path inside each tree on both sides (as -diff -si -d DIR does).
 		rooted = bool(src_image_roots)
+		places = [(dest, there) for dest in dests for there in (os.path.abspath(dest), os.path.realpath(dest))]
 		for src in src_paths:
 			src_exclude = _rooted_excludes(exclude or (), src) if src in src_image_roots else exclude
 			# (Listed as the copy lists it, by its full path, so that an exclude says the same of a file in both; a link typed with a slash is its folder there, but for one
 			# that an exclude names, which the copy takes for the link and leaves out.)
 			linked = not isinstance(src, _ListedSource) and not is_excluded(os.path.abspath(src), src_exclude) and _linked_folder(src)
 			root = _listed_root(linked or src)
-			new_map.update(_source_entry_map(src, exclude=src_exclude, max_workers=max_workers, parallel_file_listing=parallel_file_listing, root=root))
+			# (The copy takes nothing of a destination that the source holds, or that is the source itself: 'hpcp * -d bk/'.)
+			real = os.path.realpath(root)
+			own = [root + there[len(top.rstrip(os.sep)) + 1:] for dest, there in places for top in (root, real) if _lies_in(top, there) and os.path.realpath(_source_dest(src, dest)) != real]
+			new_map.update(_source_entry_map(src, exclude=_exclude_roots(src_exclude, own), max_workers=max_workers, parallel_file_listing=parallel_file_listing, root=root))
 		for dest in dests:
 			dest_exclude = _rooted_excludes(exclude or (), dest) if rooted else exclude
 			# (Where the contents alone land, they are compared under the source's name, as where the source lands.)
 			prefix = _trim_prefix(src_paths[0] if isinstance(dest, _TakesContents) else dest)
-			base_map.update(build_entry_map(dest, prefix, exclude=dest_exclude, max_workers=max_workers, parallel_file_listing=parallel_file_listing))
-			# (An exclude can fit the landing of what the copy takes, and not its source: 'hpcp * -d bk/ -e d' copies the folder d, named itself. What is there is not added.)
-			words = _in_words_of(dest, dest_exclude)
-			for name in new_map.keys() - base_map.keys() if dest_exclude else ():
-				path = os.path.join(dest, name[len(prefix):]).rstrip(os.sep)
-				rel = name[len(prefix):].rstrip('/').replace('/', os.sep)
-				if (_logically_excluded(rel, dest, words, name.endswith('/')) and (_is_folder(path) if name.endswith('/') else os.path.islink(path) or os.path.isfile(path))
-						and not any(map(os.path.islink, _path_and_parents(os.path.dirname(path), stop=os.path.dirname(os.path.join(dest, '')))))):  # (the listing goes into no link)
-					base_map[name] = os.path.abspath(path)
+			# (An exclude that fits the destination itself, 'hpcp srv/ -d srv/bk/ -e bk', keeps it out of the copy: it says nothing of what is in it.)
+			top = os.path.abspath(dest)
+			held = build_entry_map(dest, prefix, exclude=dest_exclude, logical_root=top if is_excluded(top, dest_exclude) else None, max_workers=max_workers, parallel_file_listing=parallel_file_listing)
+			# (An exclude says what is not extra there, and nothing of what the copy takes: 'hpcp * -d bk/ -e d' copies the folder d, named itself. So each folder where the
+			# listing lacks a name of the source is read again as it is, from the top down.)
+			for folder in sorted({name.rstrip('/').rpartition('/')[0] for name in new_map.keys() - held.keys()}) if dest_exclude else ():
+				above = folder + '/' if folder else ''
+				for entry in _scan_dir(held[above or './']) if (above or './') in held else ():
+					is_dir = entry.is_dir(follow_symlinks=False)
+					name = above + entry.name + ('/' if is_dir else '')
+					if name in new_map and (is_dir or entry.is_symlink() or entry.is_file(follow_symlinks=False)):
+						held.setdefault(name, entry.path)
+			base_map.update(held)
 		if './' not in new_map:
 			base_map.pop('./', None)  # (no source lands as the destination's own folder: that is not deleted by it)
 	print('-'*80)

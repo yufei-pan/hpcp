@@ -428,11 +428,11 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Revisit when:** somebody meets it.
 - **Approved:** 2026-12-27, chief's decision C1616 (not the user's words); that a stop does it too by C1622, the same day. The user did not ask for it. To undo: "refuse a patch that brings another C library where there is too little room".
 
-### A comparison with an exclude that fits the destination itself shows every file as added
+### A comparison of a list's sources names what the destination in them holds as added
 - **Kind:** deferred.
-- **What the operator sees:** `hpcp srv/ -d srv/backup/ -e backup -dfl rows`, right after the copy, shows an `A` for every file; so do `-e srv/backup`, and `hpcp a/ -d bk/ -e bk`. The copy is right. Without the exclude, what the destination holds shows as added. As in 10.11. Way out: `diff -r`, or a stored list of each.
-- **Why:** the exclude is held against the destination's own folder too, so its listing holds nothing.
-- **Revisit when:** 10.13; a cure is written and tried.
+- **What the operator sees:** `find . -type f | hpcp -d out/ -cfl`, where `out` lies in the working directory, shows an `A` for each file of `out`, which the copy skips. As in 10.11. Way out: leave it out of the list (`find . -path ./out -prune -o -type f -print`), or compare the folder (`hpcp ./ -d out/ -cfl`).
+- **Why:** a comparison leaves the destination out of a folder that holds it, and does not ask of each entry of a list whether it lies there.
+- **Revisit when:** 10.13.
 
 ### A clean by a list that hpcp 10.11 or older made of `..` can remove good files
 - **Kind:** known limitation.
