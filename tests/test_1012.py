@@ -504,6 +504,18 @@ def test_a_clean_keeps_an_extra_link_whose_older_line_is_one_of_the_list(here):
 	assert _clean('s/') == 0 and names(here / 's') == ['new', 'own']
 
 
+def test_a_clean_on_windows_looks_for_the_names_as_the_tree_has_them(here, monkeypatch):
+	# (A list has '/' in its names since 10.12, on Windows too, where the tree's are d\f: each file in a folder would be extra.)
+	_file(here / 's/d/f')
+	_store('s/')
+	given = []
+	monkeypatch.setattr(hpcp, 'remove_extra_files', lambda known, *args, **how: given.append(known))
+	with monkeypatch.context() as windows, pytest.raises(hpcp._Finished):
+		windows.setattr(os, 'sep', '\\')
+		hpcp.store_file_list('L', ['s/'], remove_extra=True)
+	assert 'd\\f' in given[0]
+
+
 @pytest.mark.parametrize('others', [None, 'app/current', 'hop'])
 def test_a_clean_goes_through_no_link_of_another_user(here, monkeypatch, capsys, others):
 	# (`hpcp app/current/ -fl LIST -rme`, where somebody else made the link or one that it leads through: the folder it led to was cleaned, exit code 0.)

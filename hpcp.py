@@ -15196,6 +15196,8 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 		# only where that first line is there, so that an entry whose first line was taken out is in the list no more.)
 		file_list_file = _stored_names(lines)
 		file_list_file = file_list_file.union([name for name in said if name not in file_list_file and _first_line_name(name) in file_list_file])
+		if os.sep != '/':
+			file_list_file = file_list_file.union(name.replace('/', os.sep) for name in file_list_file)  # (Windows: as the tree's names are spelled there)
 		# Not with a source from a list: the stored names keep the list's tree, and this comparison would take them all for
 		# extra.
 		if len(src_paths) == 1 and not _has_listed(src_paths):
