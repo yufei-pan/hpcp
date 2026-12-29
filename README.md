@@ -30,6 +30,7 @@ Check your scripts:
 - **A clean by a stored list (`-rme`) takes no `..`, and no relative source that ends in `/..`,** as `rm` (212, nothing is removed). Name the folder by its own name with a slash behind it, with a list that 10.12 wrote. Do not clean by a list that 10.11 or older made of such a source: hpcp refuses most of them (212), but one made of `..` in a folder that has no other folder beside it can pass, and good files can then be taken for extra, as before. `-cfl` with the words that made the list names what is extra: remove that, and write the list again.
 - **`hpcp current -d bk/ -cfl`** (or `-dfl`), where `current` is a link typed without a slash, compares the link, as a copy takes it, no longer what its folder holds. For that: `hpcp current/ -d bk/current/ -cfl`.
 - **A comparison of two trees** (`-d` with `-cfl` or `-dfl`) names nothing of a source that an exclude leaves out whole, as the copy takes nothing of it, and no longer shows the row `D ./` beside a source typed without a slash.
+- **A question with a time limit is written once and says until when it waits** (`... [60 s, until 14:03:20]: `), no longer counting down over what you type (the embedded multiCMD is 1.88): a script that answers by the `[60s]` (`expect`) needs the new text.
 - **Memory:** writing a list takes what it took in 10.11; with a new list, a comparison takes 1.2 times as much and a clean 1.4 times (a million files: 1.1 GB, before 0.8), so a job that is capped may need more.
 - **Python:** `get_file_list()` (`_serial` and `_parallel` too) takes no `append_hash` and `full_hash`; `get_file_repr()` is gone; `store_file_list()` writes a list.
 
@@ -619,7 +620,7 @@ On EL7 and EL8, run `python3 -m pip install --user -U pip` once before a `--user
 
 **Note**:  
 - On Python 3.7 and later `pip` also installs the hashing library [xxhash](https://github.com/Cyan4973/xxHash), which can reduce CPU usage for partial hashing and increase performance when using `-fh --full_hash`. On Python 3.6 (EL7 and EL8) it does not, because building it there needs a compiler: hpcp uses blake2b instead. To add it, upgrade pip first (`pip3 install -U pip`, then `pip3 install xxhash`): on stock pip 9.0.3 it fails there.  
-- hpcp carries [multiCMD](https://github.com/yufei-pan/multiCMD), used to issue commands and provide helper functions: its built-in copy is the full multiCMD (1.87 in 10.11). An installed multiCMD is used when it is at least as new as that copy, and the built-in one otherwise (older, missing, or one that does not import). Since 9.89 `pip` installs none for hpcp.
+- hpcp carries [multiCMD](https://github.com/yufei-pan/multiCMD), used to issue commands and provide helper functions: its built-in copy is the full multiCMD (1.88 in 10.12). An installed multiCMD is used when it is at least as new as that copy, and the built-in one otherwise (older, missing, or one that does not import). Since 9.89 `pip` installs none for hpcp.
 
 ## Disk Imaging Feature Note
 
