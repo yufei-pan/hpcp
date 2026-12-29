@@ -9637,8 +9637,8 @@ def _parse_file_list_lines(lines, live_keys=(), said=None):
 			entries[line] = None
 			continue
 		path, sep, tail = line.rpartition(':')
-		if sep and (_LIST_DIGEST_RE.fullmatch(tail) or (hashed and not tail)) and (said is None
-				or said.get(path, not any(char == ':' and path[:index] in live_keys for index, char in enumerate(path)))):
+		if sep and (_LIST_DIGEST_RE.fullmatch(tail) or (hashed and not tail)) and (said is None or said.get(path, ':' not in path)
+				or path not in said and not any(char == ':' and path[:index] in live_keys for index, char in enumerate(path))):
 			entries[path] = tail if hex_re.fullmatch(tail) else None
 			continue
 		if hashed and ':' in line:
@@ -15205,6 +15205,7 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 		# only where that first line is there, so that an entry whose first line was taken out is in the list no more.)
 		file_list_file = _stored_names(lines)
 		file_list_file = file_list_file.union([name for name in said if name not in file_list_file and _first_line_name(name) in file_list_file])
+		newer, said = bool(said), None  # (said holds every name once more: 240 MB for a million files, not to be held through the removal)
 		if os.sep != '/':
 			file_list_file = file_list_file.union(name.replace('/', os.sep) for name in file_list_file)  # (Windows: as the tree's names are spelled there)
 		# Not with a source from a list: the stored names keep the list's tree, and this comparison would take them all for
@@ -15216,12 +15217,12 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 				# (A list names what 'a/..' holds as the folder does. One that 10.11 or older made of it has the names as seen from a, '../f' for f, the folder above among
 				# them, whatever else it holds. Where neither such a line nor second lines say which it is, both count.)
 				older = any(line.startswith('../') for line in lines)
-				if said and not older:
+				if newer and not older:
 					top = os.path.join(top, '')
 				elif not older:
 					file_list_file |= {os.path.relpath(os.path.join(top, name), os.path.dirname(top) or os.curdir) for name in file_list_file}
 					if os.path.dirname(top):
-						file_list_file -= {'./'}  # (both spellings count here: it cannot say which the list was made of, as where a holds no file)
+						file_list_file -= {'./'}  # (both spellings count here, so './' cannot say which one made the list: where a held no file, it refused the clean)
 			# file_list_file already holds trimmed (relative) paths, so we don't
 			# pass src_paths -- entries are used as-is for the comparison.
 			# (Only a list of hashes and targets has a line that 10.10 and older made of a link that climbs: one of names alone holds no link by its target.)
@@ -15293,7 +15294,7 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 	print(f"Number of entries in src: {len(new_entries)}")
 	print(f"Number of entries in {file_list}: {len(base_entries)}")
 	other, by_end = _told_by_size_and_time(new_states, new_entries, base_entries, said, new_map, full_hash)
-	del states, lines, said, targets  # (each holds every name again, and the run holds the most in what follows: 869 MB for 600,000 files, not 966)
+	del states, lines, said, targets  # (each holds every name again, and the run holds the most in what follows: 1.4 GB for a million files, 1.5 with these)
 	if by_end:
 		print(f'{by_end} file(s) above {HASH_SIZE} bytes compared by their last {HASH_SIZE} bytes alone: {file_list} has no size and time for them '
 			'(hpcp 10.11 and older write none); write it again with -fl')
