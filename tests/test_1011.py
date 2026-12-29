@@ -681,3 +681,21 @@ def test_a_dd_image_that_cannot_be_attached_leaves_no_new_file(tmp_path, monkeyp
 		hpcp.create_dd_dest_part_table('/dev/fake', dest_path=str(image))
 	assert os.listdir(str(tmp_path)) == ['clone.img'] * there
 
+
+
+# ---- a file that is shorter than it was at the look
+
+@pytest.mark.parametrize('at', ['landing', 'source'])
+def test_a_file_that_got_shorter_since_the_look_is_copied(tmp_path, monkeypatch, capsys, reset_hpcp_globals, at):
+	# (A worker held a whole landing against its source while another of the run began to write it anew: a folder of 120 files given six times (`hpcp a/ a/. ...`) ended 3 of 60 runs of
+	# 10.10 with 'Copy process crashed: Fatal Error ... Invalid argument', 191, and a move so with 212. So does a source that is emptied meanwhile, a log say.)
+	_linked(tmp_path, [], ['src/f'])
+	assert hpcp.hpcp([str(tmp_path / 'src/f')], [str(tmp_path / 'out') + '/'], single_thread=True) == 0
+	identical, cut = hpcp.is_file_identical, []
+	def shorter(src, dest, *args, **how):
+		if not cut:
+			cut.append(os.truncate(str(tmp_path / ('out/f' if at == 'landing' else 'src/f')), 0))
+		return identical(src, dest, *args, **how)
+	monkeypatch.setattr(hpcp, 'is_file_identical', shorter)
+	assert hpcp.hpcp([str(tmp_path / 'src/f')], [str(tmp_path / 'out') + '/'], single_thread=True) == 0, capsys.readouterr()
+	assert cut and (tmp_path / 'out/f').read_text() == (tmp_path / 'src/f').read_text() == ('src/f' if at == 'landing' else '')

@@ -4270,8 +4270,8 @@ def _hash_stream(f, size, full_hash):
 	"""hash_file's hash of f, an open binary file of size bytes: its last HASH_SIZE bytes, or all of it (full_hash)."""
 	hasher = xxhash.xxh64() if xxhash_available else hashlib.blake2b()
 	if not full_hash:
-		# Only hash the last hash_size bytes
-		f.seek(-min(HASH_SIZE,size), os.SEEK_END)
+		# Only hash the last hash_size bytes, of the file as long as it is now: another copy of the run may be writing it anew, and a log may be emptied.
+		f.seek(max(0, f.seek(0, os.SEEK_END) - HASH_SIZE))
 	for chunk in iter(lambda: f.read(65536), b''):  # (the default HASH_SIZE: one read, also where f is not buffered)
 		hasher.update(chunk)
 	return hasher.hexdigest()
