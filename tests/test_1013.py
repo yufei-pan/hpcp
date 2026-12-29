@@ -98,6 +98,13 @@ def test_a_chain_of_links_to_a_file_waits_with_the_file(tmp_path):
 	assert [(tmp_path / 'out/app' / ('x%d.so' % n)).read_text() for n in range(5)] == ['lib/x%d.so.1' % n for n in range(5)]
 
 
+def test_a_link_to_a_dead_link_is_said_to_lead_nowhere_beside_a_file_that_waits(tmp_path):
+	# (`F/`, F a file, leads nowhere, and realpath drops the slash: the link to it was taken for one to the file that waits, and nothing was said of it.)
+	_linked(tmp_path, [('app/a', '../y/F'), ('app/lib/dead', '../../y/F/'), ('app/z/via', '../lib/dead')], ['y/F', 'app/own'])
+	rc, output = run(['app', '-d', 'out/', '-lt', '-j', '4'], tmp_path)
+	assert rc == 0 and ("which is linked by " + str(tmp_path / 'app/z/via') + " doesn't exist").encode() in output, output[-2000:]
+
+
 def test_a_folder_of_small_files_gets_a_pool_by_its_files(tmp_path):
 	# (A worker for each of 80 small files where -j is large: the folders were copied more slowly than one at a time, for the time the workers take to start.)
 	_linked(tmp_path, [('app/all', '../src')], ['app/own'] + ['src/%d' % n for n in range(80)])

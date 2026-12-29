@@ -4004,8 +4004,8 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 						break
 				keep_target = excluded_target and not through_symlinked_dir
 				brought = None if keep_target or through_symlinked_dir or dest or not waiting else waiting.get(_folded(os.path.realpath(destLinkedFiles[0])))
-				if brought and os.path.realpath(brought[0]) == os.path.realpath(linked):
-					dest = dests[0]  # (libx.so -> libx.so.1 -> ../lib/libx.so.1, which waits: it is as good as there)
+				if brought and os.path.exists(linked) and os.path.realpath(brought[0]) == os.path.realpath(linked):
+					dest = dests[0]  # (libx.so -> libx.so.1 -> ../lib/libx.so.1, which waits: it is as good as there. exists: realpath drops the slash of `file/`, which leads nowhere)
 				elif waiting and (keep_target or through_symlinked_dir or (sourceLinkedFile, (_leads_to(dests[0], linkedTargetFile),)) not in _tracked) and (
 						meets(_leads_to(dests[0], linkedTargetFile)) or not dest and meets(destLinkedFiles[0]) or not os.path.exists(linked) and meets(linked)):
 					bring()
