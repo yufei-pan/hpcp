@@ -389,6 +389,7 @@ MAKE_HOLES = False  # -S: cp makes a hole of every long run of zeros in every fi
 # True in a move (-rm with a destination): a copy is on disk before it is reported copied (_sync_landing), so no source goes
 # while its copy may be only in memory.
 SYNC_COPIES = False
+NEW_BESIDE = False  # -lt's copies: a new file takes its name once it is whole, as a later run takes what is there as it is (_cp_new)
 MIRROR_FS_PARAMS = True
 ERRORS = []
 
@@ -1675,7 +1676,7 @@ RUN_ID = None
 # never follows a swap of it for a link to another directory. One the run makes later is pinned by each process's open. The
 # parent keeps each pin's descriptor open for the run (_named_ids), so a mount below a destination cannot expire meanwhile.
 NAMED_IDS = {}
-_TASK_SETTINGS = ('NAMED_DESTS', 'RUN_ID', 'NAMED_IDS', 'CONTENT_ONLY', 'WRITE_BESIDE', 'READ_FIRST', 'MAKE_HOLES', 'NO_CREATE_DIR', 'NO_DIRECTORY_SYNC', 'SYNC_COPIES', 'RANDOM_DESTINATION_SELECTION', 'HASH_SIZE', 'COMMAND_TIMEOUT',
+_TASK_SETTINGS = ('NAMED_DESTS', 'RUN_ID', 'NAMED_IDS', 'CONTENT_ONLY', 'WRITE_BESIDE', 'READ_FIRST', 'MAKE_HOLES', 'NO_CREATE_DIR', 'NO_DIRECTORY_SYNC', 'SYNC_COPIES', 'NEW_BESIDE', 'RANDOM_DESTINATION_SELECTION', 'HASH_SIZE', 'COMMAND_TIMEOUT',
 	'BYTES_RATE_LIMIT', 'FILES_RATE_LIMIT', 'MIRROR_FS_PARAMS', 'REMOVE_FILES_WHILE_LISTING')
 
 def _submit_task(executor, func, *args, **kwargs):
@@ -6693,12 +6694,35 @@ def _cp_made(command, src_path, target, src_st, space, base=None, src_fd=None, p
 			os.close(opened.pop())
 		raise
 
+# The flags of a file that a rename does not move (macOS's and the BSDs' uchg and the like, which cp -a gives the copy).
+_HOLDS_RENAME = stat.UF_IMMUTABLE | stat.UF_APPEND | stat.SF_IMMUTABLE | stat.SF_APPEND
+
 def _cp_new(command, src_path, target, src_st, space, base=None, src_fd=None):
 	"""A first copy (nothing at target) of a regular source, where cp writes a held file (_held_route): made by hpcp in base
 	(the door's result for its directory) and written through cp's own descriptor (_cp_made). FileExistsError when a name
-	appeared there since the look, for the caller to look again."""
-	fd, _, size = _cp_made(command, src_path, target, src_st, space, base, src_fd)
-	os.close(fd)
+	appeared there since the look, for the caller to look again. -lt's (NEW_BESIDE): made under a temporary name beside
+	target and renamed there once whole, as a later run takes what is there as it is; but a source with a flag that holds
+	a rename is made at its name."""
+	beside = NEW_BESIDE and not getattr(src_st, 'st_flags', 0) & _HOLDS_RENAME
+	base = os.path.dirname(target) if base is None else base
+	made_at, said = _temp_sibling(target) if beside else target, len(ERRORS)
+	try:
+		fd, _, size = _cp_made(command, src_path, made_at, src_st, space, base, src_fd)
+		os.close(fd)
+		if beside:
+			os.rename(*_at(base, os.path.basename(made_at)), *_at(base, os.path.basename(target)), **({'src_dir_fd': base, 'dst_dir_fd': base} if isinstance(base, int) else {}))
+	except BaseException as e:
+		if beside:
+			_discard_temp(made_at, base)
+			# (What failed is said of the name the operator knows.)
+			named = lambda text: text.replace(os.path.basename(made_at), os.path.basename(target)) if isinstance(text, str) else text
+			ERRORS[said:] = map(named, ERRORS[said:])
+			e.args = tuple(map(named, e.args))
+			if isinstance(e, OSError):
+				e.filename = named(e.filename)
+				if e.filename2 is not None:
+					del e.filename2  # (of the rename: one name says it)
+		raise
 	return size
 
 def _label_like(src, fd):
@@ -18984,7 +19008,7 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 			pinned_dest_roots = _destination_roots(dests) if remove_extra else None
 			copy_error_start, copy_began = len(ERRORS), _wall_clock_ns()
 			# What the operator named is followed and written through, as cp follows its destination; below it nothing is.
-			global NAMED_DESTS, RUN_ID, NAMED_IDS, SYNC_COPIES
+			global NAMED_DESTS, RUN_ID, NAMED_IDS, SYNC_COPIES, NEW_BESIDE
 			NAMED_DESTS, RUN_ID = frozenset(os.path.abspath(dest) for dest in dests), uuid.uuid4().hex
 			# Each named destination that is a directory now is pinned, as named: a process that opens it later and finds it
 			# leading elsewhere writes nothing there (_dest_directory).
@@ -19028,6 +19052,7 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 			# A move's link directories: a link has no data to fsync, and is made after every file, so no file's fsync commits it.
 			link_dirs = set() if SYNC_COPIES else None
 			# (Nor is the destination that a source holds copied into itself by a link that leads there: copy_exclude.)
+			NEW_BESIDE = True  # (all that is copied from here on is what a link leads to)
 			link_targets = create_sym_links(total_sym_links,exclude=copy_exclude,link_tracking=link_tracking and not no_link_tracking,link_dirs=link_dirs,
 				dir_records=None if no_directory_sync or NO_CREATE_DIR else dir_records,
 				also=_links_of_inner_sources(total_sym_links, src_paths, dests, dest_image, dropped, copy_exclude),max_workers=1 if single_thread else max_workers)
@@ -19169,7 +19194,7 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 		# clean_up's start skipped the cleanup (9.93 to 9.96), and mounts or loop devices of an image run could stay.
 		outer_cleaning, _CLEANING = _CLEANING, True
 		try:
-			NAMED_DESTS, RUN_ID, NAMED_IDS, SYNC_COPIES = frozenset(), None, {}, False
+			NAMED_DESTS, RUN_ID, NAMED_IDS, SYNC_COPIES, NEW_BESIDE = frozenset(), None, {}, False, False
 			# what the door held for the run (_dest_directory): its workers' went with them
 			_close_cursors()
 			_SPACE_WARNED = outer_space

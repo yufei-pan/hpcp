@@ -2,8 +2,10 @@
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
+import types
 
 import pytest
 
@@ -110,6 +112,119 @@ def test_random_trees_come_out_as_with_one_worker(tmp_path, first):
 def test_what_waits_is_there_before_anything_looks(tmp_path, links, files):
 	one, pool = _as_10_12_and_by_the_pool(tmp_path, lambda here: _linked(here, links, files + ['app/own', 'out/old']), ['app', '-d', 'out/', '-lt'])
 	assert one == pool and one[0] in (0, 162)
+
+
+# ---- -lt: a file has its name once it is whole, as the next run takes what is there as it is
+
+@pytest.mark.skipif(not hpcp._PATH_FDS, reason='where cp writes a file that hpcp holds')
+@pytest.mark.parametrize('how', [['-s'], ['-j', '4']], ids=['serial', 'pool'])
+def test_a_killed_copy_of_what_a_link_leads_to_leaves_no_half_file(tmp_path, how):
+	# (SIGKILL to the process that writes it, the whole run in one case, one worker in the other: the file was half there under its name, and the next run
+	# took it as it was, with exit code 0.)
+	_linked(tmp_path, [('app/%d' % n, '../src/%d' % n) for n in range(6)], ['src/%d' % n for n in range(6)] + ['app/own'])
+	die = '''held = hpcp._cp_held
+def killed(command, source, target, fd, *a, **k):
+	if hpcp.os.path.basename(source) == "3":
+		hpcp.os.write(fd, b"half")
+		hpcp.os.kill(hpcp.os.getpid(), 9)
+	return held(command, source, target, fd, *a, **k)
+hpcp._cp_held = killed
+hpcp._POOL_FROM = 0
+hpcp.multiprocessing.set_start_method("fork", force=True)'''
+	rc, output = _pooled(['app', '-d', 'out/', '-lt'] + how, tmp_path, first='exec(%r)' % die)
+	assert rc != 0 and not (tmp_path / 'out/src/3').exists(), output[-2000:]
+	rc, output = _pooled(['app', '-d', 'out/', '-lt'] + how, tmp_path)
+	assert rc == 0 and [(tmp_path / 'out/src' / str(n)).read_text() for n in range(6)] == ['src/%d' % n for n in range(6)], output[-2000:]
+
+
+@pytest.mark.skipif(not hpcp._PATH_FDS, reason='where cp writes a file that hpcp holds')
+def test_two_names_that_the_destination_takes_for_one_leave_one_of_them_whole(tmp_path):
+	# (Stand-in for a destination that folds case: `foo` lands where `Foo` does. Two workers then wrote one file at once, and it held a mix of both.)
+	_linked(tmp_path, [('app/all', '../sw')], ['app/own'])
+	(tmp_path / 'sw').mkdir()
+	(tmp_path / 'sw/Foo').write_text('A' * 64)
+	(tmp_path / 'sw/foo').write_text('B' * 64)
+	both = '''import os, time
+land = hpcp._landing_path
+hpcp._landing_path = lambda dest, *a, **k: land(dest[:-3] + "Foo" if dest.endswith("/foo") else dest, *a, **k)
+def wait(name):
+	end = time.monotonic() + 20
+	while not os.path.exists(os.path.join(HERE, name)) and time.monotonic() < end:
+		time.sleep(.01)
+	return os.path.exists(os.path.join(HERE, name))
+held = hpcp._cp_held
+def slow(command, source, target, fd, *a, **k):
+	if os.path.basename(source) not in ("Foo", "foo"):
+		return held(command, source, target, fd, *a, **k)
+	text = open(source, "rb").read()
+	try:
+		os.mkdir(os.path.join(HERE, "first"))
+	except OSError:  # (the other one is writing: it goes all the way, then lets the first end)
+		wait("half")
+		os.ftruncate(fd, 0)
+		os.pwrite(fd, text, 0)
+		open(os.path.join(HERE, "done"), "w").close()
+		return len(text)
+	os.ftruncate(fd, 0)
+	os.pwrite(fd, text[:32], 0)
+	open(os.path.join(HERE, "half"), "w").close()
+	if wait("done"):
+		hpcp._line("MET\\n")
+	os.pwrite(fd, text[32:], 32)
+	return len(text)
+hpcp._cp_held = slow
+hpcp._POOL_FROM = 0
+hpcp.multiprocessing.set_start_method("fork", force=True)'''
+	rc, output = _pooled(['app', '-d', 'out/', '-lt', '-j', '4'], tmp_path, first='exec(%r, {"hpcp": hpcp, "HERE": %r})' % (both, str(tmp_path)))
+	assert rc == 0 and b'MET' in output and (tmp_path / 'out/sw/Foo').read_text() in ('A' * 64, 'B' * 64), output[-2000:]
+	assert names(tmp_path / 'out/sw') == ['Foo']
+
+
+@pytest.mark.skipif(not hpcp._PATH_FDS or os.name != 'posix', reason='where cp writes a file that hpcp holds')
+@pytest.mark.parametrize('what', ['make', 'cp', 'rename'])
+def test_what_fails_for_a_link_s_file_is_said_of_its_name(tmp_path, what):
+	_linked(tmp_path, [('app/a', '../src/a')], ['src/a', 'app/own'])
+	fail = '''import errno
+hpcp._held_route()
+if WHAT == "make":
+	create = hpcp._create
+	def made(base, name, *a):
+		if name.startswith(".hpcp_tmp_"):
+			raise OSError(errno.EDQUOT, "Disk quota exceeded", name)
+		return create(base, name, *a)
+	hpcp._create = made
+elif WHAT == "cp":
+	run = hpcp.run_command_in_multicmd_with_path_check
+	def ran(command, *a, **k):
+		if command[0].endswith("cp"):
+			text = "cp: error writing '%s': No space left on device" % command[-1]
+			hpcp.ERRORS.append(text)
+			raise RuntimeError(text)
+		return run(command, *a, **k)
+	hpcp.run_command_in_multicmd_with_path_check = ran
+else:
+	rename = hpcp.os.rename
+	def renamed(source, target, *a, **k):
+		if str(source).startswith(".hpcp_tmp_"):
+			raise OSError(errno.EPERM, "Operation not permitted", source, None, target)
+		return rename(source, target, *a, **k)
+	hpcp.os.rename = renamed'''
+	rc, output = _pooled(['app', '-d', 'out/', '-lt', '-s'], tmp_path, first='exec(%r, {"hpcp": hpcp, "WHAT": %r})' % (fail, what))
+	assert rc != 0 and b'.hpcp_tmp_' not in output and str(tmp_path / 'out/src/a').encode() in output, output[-3000:]
+	assert names(tmp_path / 'out/src') == ['src/'] or not (tmp_path / 'out/src/a').exists(), output[-2000:]
+
+
+@pytest.mark.skipif(not hpcp._PATH_FDS, reason='where cp writes a file that hpcp holds')
+@pytest.mark.parametrize('flags', [0, stat.UF_IMMUTABLE], ids=['free', 'locked'])
+def test_a_source_with_a_flag_that_holds_a_rename_is_made_at_its_name(tmp_path, monkeypatch, reset_hpcp_globals, flags):
+	# (macOS's cp -a gives the copy the flag, and a locked file cannot be renamed.)
+	monkeypatch.setattr(hpcp, 'NEW_BESIDE', True)
+	seen, held = [], hpcp._cp_held
+	monkeypatch.setattr(hpcp, '_cp_held', lambda command, source, target, *a, **k: seen.append(os.path.basename(target)) or held(command, source, target, *a, **k))
+	(tmp_path / 's').write_text('x')
+	st = os.lstat(str(tmp_path / 's'))
+	hpcp._cp_new(['cp', '-a'], str(tmp_path / 's'), str(tmp_path / 't'), types.SimpleNamespace(st_mode=st.st_mode, st_flags=flags), None)
+	assert (seen == ['t']) is bool(flags) and (tmp_path / 't').read_text() == 'x'
 
 
 # ---- a link copied onto links to folders
