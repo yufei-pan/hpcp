@@ -9702,7 +9702,7 @@ def _list_lines(states):
 			more = f'{top}/:{_escape_field(below)}\t{more}'
 		lines.append((_natural_key(name if folder else name + ':'), first, more))
 	lines.sort()
-	return itertools.chain((first for _, first, _ in lines), (more for _, _, more in lines if more))
+	return [first for _, first, _ in lines] + [more for _, _, more in lines if more]
 
 def _split_list(lines):
 	"""The lines of a stored list as (its first lines, {name: (size, mtime_ns), or None for what is no file} of its second lines, none in a list of hpcp 10.11 or older,
@@ -15123,11 +15123,14 @@ def _stored_names(lines):
 				colon = text.find(':', colon + 1)
 	return frozenset(names)
 
-def _write_list(file_list, data):
-	"""data into file_list, whole or not at all: into a new file beside it, renamed over it (over what a link leads to), with the old
+def _write_list(file_list, lines):
+	"""lines (a list) into file_list, whole or not at all: into a new file beside it, renamed over it (over what a link leads to), with the old
 	file's owner, group and mode. Written as it is, in place: what is no regular file, or is a stream of this process by its name
 	(/dev/stdout, a script's own log), a file this run may not write (which says so) or whose owner, group or mode it cannot give,
 	and one that lies where no file can be made or renamed."""
+	def write(f):
+		# Bytes, as _read_list_entries reads them: a name that is not UTF-8 goes back as it came. (Line by line: the whole of it at once is 0.5 GB more for a million files.)
+		f.writelines(os.fsencode(line + '\n') for line in lines)
 	target = os.path.realpath(file_list)
 	beside = os.path.join(os.path.dirname(target), _TEMP_PREFIX + uuid.uuid4().hex)
 	old = fd = None
@@ -15144,7 +15147,7 @@ def _write_list(file_list, data):
 	if fd is not None:
 		try:
 			with os.fdopen(fd, 'wb') as f:
-				f.write(data)
+				write(f)
 				alike = old is None or os.name != 'posix'
 				if not alike:
 					with contextlib.suppress(OSError):
@@ -15159,7 +15162,7 @@ def _write_list(file_list, data):
 			with contextlib.suppress(OSError):
 				os.unlink(beside)
 	with open(file_list, 'wb') as f:
-		f.write(data)
+		write(f)
 
 def store_file_list(file_list, src_paths: list, single_thread=False, max_workers=multiprocessing.cpu_count(), verbose=False,
 					files_per_job=1, compare_file_list=False, remove_extra=False, parallel_file_listing=False, exclude=None,
@@ -15252,8 +15255,7 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 		if exclude and all(name.endswith('/') for name in new_map):
 			_say_all_left_out('the list names no file and no link', src_paths, exclude)
 		print(f"Writing file list to {file_list}")
-		# Bytes, as _read_list_entries reads them: a name that is not UTF-8 goes back as it came.
-		_write_list(file_list, b''.join(os.fsencode(line + '\n') for line in lines))
+		_write_list(file_list, lines)
 		return
 	states = _states_for_paths(set(new_map.values()), full_hash=full_hash, max_workers=workers)
 	new_states = {key: states[path] for key, path in new_map.items()}
