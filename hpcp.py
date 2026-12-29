@@ -2269,7 +2269,7 @@ def _in_words_of(root, exclude):
 	if not exclude or os.path.isabs(root):
 		return exclude
 	_, _, patterns, paths = _exclude_tests(frozenset(exclude))
-	contents = root.endswith('/') or _is_folder(root)  # (a path can name a file or a link that is root itself)
+	contents = root.endswith(('/', '/.')) or _is_folder(root)  # (a path can name a file or a link that is root itself)
 	place, name = os.path.abspath(root), root[:-1] if root.endswith('/') else root
 	at_any_depth = [pattern[2:] for pattern in exclude if pattern.startswith('*/')]
 	words = _by_name(patterns, place, name).union(*(_by_name(at_any_depth, place[slash.end():], name) for slash in re.finditer('/', place)))

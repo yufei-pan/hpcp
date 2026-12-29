@@ -294,6 +294,14 @@ def test_an_exclude_of_where_a_link_with_a_slash_leads_says_nothing_of_it(tmp_pa
 	assert rc == 0 and names(tmp_path / 'out') == ['f'], output[-2000:]
 
 
+@pytest.mark.parametrize('typed', ['app/current/', 'app/current/.', '{top}/app/current/.'])
+def test_a_stored_list_of_a_link_with_a_slash_holds_the_folder_beside_an_exclude_of_the_link(tmp_path, typed):
+	# (With `/.` behind it the list was written with no line at all, exit code 0: the exclude was held against the folder that is listed. As in 10.10, and as with a slash.)
+	_linked(tmp_path, [('app/current', 'releases/2')], ['app/releases/2/f', 'app/releases/2/d/g'])
+	rc, output = run([typed.format(top=tmp_path), '-fl', 'L', '-nhfl', '-e', 'app/current'], tmp_path)
+	assert rc == 0 and (tmp_path / 'L').read_text().split() == ['./', 'd/', 'd/g', 'f'], output[-2000:]
+
+
 @pytest.mark.parametrize('exclude', ['apps/current', 'current', 'curr*', '{top}/apps/current'])
 def test_a_link_with_a_slash_that_an_exclude_names_is_left_out(tmp_path, exclude):
 	# (The shell's `apps/*/` gives the link its slash. What it leads to was moved, or landed among the others.)
