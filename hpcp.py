@@ -2269,7 +2269,7 @@ def _in_words_of(root, exclude):
 	if not exclude or os.path.isabs(root):
 		return exclude
 	_, _, patterns, paths = _exclude_tests(frozenset(exclude))
-	contents = _listed_root(root).endswith('/')  # (a path can name a file or a link that is root itself)
+	contents = root.endswith('/') or _is_folder(root)  # (a path can name a file or a link that is root itself)
 	place, name = os.path.abspath(root), root[:-1] if root.endswith('/') else root
 	at_any_depth = [pattern[2:] for pattern in exclude if pattern.startswith('*/')]
 	words = _by_name(patterns, place, name).union(*(_by_name(at_any_depth, place[slash.end():], name) for slash in re.finditer('/', place)))
@@ -13780,10 +13780,10 @@ def _extra_directories(src_paths, dests, exclude=None, dest_image=False, keep=()
 		covered = _covered_directories(src_paths, dests, dest_image, exclude)
 	# Only below where a directory source lands (a list's directories, as remove_extra_files); -di without a list is judged whole.
 	scope = None if dest_image and not (_has_listed(src_paths) if listed is None else listed) else {
-		actual_dest for _, actual_dests in _directory_sources(src_paths, dests, dest_image) for actual_dest in actual_dests}
+		actual_dest for _, actual_dests in _directory_sources(mapping) for actual_dest in actual_dests}
 	kept = _kept_paths(keep, mapping)
 	copied_roots = {actual_dest for _, actual_dests in mapping for actual_dest in actual_dests}
-	excluded_roots = _excluded_roots(src_paths, exclude)
+	excluded_roots = _excluded_roots(mapping, exclude)
 	extraDirs = {}
 	def stays(path):
 		# Something in path stays, and so do path and the directories above it. (One that is not extra has none above it that is.)
@@ -13969,9 +13969,9 @@ def _source_guard(src_paths):
 		return (st.st_dev, st.st_ino) in files
 	return guarded
 
-def _directory_sources(src_paths, dests, dest_image=False):
-	"""_src_to_dest_map of the sources that are directories: what -rme cleans below when a source came from a list."""
-	return _src_to_dest_map([src for src in src_paths or () if src and _is_folder(src)], dests, dest_image)
+def _directory_sources(mapping):
+	"""The directory sources of _src_to_dest_map's mapping: what -rme cleans below when a source came from a list."""
+	return [(src_abs, actual_dests) for src_abs, actual_dests in mapping if _is_folder(src_abs)]
 
 class _TakesContents(str):
 	"""A destination that takes what the run's one directory source holds, though neither was given a slash (hpcp src -d out): each -d
@@ -14012,7 +14012,7 @@ def _src_to_dest_map(src_paths, dests, dest_image=False):
 	for src in src_paths or []:
 		if not src:
 			continue
-		mapping.append((os.path.abspath(src), [_source_dest(src, dest, dest_image) for dest in dests]))
+		mapping.append((type(src)(os.path.abspath(src)) if isinstance(src, _LinkedFolder) else os.path.abspath(src), [_source_dest(src, dest, dest_image) for dest in dests]))
 	mapping.sort(key=lambda item: len(item[0]), reverse=True)
 	return mapping
 
@@ -14021,9 +14021,9 @@ def _listed_root(src):
 	path = os.path.abspath(src)
 	return path.rstrip(os.sep) + os.sep if _is_folder(src) else path
 
-def _excluded_roots(src_paths, exclude):
-	"""Those of src_paths that exclude leaves out whole, as the copy names them (_listed_root), by their full paths."""
-	return {os.path.abspath(src) for src in src_paths or () if src and exclude and is_excluded(_listed_root(src), exclude)}
+def _excluded_roots(mapping, exclude):
+	"""The source roots (from _src_to_dest_map's mapping) that exclude leaves out whole, as the copy names them."""
+	return {src_abs for src_abs, _ in mapping if exclude and is_excluded(_listed_root(src_abs), exclude)}
 
 def _excluded_at_source(dest_path, mapping, exclude, parents_checked=False, excluded_roots=None):
 	"""True when dest_path is the copy of a source path that exclude leaves out: that path, or a directory above it
@@ -14035,7 +14035,7 @@ def _excluded_at_source(dest_path, mapping, exclude, parents_checked=False, excl
 	if not exclude:
 		return False
 	if excluded_roots is None:
-		excluded_roots = _excluded_roots([src_abs for src_abs, _ in mapping], exclude)
+		excluded_roots = _excluded_roots(mapping, exclude)
 	for src_abs, actual_dests in mapping:
 		for actual_dest in actual_dests:
 			if not _lies_in(actual_dest, dest_path):
@@ -14156,15 +14156,15 @@ def remove_extra_files(total_file_list, dests,max_workers,verbose,files_per_job,
 			# path in the image, which is judged whole.
 			listed_scope = None
 			if _has_listed(src_paths) if listed is None else listed:
-				mapping = _directory_sources(src_paths, dests, dest_image)
+				mapping = _directory_sources(mapping)
 				listed_scope = {actual_dest for _, actual_dests in mapping for actual_dest in actual_dests}
 				print("Sources from a list: only the directories it names are cleaned of extra files")
 			elif not dest_image:
-				listed_scope = {actual_dest for _, actual_dests in _directory_sources(src_paths, dests, dest_image) for actual_dest in actual_dests}
+				listed_scope = {actual_dest for _, actual_dests in _directory_sources(mapping) for actual_dest in actual_dests}
 			guarded = _source_guard(src_paths if named is None else named)
 			kept = _kept_paths(keep, mapping)
 			copied_roots = {actual_dest for _, actual_dests in mapping for actual_dest in actual_dests}
-			excluded_roots = _excluded_roots(src_paths, exclude)
+			excluded_roots = _excluded_roots(mapping, exclude)
 			for dest in dests:
 				dest_abs_root = os.path.abspath(dest)
 				# A filesystem mounted below the destination is left alone, as rsync -x: not even listed.
@@ -14488,7 +14488,7 @@ def _without_dot_names(src_paths, move=False):
 	for src in src_paths:
 		if os.path.basename(src.rstrip(os.sep)) in refused:
 			eprint(f"Remove skipped: not {'moving' if move else 'removing'} {src}: {takes}; name the directory itself")
-		elif move and (not os.path.abspath(src).strip(os.sep) or not isinstance(src, _ListedSource) and _is_filesystem_root(_folder_behind(src) or os.path.abspath(src))):
+		elif move and (not os.path.abspath(src).strip(os.sep) or not isinstance(src, _ListedSource) and _is_filesystem_root(os.path.abspath(src))):
 			raise RuntimeError(f'Invalid arguments: a move will not remove the filesystem root ({src}), as rm --preserve-root')
 		else:
 			kept.append(src)
@@ -14513,29 +14513,33 @@ def _as_the_kernel_reads(src):
 		path += os.sep
 	if path == src:
 		return src
-	if isinstance(src, _ListedSource):
-		path = _ListedSource(path)
-		path.landing = src.landing
+	if isinstance(src, (_ListedSource, _LinkedFolder)):
+		path = type(src)(path)
+		for name in src.__slots__:
+			setattr(path, name, getattr(src, name))
 	return path
 
-def _folder_behind(src):
-	"""The real path of the folder that source src leads to, where src is a link that was typed with a slash (or '/.') behind it: what the folder holds is meant, as cp
-	and rsync read it too, by the name that was typed (/srv/app/current/f) in every step. None for any other source, an entry of a list among them."""
-	if isinstance(src, _ListedSource) or not src.endswith((os.sep, os.sep + os.curdir)):
-		return None
-	path = os.path.abspath(src)
-	return os.path.realpath(path) if os.path.islink(path) and os.path.isdir(path) else None
+class _LinkedFolder(str):
+	"""A source that is a link to a folder, typed with a slash (or '/.') behind it, in a copy or a mirror: the folder is meant, as cp and rsync read it, by the name that was
+	typed (app/current/f) in every step. leads_to: the folder's real path when the run began. Only an argument becomes one, before anything else is asked (hpcp()): a slash
+	that hpcp puts behind a name itself makes none, nor does a link that comes into a folder's place later. A move, an image, a removal and a list have the link."""
+	__slots__ = ('leads_to',)
 
-def _anothers_link(src, folder):
-	"""Whether the link that source src was typed by is neither root's, nor the runner's, nor that of the owner of folder, which it leads to: a move takes nothing away behind such a link."""
-	try:
-		return os.name == 'posix' and os.lstat(os.path.abspath(src)).st_uid not in (0, os.geteuid(), os.stat(folder).st_uid)
-	except OSError:
-		return True
+def _linked_folder(src):
+	"""src, a source as it was typed, as a _LinkedFolder where it is one, or None."""
+	if not src.endswith((os.sep, os.sep + os.curdir)) or not os.path.isdir(src):  # (asked first: a source that is not there needs no working directory)
+		return None
+	path = os.path.abspath(_as_the_kernel_reads(src))
+	if not os.path.islink(path):
+		return None
+	linked = _LinkedFolder(src)
+	linked.leads_to = os.path.realpath(path)
+	return linked
 
 def _is_folder(src):
-	"""Whether source src is a directory, as the copy takes it: a link to one is a link, but for one that was typed as its folder (_folder_behind)."""
-	return os.path.isdir(src) and (not os.path.islink(os.path.abspath(src)) or _folder_behind(src) is not None)
+	"""Whether the copy takes source src for a directory: a link to one is a link, but for a _LinkedFolder."""
+	path = os.path.abspath(src)
+	return isinstance(src, _LinkedFolder) or os.path.isdir(path) and not os.path.islink(path)
 
 def _without_covered_sources(src_paths):
 	"""src_paths without a list's repeats and the entries a directory listed above them already covers (plain find lists
@@ -16620,29 +16624,21 @@ def remove_moved_sources(src_paths, file_list, sym_links, single_thread=False, m
 	_directory_identity when the copy started}; a root no longer that one removes nothing (taken now when not given).
 	dests, dest_image, began_ns: where the copy went, and when it began; given, each file and link whose landing does not hold it
 	stays, as a 'Destination clash' (_not_held)."""
-	roots, holders = [], {}  # (holders: each root that is a directory, with the one that is removed: itself, or what a link typed as its folder leads to)
-	left_behind = []  # (each typed link that nothing is taken away behind, with a slash: what was listed below it stays, with another source that holds it too)
+	roots = []
 	for src in src_paths:
 		path = os.path.abspath(src)
 		if not os.path.lexists(path):
 			continue
-		folder = _is_folder(src)
-		if exclude and is_excluded(path, exclude, folder):
+		if exclude and is_excluded(path, exclude, os.path.isdir(path) and not os.path.islink(path)):
 			print(f'Skipping excluded path: {path}')
 			continue
-		behind = _folder_behind(src)
-		if behind and _anothers_link(src, behind):
-			eprint(f"Remove skipped: not removing what {path} leads to: the link is neither root's, yours nor that of the owner of {behind}. It is copied; to move it, name that folder itself")
-			left_behind.append(os.path.join(path, ''))
-			continue
 		roots.append(path)
-		if folder:
-			holders[path] = behind or path
-	root_ids = {root: (root_ids or {}).get(root, _directory_identity(root) if root_ids is None else None) for root in [*roots, *holders.values()]}
+	root_ids = {root: (root_ids or {}).get(root, _directory_identity(root) if root_ids is None else None) for root in roots}
 	# Each listed entry with the outermost source root it lies below, so its removal is checked from there down: a
 	# lookup of the entry's ancestors (-sfl gives one root per file). Only a root that is a directory holds what lies below
 	# it: lb/x named beside lb, a link, is a root of its own (opened by its path, through the link), whatever its spelling.
 	root_set = set(roots)
+	holders = {root for root in roots if os.path.isdir(root) and not os.path.islink(root)}
 	def outermost_root(path):
 		found, candidate = (path if path in root_set else None), path
 		while True:
@@ -16652,14 +16648,12 @@ def remove_moved_sources(src_paths, file_list, sym_links, single_thread=False, m
 			candidate = parent
 			if candidate in holders:
 				found = candidate
-				if holders[candidate] != candidate:  # (the tree above holds the link alone)
-					return found
-	pairs, left_behind = [], tuple(left_behind)
+	pairs = []
 	for path in set(file_list) | set(sym_links or ()):
 		if not os.path.isabs(path):
 			path = os.path.abspath(path)
 		root = outermost_root(path)
-		if root is not None and not path.startswith(left_behind):
+		if root is not None:
 			pairs.append((path, root))
 	kept = _not_held([path for path, _ in pairs], src_paths, dests, dest_image, 1 if single_thread else max_workers, began_ns=began_ns) if dests else {}
 	for path in sorted(kept):
@@ -16668,7 +16662,7 @@ def remove_moved_sources(src_paths, file_list, sym_links, single_thread=False, m
 	# What the listed removal tries: one it could not unlink is reported there, once; the directory pass does not name it again as
 	# an entry the copy did not list (nor one kept, reported above).
 	reported = {path for path, _ in pairs} | set(kept)
-	listed = _items_below(pairs, {root: (holders.get(root, root), root_ids[holders.get(root, root)], root_ids[root]) for root in roots})
+	listed = _items_below(pairs, {root: (root, root_ids[root], root_ids[root]) for root in roots})
 	print(f"Removing the {len(listed)} files and links copied from {_sources_text(roots)} with {max_workers if not single_thread else '1'} workers")
 	if not remove_force:
 		_confirm("Do you want to continue? (y/n)", "Not removing files")
@@ -16676,7 +16670,7 @@ def remove_moved_sources(src_paths, file_list, sym_links, single_thread=False, m
 	_check_stop()
 	start_time = time.monotonic()
 	# A named link goes last, after the trees too: a path named through it (lb/x, lb/d/) is reached while it is there.
-	last = [item for item in listed if item[2] == '.' and os.path.islink(item[0])]
+	last = [item for item in listed if item[2] == '.' and item[0] not in holders and os.path.islink(item[0])]
 	listed = [item for item in listed if item not in last]
 	# The removal's line, as plain -rm's: drawn by the serial removal of the listed files and by the pass over the source
 	# directories (in every mode); the pool's jobs show the "Deleted" bar.
@@ -16688,9 +16682,9 @@ def remove_moved_sources(src_paths, file_list, sym_links, single_thread=False, m
 	left = []
 	for root in roots:
 		# A root inside another one is walked with it.
-		if root not in holders or holders[root] == root and outermost_root(root) != root:
+		if not os.path.isdir(root) or os.path.islink(root) or outermost_root(root) != root:
 			continue
-		_, root_left, errors = _remove_tree_fd(holders[root], root_ids[holders[root]], exclude, spelled=root, progress=progress)
+		_, root_left, errors = _remove_tree_fd(root, root_ids[root], exclude, progress=progress)
 		left.extend(path for path in root_left if os.path.abspath(path) not in reported)
 		for directory, e in errors:
 			if e.errno in (errno.ELOOP, errno.ENOTDIR, errno.ESTALE):
@@ -16702,7 +16696,7 @@ def remove_moved_sources(src_paths, file_list, sym_links, single_thread=False, m
 	_end_line()
 	if left:
 		shown = ', '.join(pformat(path) for path in left[:10]) + (f' and {len(left) - 10} more' if len(left) > 10 else '')
-		eprint(f'Move left entries: {len(left)} source entries the copy did not list (such as ones written during the move, or special '
+		eprint(f'Move left entries: {len(left)} source entries the copy did not list (written during the move, or special '
 			f'files) are left in place: {shown}')
 	print(f"Time taken to remove files: {time.monotonic()-start_time:0.4f} seconds")
 	# The copy's listings (cached) still show the removed sources.
@@ -16766,7 +16760,7 @@ def get_dest_from_image(dest_image,mount_points: list,loop_devices: list,read_on
 		dest = None
 	return dest , target_mount_point
 
-def get_dest_from_path(dest_path,src_paths: list,src_path,can_be_none = False,read_only = False):
+def get_dest_from_path(dest_path,src_paths: list,src_path,can_be_none = False):
 	dest = ''
 	src_path = list(src_path)
 	# How many sources were given, those that are not there too: where one lands does not hang on another's being there.
@@ -16841,13 +16835,8 @@ def get_dest_from_path(dest_path,src_paths: list,src_path,can_be_none = False,re
 	if _has_listed(src_paths):
 		return dest if dest.endswith(os.path.sep) else dest + os.path.sep
 	several = given > 1 or len(src_paths) > 1
-	# (A link to a directory is a link, as cp, mv and rsync take it: out/current, or `out` itself where nothing is there. A comparison is of what it leads to.)
-	if (not several and os.path.isdir(src_paths[0]) and not src_paths[0].endswith(os.path.sep) and not dest.endswith(os.path.sep)
-			and (read_only or not os.path.islink(src_paths[0]))):
+	if not several and os.path.isdir(src_paths[0]) and not src_paths[0].endswith(os.path.sep) and not dest.endswith(os.path.sep):
 		return _TakesContents(dest + os.path.sep)
-	# A link to a directory named alone, onto a link: that link is replaced, as 10.10 did, and nothing is put into the directory behind it.
-	if not several and os.path.islink(dest) and os.path.islink(src_paths[0]) and os.path.isdir(src_paths[0]) and not dest.endswith(os.path.sep):
-		return dest
 	# A file named alone goes into a directory that exists (cp's rule), so the destination is that directory.
 	if (several or src_paths[0].endswith(os.path.sep) or os.path.isdir(dest)) and not dest.endswith(os.path.sep):
 		dest += os.path.sep
@@ -16889,11 +16878,11 @@ def get_dests(dest_paths,dest_image,mount_points: list,loop_devices: list,src_pa
 			print(f"Destination image {dest_image} does not exist, using dest_paths {dest_paths}")
 	if dest_paths:
 		for path in _path_words(dest_paths):
-			pathDest = get_dest_from_path(path,src_paths,src_path,can_be_none=can_be_none,read_only=read_only)
+			pathDest = get_dest_from_path(path,src_paths,src_path,can_be_none=can_be_none)
 			if pathDest:
 				dests.append(pathDest)
 	elif not target_mount_point:
-		pathDest = get_dest_from_path(None,src_paths,src_path,can_be_none=can_be_none,read_only=read_only)
+		pathDest = get_dest_from_path(None,src_paths,src_path,can_be_none=can_be_none)
 		if pathDest:
 			dests.append(pathDest)
 	# A directory named twice, by a link to it too, is one destination, by its first word (-d a -d a/): the door holds one way into it for
@@ -16902,7 +16891,7 @@ def get_dests(dest_paths,dest_image,mount_points: list,loop_devices: list,src_pa
 	for dest in dests:
 		given_once.setdefault(os.path.realpath(dest), dest)
 	dests = list(given_once.values())
-	if dests and all(isinstance(dest, _TakesContents) for dest in dests):
+	if dests and all(isinstance(dest, _TakesContents) for dest in dests) and not isinstance(src_paths[0], _LinkedFolder):  # (that is current/. here)
 		src_paths[0] += os.path.sep  # nothing lands under its name: the run is that of 'src/'
 	# get the str representation of the dests
 	dest_str = '_'.join([os.path.basename(os.path.realpath(dest)) for dest in dests])
@@ -16953,7 +16942,8 @@ def create_image(dest_image,target_mount_point,loop_devices: list,src_paths: lis
 		if init_size is None:  # -di
 			first = init_size = 0
 			for src in src_paths:
-				files, links, size, folders = get_file_list(_listed_root(src), max_workers=max_workers,exclude=exclude,parallel_file_listing=parallel_file_listing)
+				src = os.path.abspath(src)  # (not of '/' and a slash: '//' stays so, and no exclude fits '//proc')
+				files, links, size, folders = get_file_list(src, max_workers=max_workers,exclude=exclude,parallel_file_listing=parallel_file_listing)
 				# (An inode for each, as a patch counts them, _payload_allocation: an eighth of what files of up to 4 KiB take.)
 				entries += len(files) + len(links) + len(folders)
 				init_size += size
@@ -17615,9 +17605,9 @@ def _links_of_inner_sources(sym_links, src_paths, dests, dest_image, dropped, ex
 	is_link = functools.lru_cache(maxsize=1 << 16)(os.path.islink)
 	if len(tops) == len(src_paths) and not any(map(inside, tops)):  # (one folder given twice gets its links at both places too)
 		return []
-	left_out = _excluded_roots(src_paths, exclude)  # (nothing of these is copied: neither are the links of another source that lie there)
+	left_out = _excluded_roots(_src_to_dest_map(src_paths, dests, dest_image), exclude)  # (nothing of these is copied: neither are the links of another source that lie there)
 	for source in src_paths:
-		if os.path.abspath(source) not in left_out:
+		if os.path.abspath(source) not in left_out and (_is_folder(source) or not _linked_folder(source)):  # (nor is current/ a job, where it is the link: it has no place of its own)
 			src, places, _ = _copy_job(source, dests, dest_image)
 			jobs.setdefault(os.path.abspath(source), []).append((src, places))
 	for link, places in sym_links.items():
@@ -18128,7 +18118,7 @@ def get_args(args = None):
 	parser.add_argument('-nlt', '--no_link_tracking', action='store_true', help='Do not copy the files that symlinks point to (the default). Overrides -lt.')
 	parser.add_argument('-V', '--version', action='version', version=f"%(prog)s {version} @ {COMMIT_DATE} with {('XXHash' if xxhash_available else 'Blake2b')}, multiCMD V{multiCMD.version}, and [ {', '.join(_binPaths.keys())} ]; High Performance CoPy (HPC coPy) by pan@zopyr.us")
 	parser.add_argument('-pfl', '--parallel_file_listing', action='store_true', help='Use parallel processing for file listing')
-	parser.add_argument('src_path', nargs='*', type=str, help='Source Path, taken as it is written: the shell expands patterns and ~, hpcp expands nothing. A link to a folder with a slash behind it (current/) is that folder, without one the link. What follows -- is a path, whatever it begins with')
+	parser.add_argument('src_path', nargs='*', type=str, help='Source Path, taken as it is written: the shell expands patterns and ~, hpcp expands nothing. A link to a folder with a slash behind it (current/) is that folder in a copy, a mirror and a comparison; else it is the link. What follows -- is a path, whatever it begins with')
 	parser.add_argument('-si','--src_image',action='append', type=str, help='Source Image, mount the image and copy the files from it. Where images are the only sources, an exclude is a path inside the image')
 	parser.add_argument('-siff','--load_diff_image',action='append', type=str, help='Apply a patch image made by -diff to the target (-d / -di or a single path). Repeat for each -dis volume. Every path the patch touches is checked first; conflicts prompt before being overridden. A disk patch (made with -dd -diff) takes the target disk with -d.')
 	parser.add_argument('-d','-C','--dest_path',action='append', type=str, help='Destination Path. Repeat it to spill over: each file goes to one destination, the first with room, not to all of them.')
@@ -18509,6 +18499,8 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 		# A list that could not be read: what it names nobody can tell from an extra at the destination (-rme). An image: unmounted, above.
 		unread_sources = sum(map(_is_failure, ERRORS[source_errors:]))
 		named, held_back = _named_sources(src_path, not target_file_list)
+		if not (remove or dest_image or target_file_list or compare_file_list or diff_file_list):
+			named, held_back = [_linked_folder(src) or src for src in named], held_back and _linked_folder(held_back) or held_back
 		src_paths.extend(named)
 		# A source that is not there stops -rme, and a move as a file that failed to copy does: see copy_failures.
 		absent = []  # those that an exclude names, too: -rme keeps their copies, as the copy of an excluded source that is there
@@ -18552,6 +18544,8 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 			# (An image's files are compared by their paths in it, to which this host's links say nothing: _rooted_excludes.)
 			exclude = _by_every_name(exclude, src_paths + dests)
 		as_given = exclude
+		# (A link that an exclude names is left out as a link, and what it leads to with it: apps/*/ -e apps/current.)
+		src_paths[:] = [str(src) if isinstance(src, _LinkedFolder) and is_excluded(os.path.abspath(src), exclude) else src for src in src_paths]
 		if images_alone and not (compare_file_list or diff_file_list):
 			# (As typed: the places that this host's links make of a path are for the destinations.)
 			exclude = _in_images(typed, src_paths) | exclude.difference(typed)
@@ -18568,18 +18562,6 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 			process_compare_file_list(src_paths, dests, max_workers=max_workers,parallel_file_listing=parallel_file_listing,
 							exclude=exclude,dest_image=dest_image,diff_file_list=diff_file_list,tar_diff_file_list=tar_diff_file_list,append_hash=append_hash_to_file_list,full_hash=full_hash,src_image_roots=src_image_roots)
 			raise _Finished("Exiting after comparing file list.")
-
-		# {each source that is a link typed as its folder: that folder}. One is left out whole where an exclude names it, or by a path what it leads to, or
-		# where another source leaves that folder out, itself or all it lies in (app/*/ -e r2/ with current -> releases/r2: those are the files of r2);
-		# nothing is asked of it then.
-		behind = {src: folder for src, folder in zip(src_paths, map(_folder_behind, src_paths)) if folder}
-		tops = {os.path.abspath(src): os.path.realpath(src) for src in src_paths if behind and exclude and src not in behind and _is_folder(src)}
-		def left_out_elsewhere(folder):
-			ways = [(top, os.path.normpath(os.path.join(top, os.path.relpath(folder, real)))) for top, real in tops.items() if _lies_in(real, folder)]
-			return any(is_excluded(top + os.sep, exclude) or way != top and (_excluded_or_below(way, exclude, stop=top, directory=True) or is_excluded(way + os.sep, exclude)) for top, way in ways)
-		exclude = exclude.union(glob.escape(os.path.abspath(src)) + '/' for src, folder in behind.items()
-			if is_excluded(os.path.abspath(src), exclude) or is_excluded(folder, _paths(exclude)) or left_out_elsewhere(folder))
-		left_whole = _excluded_roots(behind, exclude)
 
 		# Nothing below names a path through the working directory: sources and destinations are resolved, and one that needed
 		# it has already failed. Python 3.14 starts its workers through os.getcwd(), so a removed one would stop the first pool.
@@ -18691,7 +18673,7 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 			# scan, or a library caller's) would not record its errors again: list afresh.
 			_get_file_list_cache.clear()
 			# What each source is before the copy reads it: a move removes nothing below a source replaced since.
-			source_ids = _source_identities(src_paths + list(behind.values()))
+			source_ids = _source_identities(src_paths)
 			# -rme cleans the destinations the copy writes: pinned now, checked before -rme (_checked_destination_roots).
 			pinned_dest_roots = _destination_roots(dests) if remove_extra else None
 			copy_error_start, copy_began = len(ERRORS), _wall_clock_ns()
@@ -18718,10 +18700,16 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 																			full_hash=full_hash, files_per_job=files_per_job, parallel_file_listing=parallel_file_listing,
 																			exclude=copy_exclude,dest_image=dest_image,batch = batch,exit_not_enough_space = exit_not_enough_space,dropped = dropped,in_place = in_place)
 			_check_stop()
-			# (An image holds each source at its own path, so the folder that current/ brings has the place of the link current, which app brings too.)
-			for src in behind if dest_image else ():
-				if os.path.abspath(src) not in left_whole:
-					total_sym_links.pop(os.path.abspath(src), None)
+			for src in src_paths:  # (current/, where it is the link: it lands on the destination itself)
+				path = os.path.abspath(src)
+				folder = _linked_folder(src) if path in total_sym_links and not isinstance(src, _LinkedFolder) else None
+				if folder and dest_image and total_file_list <= total_sym_links.keys():
+					print(f'Note: {pformat(src)} goes into the image as the link that it is. For what it leads to, name that folder: {folder.leads_to}/', file=sys.stderr)
+				elif folder and not dest_image and any(place in NAMED_DESTS and os.path.isdir(place) and not (os.path.islink(place) and isinstance(dests[0], _TakesContents))
+						for place in map(os.path.normpath, total_sym_links[path])):
+					# (A destination that is a link to a directory is that directory, and stays, but for `current -d previous`, neither with a slash.)
+					eprint(f'Failed to create symbolic link: {pformat(src)} is a link, and the destination is a directory. For what it leads to, name that folder: {folder.leads_to}/')
+					del total_sym_links[path]
 			if exclude and not (total_file_list or total_sym_links or directory_only or ERRORS[copy_error_start:]):
 				_say_all_left_out('no file and no link is copied', src_paths, exclude)
 			if verbose:
@@ -18752,9 +18740,9 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 					elif not why.startswith('it is at none of its landings'):
 						eprint(f'Destination clash: {path} failed to copy, and {why}')
 				_check_stop()
-			for src, folder in behind.items():
-				if _folder_behind(src) != folder and src in src_paths and os.path.abspath(src) not in left_whole:
-					eprint(f'Copy failed: {src} led to {folder} when the run began, and leads elsewhere now: its copy may be of both; run again')
+			for src in src_paths:
+				if isinstance(src, _LinkedFolder) and os.path.realpath(src) != src.leads_to:
+					eprint(f'Copy failed: {src} led to {src.leads_to} when the run began, and leads elsewhere now: its copy may be of both; run again')
 			# A copy that reported errors is incomplete: removing the sources (a move) would lose what was not copied,
 			# and an unlisted source subtree would make its destination counterpart look extra.
 			copy_failures = [error for error in ERRORS[copy_error_start:] if _is_failure(error)]
@@ -18768,7 +18756,7 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 				# What it left out of its copy lies in the destination, and looks extra there.
 				print('-rme checked nothing: a source is or holds the destination, so all that is in it belongs to that source. '
 					'To mirror a directory, name a destination outside it')
-			elif remove_extra and not _directory_sources(src_paths, dests, bool(dest_image)):
+			elif remove_extra and not _directory_sources(_src_to_dest_map(src_paths, dests, bool(dest_image))):
 				# Only a directory can say what is extra below it: a named file, a link or a list of files says nothing of the rest.
 				if listed:
 					print('-rme checked nothing: the list names no directories, and only below those can a list judge extras. '

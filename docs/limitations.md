@@ -448,10 +448,17 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 
 ### A link typed with a slash that is led elsewhere while the run goes
 - **Kind:** known limitation.
-- **What the operator sees:** `hpcp current/ -d backup/` while a deploy leads `current` to another release: hpcp names it and ends with 190 (212 for a move or a mirror, nothing removed). Until a second run the copy can lack files; on a Mac it can hold files of both releases. Way out: run it again.
+- **What the operator sees:** `hpcp current/ -d backup/` while a deploy leads `current` to another release: hpcp names it and ends with 190 (212 for a mirror, nothing removed). Until a second run the copy can lack files; on a Mac it can hold files of both releases. Way out: run it again.
 - **Why:** the source keeps the name that was typed in every step, so it is read through the link as the link stands then. To take the folder at the start gives excludes, messages and images another name than the typed one; to hold the folder open adds state to each worker.
 - **Revisit when:** it hits somebody's nightly run.
 - **Approved:** 2026-12-28, chief's decision C1726 (not the user's words). The user did not ask for it. To undo: "hpcp takes the real folder at the start" or "hpcp holds the source folder open".
+
+### A move and an image take a link typed with a slash as the link
+- **Kind:** known limitation.
+- **What the operator sees:** `hpcp -rm current/ -d out/`, where `current` is a link to a folder, ends with 212 and removes nothing; `hpcp current/ -di x.img` puts the link into the image, not what the folder holds, and ends with 0. The error names the folder; so does a `Note` where the image gets no file at all. Way out: name that folder, `hpcp -rm "$(realpath current)/" -d out/`. As in 10.10, and as `mv` has it.
+- **Why:** a copy only reads through the link. A move would take away behind it what another source holds or an exclude names otherwise; in an image the folder and the link want one place. Three reviews found such states one after another. For a removal the same reading was built for 10.06 and taken out again.
+- **Revisit when:** somebody needs it in a script that cannot name the folder.
+- **Approved:** 2026-12-28, chief's decision C1762 (not the user's words; it rests on theirs of 2026-12-08). The user did not ask for it. To undo: "moves and images follow `current/` as well, with a guard for each state the reviews found".
 
 ### `-lt` brings what is missing once, and follows no link of the copy
 - **Kind:** known limitation.

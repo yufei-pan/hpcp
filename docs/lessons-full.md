@@ -739,10 +739,16 @@ entries go last, in the same commit as the change:
 - Lesson: before a dict is keyed by a thing, ask whether one thing can have two entries; test the route that merges with two inputs that overlap.
 
 ## 2026-12-28 A name that was typed is not swapped for the one it leads to
-- Changed: a source that is a link typed with a slash (`current/`) keeps that name in every step: excludes, messages, an image made with `-di`, moves and mirrors meet `current`. Two helpers answer "is it a folder" and "where does it lead". A run that finds the link led elsewhere at its end says so and ends with 190 (212 for a move or a mirror).
+- Changed: a source that is a link typed with a slash (`current/`) keeps that name in every step: excludes, messages and mirrors meet `current`. A run that finds the link led elsewhere at its end says so and ends with 190 (212 for a mirror).
 - Why we had to change: the first form put the folder behind the link in the source's place before anything else. An exclude typed below `current/` held no longer, so a move took what it was to leave; a source behind a `..` was read by the text of its path; a source that an exclude names was moved all the same; an image got the folder by its own name.
 - Original design was wrong because: one name was swapped for another at the start, and every later step that knows something of the typed name (an exclude, a guard, a message) met a name it had not heard of. Each wanted a translation of its own, and each translation missed a form.
 - Lesson: keep the name that was typed as the name of the thing; ask where it leads at the step that needs the answer, and never put the answer in the name's place.
+
+## 2026-12-28 A new reading of a name goes to the steps that only read
+- Changed: `current/`, a link typed with a slash, is its folder in a copy and in a mirror. A move, an image and a removal keep the link. Whether it is one is noted once, from the word that was typed, before hpcp puts a slash of its own behind a name.
+- Why we had to change: the first form gave the new reading to all of them. Three reviews found, one after another, a move that took away through the link what an exclude had left out of another source, or what lay behind another user's link; and images in which the folder and the link wanted one place.
+- Original design was wrong because: a wrong reading costs a copy a file too many, and a move the source. Each guard answered one state, and the states come from what may lie beside a link, which has no end.
+- Lesson: give a name's new meaning first to what only reads. Where a wrong one takes something away, keep the old meaning, say what to type, and wait for somebody who needs more.
 
 ## 2026-12-28 Ask the result, not the plan
 - Changed: when all links are made, `-lt` looks at each link that leads to something at the source. One that leads nowhere at the destination is named, and the run ends with 162 (212 for a move or a mirror). What an exclude leaves out is no error, also behind another link. A link of a source that was named through a link is read from the folder where it really lies.
