@@ -430,7 +430,7 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 
 ### A move of sources that lie in one another, beside another source, can keep every source
 - **Kind:** deferred.
-- **What the operator sees:** `hpcp app/r2/ app/ b/ -d out/ -rm -rf`, where `r2` and `b` both hold a file `f`, ends with 212 and removes nothing, though everything is copied: the `f` of `r2` is at `out/r2/f`. A copy (without `-rm`) ends with 0. Way out: give the source that lies in another a run of its own. As in 10.10.
+- **What the operator sees:** `hpcp app/r2/ app/ b/ -d out/ -rm -rf`, where `r2` and `b` both hold a file `f`, ends with 212 and removes nothing, though everything is copied: the `f` of `r2` is at `out/r2/f`. A copy (without `-rm`) ends with 0. Way out: leave that source off (`hpcp app/ b/ -d out/ -rm -rf` moves its files to `out/r2/`); where they are wanted at the top of `out/` too, copy it there first (`hpcp app/r2/ -d out/`). As in 10.10.
 - **Why:** a move keeps every source where a later source replaced a file of an earlier one, since that file's copy is gone, and does not ask whether another place in the copy holds it.
 - **Revisit when:** 10.13.
 
@@ -441,10 +441,11 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Revisit when:** 10.13.
 
 ### A clean by a stored list can keep an extra link
-- **Kind:** deferred.
-- **What the operator sees:** `hpcp SRC -fl LIST -rme` leaves a link that the list does not hold, with exit code 0: one whose name and target together give a line of the list (`a:b -> c` added where the list holds `a -> b:c`; `gone/../own:` where it holds a file `own` and was made with `-hs 0`). With a list that 10.10 or older wrote, a link added or renamed since beside a listed link with the same target is one. A comparison with a list that 10.12 wrote (`-cfl`) names it. Way out: compare with such a list, or remove the link by its name.
+- **Kind:** known limitation.
+- **What the operator sees:** `hpcp SRC -fl LIST -rme` leaves a link that the list does not hold, with exit code 0: one whose name and target together give a line of the list (`a:b -> c` added where the list holds `a -> b:c`; a link to `gone/../own:` where it holds a file `own` and was made with `-hs 0`). With a list that 10.10 or older wrote, a link added or renamed since beside a listed link with the same target, where that climbs, is one. A comparison with a list that 10.12 wrote (`-cfl`) names it. Way out: compare with such a list, or remove the link by its name.
 - **Why:** a list that an older hpcp wrote can hold a link under a line that does not name it, so a clean that finds such a line keeps the link. Nothing in a list says for sure which hpcp wrote a line of it, so every list is asked.
-- **Revisit when:** 10.13.
+- **Revisit when:** lists of 10.10 and older are no longer about.
+- **Approved:** 2026-12-29, chief's decision C1791 (not the user's words). The user did not ask for it. To undo: "a deferral, without a plan for it".
 
 ### A link typed with a slash that is led elsewhere while the run goes
 - **Kind:** known limitation.
@@ -481,9 +482,3 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Why:** a list is checked against what the source holds, and a link with a slash behind it holds what its folder does. A refusal was built for 10.12 and taken out: it stopped cleans behind a link that a colleague or a deploy account had made.
 - **Revisit when:** somebody is hit by it.
 - **Approved:** 2026-12-29, chief's decision C1781 (not the user's words). The user did not ask for it. Undo: "the refusal as built, for root's runs alone".
-
-### A comparison shows a link with a slash that the copy left out for an exclude
-- **Kind:** deferred.
-- **What the operator sees:** where a copy left out a link typed with a slash for an exclude that names it (`hpcp app/current/ app/etc/ -d out/ -e app/current`), `-cfl` and `-dfl` with the same words show what it leads to as added. As in 10.10.
-- **Why:** the comparison reads the folder behind the link, and does not ask whether the copy took it for the link.
-- **Revisit when:** 10.13.
