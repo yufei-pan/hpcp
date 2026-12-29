@@ -461,9 +461,21 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
   - `etc/vi -> ../bin/vi`, with `bin -> usr/bin` at the destination and no `vi` there: a folder `bin` with `vi` alone takes that link's place, with a `Note`. Links that led through it (`etc/sh -> ../bin/sh`) are named, 162, and the next run brings what they need.
   - A link that goes through a folder and up again (`../tool/bin/../lib/so`, or `cur/../lib/so` where `cur` is a link) is named at each run, 162, where that folder is not at the destination; name all that lies on its way (`tool`, or `cur` and `sw`).
   - A folder that a link brings can hold a link that climbs above another link on the way to it (`releases/5/share/doc -> ../../../current/share`, with `current -> releases/5`, where `releases/5` is copied alone): the folder comes once, and the run that brings it names that link and ends with 162; a later run takes the folder as it is, with exit code 0, and the link in it stays dead. Copy both (`hpcp srv/app/releases srv/app/current -d out/`), or leave the link out (`-e doc`).
-  - What is there is taken as it is, with exit code 0: a linked folder does not get the files that are new in it, nor those that a stopped run or a full disk left out, and with `tool -> ../rel/current/tool` a release with the same file names keeps the old `tool`. Where a folder that `-lt` made stands in the place of a link (`rel/current`), a copy that names `rel` ends with 162 until you move it aside.
-  - `-rme` cleans after the links are looked at, so it can remove what one needs, with exit code 0 (a link of the destination's own on its way, `out/shared -> big`). And with exit code 0 where two links want two different files in one place (`one/app/l` and `two/lib/l`, both `-> ../shared/x`), both read the one that is there: copy the two to destinations of their own. With `-rds` a linked folder can be spread over several destinations.
+  - What is there is taken as it is, with exit code 0: a linked folder does not get the files that are new in it, nor those that a stopped run or a full disk left out, nor the rest of one of which an earlier run, or one beside it, brought a part (`b/x -> ../shared/x` copied first, then `a/all -> ../shared`), and with `tool -> ../rel/current/tool` a release with the same file names keeps the old `tool`. Where a folder that `-lt` made stands in the place of a link (`rel/current`), a copy that names `rel` ends with 162 until you move it aside.
+  - `-rme` cleans after the links are looked at, so it can remove what one needs, with exit code 0 (a link of the destination's own on its way, `out/shared -> big`); and a move takes its source away after it, so a link that leads back there (`srv/app/l -> ../app/x`, moved to `srv/app2/`) leads nowhere then, as after `mv`. And with exit code 0 where two links want two different files in one place (`one/app/l` and `two/lib/l`, both `-> ../shared/x`), both read the one that is there: copy the two to destinations of their own. With `-rds` a linked folder can be spread over several destinations.
 - **Why:** to follow each link through what the destination has was built five times, for 10.10 and 10.11. Each review found trees that came out worse, some with exit code 0. A look at the end, whether each link leads somewhere, needs none of that.
 - **Revisit when:** somebody's nightly run needs it.
-- **Approved:** (the user's OK is asked)
+- **Approved:** 2026-12-28, chief's decision C1756 (not the user's words; it rests on theirs of 2026-12-08). The user did not ask for it. To undo: "another try at -lt in 10.12", or "a dead link left says 0 again".
 
+
+### A mirror by a stored list removes in the folder that a link leads to
+- **Kind:** deferred.
+- **What the operator sees:** `hpcp current/ -fl LIST -rme` removes what LIST does not name from the folder that `current` leads to when the run begins, whoever made that link; so in 10.10. Way out: name the folder by its own name (`hpcp app/releases/5/ -fl LIST -rme`).
+- **Why:** a list is checked against what the source holds, and a link with a slash behind it holds what its folder does.
+- **Revisit when:** 10.12.
+
+### A comparison reads a link typed without a slash as its folder
+- **Kind:** deferred.
+- **What the operator sees:** where the copy or the stored list holds the link (`hpcp app/current app/etc/ -d out/`, or `-fl`), `-cfl` and `-dfl` show what it leads to as added and the link as deleted; so too where the copy left a link with a slash out for an exclude. As in 10.10.
+- **Why:** the comparison reads the folder behind the link, and does not ask what the copy left out.
+- **Revisit when:** 10.12.
