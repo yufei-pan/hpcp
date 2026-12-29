@@ -3827,8 +3827,14 @@ def _excluded_on_the_way(link, exclude):
 			path = os.path.normpath(os.path.join(path, part))
 	return False
 
-# -lt: with more files than this, what links lead to is copied by a pool (it starts in about 23 ms, and a cp takes 1 to 1.5).
+# -lt: with more files than this, or with two and more that hold more bytes than this, what links lead to is copied by a pool. That starts in about 23 ms: 64 cps of small files
+# take three times as long, and 64 MiB is what one cp copies in that time at 3 GB/s, from memory to memory (measured: 40 MiB in 10 to 11 ms); no single disk or network is faster.
+# (Where cp clones, on a filesystem that shares blocks, the pool costs those ms and gives nothing.)
 _POOL_FROM = 64
+_POOL_BYTES = 64 * 1024 * 1024
+
+def _pool_pays(count, size, max_workers):
+	return max_workers > 1 and (count > _POOL_FROM or count > 1 and size > _POOL_BYTES)
 
 def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_tracked=None,dir_records=None,_placed=None,also=(),_asked=None,
 					 max_workers=1):
@@ -3843,7 +3849,7 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 	(src/k/a/a -> ../a) is not tried again for each link the attempt finds in it, until Python's recursion limit. And the
 	topmost folder that each made on its way: a link to one, or to a folder in it, finds it there, but not whole. _placed: the places of the links they made.
 	dir_records (a list, the run's directory records): each tracked target's directories are synced first (_sync_tracked), and
-	their records added for the run's finish; None: not synced. max_workers: with more than one, tracked targets are copied by a pool where they are many."""
+	their records added for the run's finish; None: not synced. max_workers: with more than one, tracked targets are copied by a pool where that pays (_pool_pays)."""
 	global RANDOM_DESTINATION_SELECTION, _BAR_DRAWN
 	tracked_targets = set()
 	_tracked = set() if _tracked is None else _tracked
@@ -3854,7 +3860,7 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 	nestedSymLinks = {}  # {(link, its places): the pair}: a linked folder that is copied to two places has its links at both
 	counter = 0
 	order = sorted([*symLinks.items(), *also])  # (one for every run)
-	# -lt: the files that wait to be copied, {the real path of each one's place: (it, its places)}. They are copied together, by a pool where they are many (bring), and before
+	# -lt: the files that wait to be copied, {the real path of each one's place: (it, its places)}. They are copied together, by a pool where that pays (bring), and before
 	# all that could meet one: a look at its place, a thing made there, a folder read or copied. So the loop finds what it would find if each were copied in its turn. (A
 	# folder never waits: what a stopped run left of one is taken as it is by the next, so no more than one may be half there.)
 	waiting = {}
@@ -3868,21 +3874,23 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 		root = _named_root(folder)
 		return os.path.isdir(folder) and (not root or os.path.realpath(folder) == os.path.normpath(os.path.join(os.path.realpath(root), os.path.relpath(folder, root))))
 	def copy(source, places):
-		"""Copy what a link leads to: a folder of many files by a pool, one file without the lines that a listing's copy begins and ends with."""
+		"""Copy what a link leads to: a folder by a pool where that pays, one file without the lines that a listing's copy begins and ends with."""
 		if not os.path.isdir(source):
 			return copy_file(source, places)[2]
-		if max_workers > 1 and not os.path.islink(source) and len(get_file_list(source, exclude=exclude, parallel_file_listing=False)[0]) > _POOL_FROM:
-			return copy_files_parallel_batch([(source, places)], max_workers, exclude=exclude)[2]
+		files, _, size, _ = ((), (), 0, ()) if max_workers == 1 or os.path.islink(source) else get_file_list(source, exclude=exclude, parallel_file_listing=False)
+		if _pool_pays(len(files), size, max_workers):
+			return copy_files_parallel_batch([(source, places)], min(max_workers, len(files)), exclude=exclude)[2]
 		return copy_files_serial_batch([(source, places)], exclude=exclude)[2]
 	def bring():
 		"""Copy the files that wait."""
 		jobs = list(waiting.values())
 		waiting.clear()
-		if len(jobs) <= _POOL_FROM:
+		size = sum(get_file_size(source) for source, _ in jobs)
+		if not _pool_pays(len(jobs), size, max_workers):
 			found = [copy(*job) for job in jobs]
 		else:
 			_end_line()
-			found = [copy_file_list_parallel_batch([(source, places, [source]) for source, places in jobs], max_workers, total_item_count=len(jobs))[2]]
+			found = [copy_file_list_parallel_batch([(source, places, [source]) for source, places in jobs], min(max_workers, len(jobs)), total_item_count=len(jobs), total_size_count=size)[2]]
 		for links in found:
 			nestedSymLinks.update(((link, tuple(at)), (link, at)) for link, at in links.items())
 	print(f"\nFound Symbolic Links:   {len(order)}")

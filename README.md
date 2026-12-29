@@ -19,7 +19,7 @@ hpcp.bat available on github: simple old tk based GUI intended for basic windows
 
 ## Upgrading to 10.13 from 10.12
 
-**`-lt` is faster:** what links lead to is copied by the pool of workers, as the files of a source are (3,000 linked files: 1.4 s, before 3.3; two linked folders of 1,000 files: 0.6 s, before 2.1). What comes, what is left out and the exit code are as before. With more than 64 such files the output shows a copy's progress and summary there, and `-F` and `-L` hold for them. With several `-d` that goes for linked folders only.
+**`-lt` is faster:** what links lead to is copied by the pool of workers, as the files of a source are (3,000 linked files: 1.4 s, before 3.3; two linked folders of 1,000 files: 0.6 s, before 2.1; 20 linked files of 120 MiB: 1.6 s, before 3.7). What comes, what is left out and the exit code are as before. With more than 64 such files, or two and more that hold over 64 MiB, the output shows a copy's progress and summary there, and `-F` and `-L` hold for them. With several `-d` that goes for linked folders only.
 
 Check your scripts:
 - **A link copied to several destinations that are links to folders** (`hpcp current -d a -d b`, without slashes) ends with 162 now, a move with 212, and changes nothing. It took the place of `a` and removed `b`, with exit code 0. For what the link leads to: `hpcp current/ -d a -d b`; for the link itself, one run for each (`hpcp current -d a`, which replaces `a`, as before).

@@ -46,6 +46,21 @@ import atexit; atexit.register(lambda pid=hpcp.os.getpid(): pid == hpcp.os.getpi
 	assert rc == 0 and b'POOLS 1 ALONE 0' in output, output[-2000:]  # (a rerun copies nothing)
 
 
+@pytest.mark.parametrize('kind', ['files', 'folder'])
+@pytest.mark.parametrize('number, size, pools', [(3, 30, 2), (3, 10, 1), (1, 90, 1)], ids=['large', 'small', 'alone'])
+def test_a_few_large_files_are_copied_side_by_side(tmp_path, kind, number, size, pools):
+	# (One after the other gives a fraction of what a storage can: the shards of a model, say. MiB; one file, or little in all, starts no pool.)
+	_linked(tmp_path, [('app/%d' % n, '../src/%d' % n) for n in range(number)] if kind == 'files' else [('app/all', '../src')], ['app/own'])
+	(tmp_path / 'src').mkdir()
+	for n in range(number):
+		with open(str(tmp_path / 'src' / str(n)), 'wb') as f:
+			f.write(bytes(size << 20))
+	count = 'hpcp.pools, pool = [], hpcp._copy_pool; hpcp._copy_pool = lambda workers: hpcp.pools.append(workers) or pool(workers); import atexit; atexit.register(lambda pid=hpcp.os.getpid(): pid == hpcp.os.getpid() and print("POOLS", hpcp.pools))'
+	rc, output = _pooled(['app', '-d', 'out/', '-lt', '-j', '4'], tmp_path, first=count)
+	assert rc == 0 and ('POOLS ' + str([4, number][:pools])).encode() in output, output[-2000:]
+	assert [os.path.getsize(str(tmp_path / 'out/src' / name)) for name in names(tmp_path / 'out/src')] == [size << 20] * number
+
+
 def test_a_linked_folder_is_whole_before_the_next_is_made(tmp_path):
 	# (What is there is taken as it is: a run that is stopped can leave the folder it is at half there, and no other.)
 	_linked(tmp_path, [('app/' + name, '../sw' + name) for name in 'abc'], ['sw%s/%d' % (name, number) for name in 'abc' for number in range(3)] + ['app/own'])
