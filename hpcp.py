@@ -9495,7 +9495,9 @@ def _lands_on_itself(src, dests):
 	# (A listed source that does is taken out of the sources before.)
 	if isinstance(src, _ListedSource):
 		return False
-	return any(os.path.exists(landing) and os.path.samefile(src, landing) for landing in (_source_dest(src, dest) for dest in dests))
+	look = _identity_or_none if os.path.isdir(src) else _path_identity  # (a file or a link is copied as itself, a dangling one too)
+	own = look(src)
+	return own is not None and any(look(_source_dest(src, dest)) == own for dest in dests)  # (None: it is gone by now)
 
 def _merged_entries(parts, dests, exclude, **listing):
 	"""{name: path} of parts, [(source, {name: path} of what it holds)], as the copy of these sources puts them into one tree: a later folder's file takes the place of an

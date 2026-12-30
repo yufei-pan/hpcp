@@ -229,6 +229,17 @@ def test_the_destination_named_among_the_sources_hides_nothing_that_another_brin
 	assert run(sources + ['-d', 'bk/'], tmp_path)[0] == 0 and [(tmp_path / 'bk' / name).read_text() for name in ('a.txt', 'f', 'own')] == ['a.txt', 'd/f', 'bk/own']
 
 
+def test_a_dangling_link_and_a_source_that_is_gone_end_no_comparison(tmp_path):
+	# (The question whether a source lands on itself followed it: a dangling link as a source ended the run with a traceback, 70.)
+	write(tmp_path / 'bk/f')
+	write(tmp_path / 'bk/gone')
+	os.symlink('nowhere', str(tmp_path / 'bk/dl'))
+	rc, output = run(['bk/dl', 'bk/', '-d', 'bk/', '-dfl', 'rows'], tmp_path)
+	assert rc == 0 and _told(tmp_path / 'rows') == [], (rc, output[-2000:])
+	to = [str(tmp_path / 'bk') + os.sep]
+	assert hpcp._lands_on_itself(str(tmp_path / 'bk/dl'), to) and not hpcp._lands_on_itself(str(tmp_path / 'gone'), to)
+
+
 def test_sources_that_share_no_file_are_not_gone_through_for_a_clash(here, monkeypatch):
 	# (That lists each of them again, and takes as long as the list.)
 	for name in ('a/f', 'a/d/g', 'b/f', 'b/d/g', 'c/x/f', 'e'):
