@@ -4,6 +4,7 @@ import os
 import pytest
 
 import hpcp
+from conftest import skip_unless_apart
 from test_1006_names import names
 from test_landings import run, write
 
@@ -80,3 +81,40 @@ def test_an_exclude_that_fits_the_source_says_of_an_image_what_it_says_of_the_co
 	hpcp.process_compare_file_list(['s/'], [store], max_workers=1, dest_image='x.img', diff_file_list='rows', exclude=hpcp.format_exclude([exclude]))
 	below = str(here / 's')[1:] + '/'
 	assert [(op, path[len(below):]) for op, path in _told() if path.startswith(below) and not path.endswith('/')] == rows
+
+
+# ---- the sources of a list, beside the destination
+
+@pytest.mark.parametrize('dest', ['out/', '{top}/out/', 'link/'], ids=['relative', 'absolute', 'by-a-link'])
+def test_what_a_list_names_in_the_destination_is_no_part_of_a_comparison(tmp_path, dest):
+	# (`find . -type f | hpcp -d out/ -cfl` right after that copy named each file of `out` as added.)
+	for name in ('a', 'd/g', 'out/old'):
+		write(tmp_path / 's' / name, name)
+	os.symlink('out', str(tmp_path / 's/link'))
+	top, words = tmp_path / 's', ['-d', dest.format(top=tmp_path / 's')]
+	assert run(words, top, b'./a\n./d/g\n./out/old\n')[0] == 0 and names(top / 'out') == ['a', 'd/g', 'old']
+	found = b'./a\n./d/g\n./out/a\n./out/d/g\n./out/old\n'
+	rc, output = run(words + ['-dfl', str(tmp_path / 'rows')], top, found)
+	assert rc == 0 and _told(tmp_path / 'rows') == [('D', 'old')], output[-2000:]
+	write(top / 'a', 'other')
+	write(top / 'd/new', 'n')
+	rc, output = run(words + ['-dfl', str(tmp_path / 'rows')], top, found + b'./d/new\n')
+	assert rc == 0 and _told(tmp_path / 'rows') == [('A', 'd/new'), ('D', 'old'), ('M', 'a')], output[-2000:]
+
+
+def test_a_list_that_names_the_destination_s_own_files_alone_has_nothing_to_compare(tmp_path):
+	write(tmp_path / 'out/f')
+	rc, output = run(['-d', 'out/', '-dfl', 'rows'], tmp_path, b'out/f\n')
+	assert rc == 0 and _told(tmp_path / 'rows') == [] and b'Nothing to compare' in output, output[-2000:]
+
+
+def test_a_comparison_of_a_list_makes_nothing_in_the_destination(here, monkeypatch):
+	# (The copy asks a folder by a probe whether it takes `S` and `s` for one name.)
+	skip_unless_apart(here, ('S', 's'))
+	write(here / 'S/out/f')
+	write(here / 's/f')
+	source = hpcp._ListedSource('s')
+	source.landing = 's'
+	monkeypatch.setattr(hpcp, '_ask_names', lambda *a: pytest.fail('a probe'))
+	hpcp.process_compare_file_list([source], ['S/out/'], max_workers=1, diff_file_list='rows')
+	assert ('A', 's/f') in _told()

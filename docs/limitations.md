@@ -429,12 +429,6 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Revisit when:** somebody meets it.
 - **Approved:** 2026-12-27, chief's decision C1616 (not the user's words); that a stop does it too by C1622, the same day. The user did not ask for it. To undo: "refuse a patch that brings another C library where there is too little room".
 
-### A comparison of a list's sources names what the destination in them holds as added
-- **Kind:** deferred.
-- **What the operator sees:** `find . -type f | hpcp -d out/ -cfl`, where `out` lies in the working directory, shows an `A` for each file of `out`, which the copy skips. As in 10.11. Way out: leave it out of the list (`find . -path ./out -prune -o -type f -print`), or compare the folder (`hpcp ./ -d out/ -cfl`).
-- **Why:** a comparison leaves the destination out of a folder that holds it, and does not ask of each entry of a list whether it lies there.
-- **Revisit when:** 10.13.
-
 ### A clean by a list that hpcp 10.11 or older made of `..` can remove good files
 - **Kind:** known limitation.
 - **What the operator sees:** `cd x/s && hpcp .. -fl LIST` with 10.11 or older, where `x` holds no other folder than `s`, and then `hpcp x/ -fl LIST -rme -rf`: files of `x` that are in the list can be removed, with exit code 0: where a name of the list is also a name as seen from `x` (`s/s/f` beside `s/f`; with a list of names alone, a file of one name in both `x` and `s`). With no such name nothing is removed (212). As in every version. Where a line shows how such a list was made, nothing is removed either: each one made of `x/s/..`, and one of `..` where `x` holds another folder, or a file and the list has hashes. Compared by the folder's own name, such a list shows files as added and as deleted that are there. Way out: compare with the words that made the list (`-cfl`), remove what is extra by its name, and write the list again; where `x` holds `s` alone and `s` holds a folder `s`, that comparison misreads the list too, so compare with `x/s/` there.

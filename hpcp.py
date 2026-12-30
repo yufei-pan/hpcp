@@ -15087,6 +15087,16 @@ class _RealPlaces:
 				return '; '.join(dict.fromkeys(one[3][1][name] for name in (one[0], other[0]) if name in one[3][1]))
 		return 'the destination cannot be asked'
 
+class _AsSpelled(_RealPlaces):
+	"""_RealPlaces for a run that writes nothing (a comparison, a list): a directory that is asked whether it takes two spellings for one name gets a probe made in it
+	(_ask_names), so none is asked, and two spellings are two names."""
+	def expect(self, paths):
+		pass
+	def bucket(self, path):
+		return path
+	def same_place(self, first, second):
+		return first == second
+
 def _identity_or_none(path):
 	"""(st_dev, st_ino) of what path leads to, or None when it cannot be stat'ed."""
 	try:
@@ -17262,6 +17272,17 @@ def process_compare_file_list(src_paths: list, dests, max_workers = multiprocess
 		# With image sources, patterns match '/' + the path inside each tree on both sides (as -diff -si -d DIR does).
 		rooted = bool(src_image_roots)
 		places = [(dest, there) for dest in dests for there in (os.path.abspath(dest), os.path.realpath(dest))]
+		if _has_listed(src_paths):
+			# (What a list names in the destination, 'find . -type f | hpcp -d out/', the copy passes over.)
+			outside, skipped = _inside_destinations([src for src in src_paths if isinstance(src, _ListedSource)], dests, _AsSpelled())[:2]
+			outside = set(outside)
+			src_paths = [src for src in src_paths if not isinstance(src, _ListedSource) or src in outside]
+			if skipped:
+				print(f"Skipped {skipped} list entries inside the destination {', '.join(dests)}: a copy leaves them where they are")
+			if not src_paths:
+				print('Nothing to compare: every source lies inside the destination')
+				report_changes([], diff_file_list, tar_diff_file_list)
+				return
 		for src in src_paths:
 			src_exclude = _rooted_excludes(exclude or (), src) if src in src_image_roots else exclude
 			# (Listed as the copy lists it, by its full path, so that an exclude says the same of a file in both; a link typed with a slash is its folder there, but for one
