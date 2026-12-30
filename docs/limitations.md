@@ -440,6 +440,12 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Why:** the move removes the outer source, the link `src/lb` in it, and does not reach the inner source's files from there.
 - **Revisit when:** 10.13.
 
+### A comparison with an exclude that fits the destination reads the folders there that another exclude leaves out
+- **Kind:** deferred.
+- **What the operator sees:** `hpcp srv/ -d srv/backup/ -e backup -e lost+found -cfl`, where the runner may not read `srv/backup/lost+found`: the rows are right, but the run ends with 209 and `Listing error: .../lost+found`. 10.11 ended with 0 there, and named every file as added. Also with a pattern that fits it (`-e '*.bak'` into `proj.bak/`); not with a slash at its end (`-e backup/`). A big folder that is left out so is read, which takes its time. Way out: write that exclude with a slash behind it.
+- **Why:** an exclude that fits the destination itself would leave out all that is in it, so the destination is listed without excludes then.
+- **Revisit when:** 10.13.
+
 ### A comparison of a list's sources names what the destination in them holds as added
 - **Kind:** deferred.
 - **What the operator sees:** `find . -type f | hpcp -d out/ -cfl`, where `out` lies in the working directory, shows an `A` for each file of `out`, which the copy skips. As in 10.11. Way out: leave it out of the list (`find . -path ./out -prune -o -type f -print`), or compare the folder (`hpcp ./ -d out/ -cfl`).
