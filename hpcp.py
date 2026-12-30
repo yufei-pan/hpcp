@@ -3835,15 +3835,17 @@ def _excluded_on_the_way(link, exclude):
 # (Where cp clones, on a filesystem that shares blocks, the pool costs those ms and gives nothing.)
 _POOL_FROM = 64
 _POOL_BYTES = 64 * 1024 * 1024
-# -lt follows the links of what it has just brought, and theirs: this many times in a row, then it makes what is left and says so. Links can lead into one another without
-# end (one to a folder that holds the destination finds its own copy, one folder deeper each time); Linux follows at most 40 links in one path (ELOOP).
+# -lt follows the links of what it has just brought, and theirs. Links can lead into one another without end (one to a folder that holds the destination finds its own copy, one
+# folder deeper each time), and such a run needs ever deeper places, as each target is brought to each place once. So after this many rounds it stops, makes what is left and says
+# so, as soon as the shallowest place that a round brings to is deeper than that of this many rounds before; a chain of releases stays at its depth and is brought whole (cut too:
+# one that goes a folder deeper after the 40th link). A chain of more than some 980 ends at Python's recursion limit, as in 10.12. 40: what Linux follows in one path (ELOOP).
 _LINK_ROUNDS = 40
 
 def _pool_pays(count, size, max_workers):
 	return max_workers > 1 and (count > _POOL_FROM or count > 1 and size > _POOL_BYTES)
 
 def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_tracked=None,dir_records=None,_placed=None,also=(),_asked=None,
-					 max_workers=1,_round=0):
+					 max_workers=1,_depths=None):
 	"""Recreate symLinks ({src link: [dest paths]}; also: such pairs, of links that have a place there already). Returns a (target's destination path, target's source path, link's
 	destination path) triple for each relative link whose target is excluded, and with link tracking (-lt) for each one
 	whose target exists at the source (copied now or already there): -rme keeps those targets, except where the copy
@@ -3857,6 +3859,7 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 	dir_records (a list, the run's directory records): each tracked target's directories are synced first (_sync_tracked), and
 	their records added for the run's finish; None: not synced. max_workers: with more than one, tracked targets are copied by a pool where that pays (_pool_pays)."""
 	global RANDOM_DESTINATION_SELECTION, _BAR_DRAWN
+	_depths, depths = [] if _depths is None else _depths, []
 	tracked_targets = set()
 	_tracked = set() if _tracked is None else _tracked
 	_placed = set() if _placed is None else _placed
@@ -4037,6 +4040,7 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 								if waiting and os.path.isdir(sourceLinkedFile):
 									bring()
 								_tracked.update([key], filter(None, (_first_missing(os.path.dirname(destLinkedFile)) for destLinkedFile in destLinkedFiles)))
+								depths.append(min(os.path.abspath(path).count(os.sep) for path in destLinkedFiles))
 								new = can_wait and not (os.path.islink(sourceLinkedFile) or os.path.isdir(sourceLinkedFile) or os.path.lexists(destLinkedFiles[0]))
 								if dir_records is not None:
 									dir_records += _sync_tracked(sourceLinkedFile, destLinkedFiles, exclude)
@@ -4127,11 +4131,13 @@ Skipping...""")
 	print(f"Time taken:             {endTime-start_time:0.4f} seconds")
 	if len(nestedSymLinks) > 0:
 		print(f"\nNested Symbolic Links:   {len(nestedSymLinks)}")
-		if _round == _LINK_ROUNDS:
-			eprint(f"Failed to bring what a link leads to: {pformat(min(nestedSymLinks)[0])} lies behind more than {_round} links that -lt followed one after another, "
+		_depths.append(min(depths))
+		deeper = len(_depths) > _LINK_ROUNDS and _depths[-1] > _depths[-1 - _LINK_ROUNDS]
+		if deeper:
+			eprint(f"Failed to bring what a link leads to: {pformat(min(nestedSymLinks)[0])} lies behind more than {len(_depths) - 1} links that -lt followed one after another, "
 				"as where links lead into one another: it and the other links left are made, not followed: leave it out (-e), or copy without -lt")
-		tracked_targets |= create_sym_links({},also=nestedSymLinks.values(),exclude=exclude,link_tracking=link_tracking and _round < _LINK_ROUNDS,link_dirs=link_dirs,
-			_tracked=_tracked,dir_records=dir_records,_placed=_placed,_asked=_asked,max_workers=max_workers,_round=_round+1)
+		tracked_targets |= create_sym_links({},also=nestedSymLinks.values(),exclude=exclude,link_tracking=link_tracking and not deeper,link_dirs=link_dirs,
+			_tracked=_tracked,dir_records=dir_records,_placed=_placed,_asked=_asked,max_workers=max_workers,_depths=_depths)
 	# (Looked at last: a link made since, one of a linked folder too, may have brought it, or a folder have taken the place of a link on the way. One that leads
 	# nowhere at the source either, `old/../x` without old or `x/` of a file, is as it was. A link to a folder needs one: a file there is not it.)
 	dead = [entry for entry in _asked if entry[1] is not None and not any(map(os.path.isdir if os.path.isdir(entry[0]) else os.path.exists, entry[3])) and os.path.exists(entry[0])] if last else []

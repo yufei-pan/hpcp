@@ -539,3 +539,13 @@ def test_a_move_with_one_destination_in_another_keeps_every_source(tmp_path, how
 	_linked(tmp_path, [], files)
 	rc, output = run(['app/r2/', 'app/', 'b/', '-d', 'out/', '-d', 'out/r2/', '-rm', '-rf'] + how, tmp_path)
 	assert rc == 212 and b'every source stays' in output and all((tmp_path / name).is_file() for name in files), output[-2000:]
+
+
+@pytest.mark.parametrize('how', [['-s'], ['-j', '8']], ids=['serial', 'pool'])
+def test_a_chain_of_sixty_releases_is_brought_whole(tmp_path, how):
+	# (Each release links to the one before it, at one depth: the paths do not grow.)
+	for n in range(1, 61):
+		_linked(tmp_path, [('rel/%d/previous' % n, '../%d' % (n - 1))] if n > 1 else [], ['rel/%d/bin' % n])
+	_linked(tmp_path, [('app/cur', '../rel/60')], [])
+	rc, output = run(['app', '-d', 'out/', '-lt'] + how, tmp_path)
+	assert rc == 0 and len(list((tmp_path / 'out/rel').glob('*/bin'))) == 60, output[-2000:]

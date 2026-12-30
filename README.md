@@ -24,7 +24,7 @@ Check your scripts. Two moves now remove sources that stayed before:
 - **A source behind a link of another one** (`hpcp -rm src/lb/x src -d out/`, `src/lb` a link to a folder): what `src/lb/x` holds goes too. It stayed, mostly with exit code 0; look for such files where you moved so before.
 - **Refused now, a link copied to several destinations that are links to folders** (`hpcp current -d a -d b`): 162 (a move 212), nothing changed. It took the place of `a` and removed `b`, with 0. Use `current/`, or one `-d` a run.
 - **Refused now, a move of `current/.`**, as one of `current/` is (212): the link took the place of a destination that was a link to a folder.
-- **`-lt` stops after 40 rounds** of links, a longer chain too: the rest is made, not followed, 162 (a move 212). Links into one another could run without end; ones that multiply still run long.
+- **`-lt` stops links that lead into one another** by ever longer paths, after 40 rounds, with 162 (a move 212). A chain that stays at one depth is brought whole. Ones that multiply still run long.
 - **A patch made and applied by root (`-siff`)** gives new and changed links their source's owner, group and time, not root's; 10.13 has to make the patch too.
 
 **`-lt` is faster:** what links lead to is copied by the pool of workers (3,000 linked files: 1.8 s, before 4.2; two linked folders of 1,000: 0.7 s, before 2.3; 20 linked files of 120 MiB: 1.7 s, before 3.6), and a new file takes its name once whole. With more than 64 such files, or two or more holding over 64 MiB, the output shows a copy's progress there, and `-F` and `-L` hold for them (with several `-d`, for linked folders only).
