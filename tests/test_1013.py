@@ -390,6 +390,22 @@ def test_a_named_link_is_not_taken_before_what_is_reached_through_it(tmp_path):
 	assert rc == 0 and not os.path.lexists(str(tmp_path / 'app/y/r/r/f')) and not os.path.lexists(str(tmp_path / 'app/y/l')), output[-2000:]
 
 
+@pytest.mark.parametrize('how', [['-s'], ['-j', '8']], ids=['serial', 'pool'])
+@pytest.mark.parametrize('sources, links, gone', [
+	(['srv/today/shared/x', 'srv/releases/5'], [('srv/today', 'releases/5'), ('srv/releases/5/shared', '../../../shared')], ['shared/x/f', 'srv/releases/5']),
+	(['src', 'z/q/x'], [('src/lb', '../far'), ('z/q', '../src/lb')], ['far/x/f', 'src']),
+	(['a/r/lc/r'], [('a/r/lc', '..')], ['a/r/f', 'a/r/d/g']),
+	(['a/r/lc/r', 'a'], [('a/r/lc', '..')], ['a'])], ids=['by-another-name', 'two-links-on-the-way', 'a-link-in-itself', 'and-the-folder-round-it'])
+def test_a_move_takes_each_source_by_where_it_is_when_it_begins(tmp_path, sources, links, gone, how):
+	# (A link on a source's way went with the same move before all that is reached by it: the rest was copied and stayed, with exit code 0.)
+	files = {'srv': ['shared/x/f', 'srv/releases/5/own'], 'src': ['far/x/f', 'src/own'], 'a': ['a/r/f', 'a/r/d/g', 'a/top']}[sources[0].split('/')[0]]
+	_linked(tmp_path, links, files)
+	rc, output = run(sources + ['-d', 'out/', '-rm', '-rf'] + how, tmp_path)
+	assert rc == 0 and not [name for name in gone if os.path.lexists(str(tmp_path / name))], output[-2000:]
+	held = {(tmp_path / 'out' / name).read_text() for name in names(tmp_path / 'out') if os.path.isfile(str(tmp_path / 'out' / name))}
+	assert {name for name in files if not (tmp_path / name).exists()} <= held, output[-2000:]
+
+
 def test_what_a_move_leaves_behind_a_link_is_named_where_it_is(tmp_path):
 	# (The path by the link src/lb was named, which the move had taken away.)
 	_linked(tmp_path, [('src/lb', '../far')], ['src/own', 'far/x/f'])

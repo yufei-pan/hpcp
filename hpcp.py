@@ -16983,51 +16983,46 @@ def remove_moved_sources(src_paths, file_list, sym_links, single_thread=False, m
 	kept = _not_held([path for path, _ in pairs], src_paths, dests, dest_image, 1 if single_thread else max_workers, began_ns=began_ns, dropped=dropped) if dests else {}
 	for path in sorted(kept):
 		eprint(f'Destination clash: not removing {path}: {kept[path]}')
-	pairs = [(path, root) for path, root in pairs if path not in kept]
+	# Each source is taken from by the folder where it really is, asked before anything goes: a link that its path goes through can be one that this very move
+	# removes (src/lb/x beside src, by that name or another one). (The folders of a source are not asked: a listing goes through no link.)
+	real_folder = functools.lru_cache(maxsize=1 << 16)(os.path.realpath)
+	places = {root: os.path.join(real_folder(os.path.dirname(root)), os.path.basename(root)) for root in roots}
 	# What the listed removal tries: one it could not unlink is reported there, once; the directory pass does not name it again as
 	# an entry the copy did not list (nor one kept, reported above).
-	reported = {path for path, _ in pairs} | set(kept)
-	listed = _items_below(pairs, {root: (root, root_ids[root], root_ids[root]) for root in roots})
+	reported = {places[root] + path[len(root):] for path, root in pairs}
+	pairs = [(path, root) for path, root in pairs if path not in kept]
+	listed = [(places.get(root, root) if rel == '.' else root, identity, rel) for root, identity, rel in
+		_items_below(pairs, {root: (places[root], root_ids[root], root_ids[root]) for root in roots})]
 	print(f"Removing the {len(listed)} files and links copied from {_sources_text(roots)} with {max_workers if not single_thread else '1'} workers")
 	if not remove_force:
 		_confirm("Do you want to continue? (y/n)", "Not removing files")
 	# Nothing is removed for a run that was stopped.
 	_check_stop()
 	start_time = time.monotonic()
-	# A root behind a link that another root holds (src/lb/x beside src) goes before that one, which takes the link away: those with the most links on their way first.
-	def links_on_the_way(root):
-		parents = list(_path_and_parents(os.path.dirname(root))) if holders else ()
-		return 0 if holders.isdisjoint(parents) or outermost_root(root) != root else sum(map(is_link, parents))
-	turns = {root: links_on_the_way(root) for root in roots}
-	tops = [root for root in roots if root in holders and outermost_root(root) == root]
-	# A named link goes last, after the trees too: a path named through it (lb/x, lb/d/) is reached while it is there.
-	last = [item for item in listed if item[2] == '.' and item[0] not in holders and not turns[item[0]] and os.path.islink(item[0])]
+	# A named link goes last, after the trees too.
+	holding = {places[root] for root in holders}
+	last = [item for item in listed if item[2] == '.' and item[0] not in holding and os.path.islink(item[0])]
 	listed = [item for item in listed if item not in last]
 	# The removal's line, as plain -rm's: drawn by the serial removal of the listed files and by the pass over the source
 	# directories (in every mode); the pool's jobs show the "Deleted" bar.
 	progress = _RemoveProgress()
 	left = []
-	for turn in sorted(set(turns.values()), reverse=True):
-		_remove_items([item for item in listed if turns[item[0]] == turn], single_thread, max_workers, verbose, files_per_job, progress=progress)
-		# The pool's jobs drew the "Deleted" bar, not this line, whose first frame has been due since it began: drawn at once, the
-		# pass over the directories would show an empty one (no count yet) after the bar's summary. Its first is half a second in.
-		progress.due = time.monotonic() + _LINE_INTERVAL
-		for root in tops:  # (a root inside another one is walked with it)
-			if turns[root] != turn or not os.path.isdir(root) or os.path.islink(root):
-				continue
-			_, root_left, errors = _remove_tree_fd(root, root_ids[root], exclude, progress=progress)
-			# (Of a source behind links, by the folder where it is: its path by a link can be gone when this is said.)
-			left.extend(os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path)) if turn else path for path in root_left if os.path.abspath(path) not in reported)
-			for directory, e in errors:
-				if e.errno in (errno.ELOOP, errno.ENOTDIR, errno.ESTALE):
-					eprint(f'Remove directory failed: not removing {directory}: it, or a directory on its path, is no longer what the copy listed ({e.strerror})')
-				else:
-					eprint(f'Remove directory failed: {directory}: {e}')
+	_remove_items(listed, single_thread, max_workers, verbose, files_per_job, progress=progress)
+	# The pool's jobs drew the "Deleted" bar, not this line, whose first frame has been due since it began: drawn at once, the
+	# pass over the directories would show an empty one (no count yet) after the bar's summary. Its first is half a second in.
+	progress.due = time.monotonic() + _LINE_INTERVAL
+	for root in roots:  # (a root inside another one is walked with it)
+		if root not in holders or outermost_root(root) != root or not os.path.isdir(places[root]) or os.path.islink(places[root]):
+			continue
+		_, root_left, errors = _remove_tree_fd(places[root], root_ids[root], exclude, progress=progress)
+		left.extend(path for path in root_left if os.path.abspath(path) not in reported)
+		for directory, e in errors:
+			if e.errno in (errno.ELOOP, errno.ENOTDIR, errno.ESTALE):
+				eprint(f'Remove directory failed: not removing {directory}: it, or a directory on its path, is no longer what the copy listed ({e.strerror})')
+			else:
+				eprint(f'Remove directory failed: {directory}: {e}')
 	if last:
-		# (A link that is named through another one, lb/x/lc beside lb, goes before it: the longest path first, one after another.)
-		names = {item[0] for item in last}
-		nested = any(not names.isdisjoint(_path_and_parents(os.path.dirname(name))) for name in names)
-		_remove_items(sorted(last, key=lambda item: -len(item[0])) if nested else last, single_thread or nested, max_workers, verbose, files_per_job, progress=progress)
+		_remove_items(last, single_thread, max_workers, verbose, files_per_job, progress=progress)
 	_end_line()
 	if left:
 		shown = ', '.join(pformat(path) for path in left[:10]) + (f' and {len(left) - 10} more' if len(left) > 10 else '')
@@ -17947,9 +17942,9 @@ def _settle_destinations(src_paths, dests, dest_image=None, directory_only=False
 			if not any(alike(path, job, list(zip(first_landings, landings))) for _, first_landings in firsts):
 				for index, key in enumerate(buckets):
 					kept.setdefault((index, key), []).append((order, landings))
-	# (A source that lies in another one, or is given twice, has its files at both places. Not where destinations lie in one another: what another source writes
-	# into the inner one can take that other place, so a file that was replaced is lost there, as far as this can tell.)
-	lost = replaced if any(_roots_overlap(job[4]) for job in jobs) else len(beaten.difference(held[0] for held in holders.values()))
+	# (A source that lies in another one, or is given twice, has its files at both places. With several destinations each replaced file counts as lost: they can lie
+	# in one another, by a bind mount too, and what another source writes into the inner one can take that other place.)
+	lost = replaced if len(dests) > 1 else len(beaten.difference(held[0] for held in holders.values()))
 	return dropped, replaced, in_place, lost
 
 def _links_of_inner_sources(sym_links, src_paths, dests, dest_image, dropped, exclude):

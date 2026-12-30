@@ -20,8 +20,8 @@ hpcp.bat available on github: simple old tk based GUI intended for basic windows
 ## Upgrading to 10.13 from 10.12
 
 Check your scripts. Two moves now remove sources that stayed before:
-- **Sources that lie in one another, beside another one** (`hpcp app/r2/ app/ b/ -d out/ -rm`, `r2` and `b` both holding `f`): goes through (0), the `f` of `r2` at `out/r2/f`; it was 212. A replaced file held nowhere else still keeps every source, as does any where one `-d` lies in another. And `hpcp a/r a/ b/ -d out/` no longer ends with 213 now and then.
-- **A source behind a link of another one** (`hpcp -rm src/lb/x src -d out/`, `src/lb` a link to a folder): what `src/lb/x` holds goes too. It stayed, mostly with exit code 0; earlier moves can have left such files ([what still stays](docs/limitations.md#a-move-of-a-source-that-lies-behind-a-link-of-a-source-leaves-what-it-holds)).
+- **Sources that lie in one another, beside another one** (`hpcp app/r2/ app/ b/ -d out/ -rm`, `r2` and `b` both holding `f`): goes through (0), the `f` of `r2` at `out/r2/f`; it was 212. A replaced file held nowhere else still keeps every source, as does any with several `-d`. And `hpcp a/r a/ b/ -d out/` no longer ends with 213 now and then.
+- **A source behind a link of another one** (`hpcp -rm src/lb/x src -d out/`, `src/lb` a link to a folder): what `src/lb/x` holds goes too. It stayed, mostly with exit code 0; look for such files where you moved so before.
 - **Refused now, a link copied to several destinations that are links to folders** (`hpcp current -d a -d b`): 162 (a move 212), nothing changed. It took the place of `a` and removed `b`, with 0. Use `current/`, or one `-d` a run.
 - **Refused now, a move of `current/.`**, as one of `current/` is (212): the link took the place of a destination that was a link to a folder.
 - **`-lt` stops after 40 rounds** of links in what it brought: those left are made, not followed, with 162 (a move 212). Links that lead into one another went on without end; ones that multiply still run long.
