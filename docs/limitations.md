@@ -50,6 +50,12 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Revisit when:** someone hits it.
 - **Approved:** 2026-11-06, the user chose "Known limitation (Recommended)". Widened to a file and a directory of another source: 2026-11-07, the user chose "Keep it (Recommended)".
 
+### Sources and `-d`s that lie in one another can miss a link
+- **Kind:** known limitation (proposed, not approved yet).
+- **What the operator sees:** with sources that lie in one another and `-d`s that lie in one another, a link can still be missing at one of its places, or one be left that leads nowhere (`app/f`, `app/m -> f`, `hpcp app app/ -d out/ -d out/app/ -s`: `out/m` without `out/f`), with exit code 0. With `-lt` such a run can also end with 213 `at none of its landings`; it says so, and a move then removes nothing. Way out: one `-d` a run.
+- **Why:** 10.14 stops the second source from taking away a link that the first had made; in 1,200 random trees of this kind something was at none of its places 37 times with 10.13 and 5 times with 10.14, and 23 trees had a dead link that 10.13 did not leave. A cure for the rest ends one whole tree with 213 and a false message. The 213 under `-lt` is an old race that small files, copied faster, meet more often: 46 of 60 runs of one tree, 10.13 8 of 60.
+- **Revisit when:** somebody runs such a command.
+
 ### What SIGKILL, Ctrl-\ (SIGQUIT) or a power cut leaves behind
 - **Kind:** known limitation.
 - **What the operator sees:** hidden names of hpcp's own, which can be deleted; no data is affected, but for what `-lt` brings (the first bullet):
@@ -474,7 +480,7 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 
 ### Links that lead back can make a run with `-lt` go on and on
 - **Kind:** deferred.
-- **What the operator sees:** Links that lead back can still make a run go on and on, more rarely than in 10.13: a link into a folder where another one leads to the destination itself (`app/m -> ../../out/t` and `out/t/l -> ../new`, copied to `out/new/`), or two links that go through links to their own folder (`x -> .`). Each turn brings the same folders again, one folder deeper. The first kind ends by itself with 190 or 162 (seconds to minutes with small files; on Python 3.6 `Aborted`), with some hundred copies of what lies beside the destination, or a full disk. The second can double at every other turn (215,000 files and folders after two minutes) and ends only when you stop it, on a full disk too. Stop it with Ctrl-C, delete what was made (the folder in itself, `out/out`), and leave one of the links out by its name (`-e l`), or copy without `-lt`. A chain of more than some 970 links, each found behind the one before, ends as the first kind does.
+- **What the operator sees:** Links that lead back can still make a run go on and on, more rarely than in 10.13: a link into a folder where another one leads to the destination itself (`app/m -> ../out/t` and `out/t/l -> ../new`, `hpcp app/ -d out/new/ -lt`), or two links that go through links to their own folder (`x -> .`). Each turn brings the same folders again, one folder deeper. The first kind ends by itself with 190 or 162 (seconds to minutes with small files; on Python 3.6 `Aborted`), with some hundred copies of what lies beside the destination, or a full disk. The second can double at every other turn (215,000 files and folders after two minutes) and ends only when you stop it, on a full disk too. Stop it with Ctrl-C, delete what was made (the folder in itself, `out/out`), and leave one of the links out by its name (`-e l`), or copy without `-lt`. A chain of more than some 970 links, each found behind the one before, ends as the first kind does.
 - **Why:** hpcp reads a linked folder as it is by then, with what this run has put into it. 10.14 brings no folder again that came whole, which ends most of these runs; a stop for the rest was built in several forms for 10.13, and each left out a part of some tree that comes whole without it, and the next run then ended with 0.
 - **Revisit when:** 10.15, which is to leave out of a linked folder what the run itself has put there, as a source that holds the destination is copied without it.
 
