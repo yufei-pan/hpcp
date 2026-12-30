@@ -3762,7 +3762,7 @@ def _sync_tracked(source, landings, exclude):
 			missing.append((above, below))
 			above, below = os.path.dirname(above), os.path.dirname(below)
 		for above, below in reversed(missing):
-			records += _sync_directory(os.path.realpath(above) if os.path.islink(above) else above, [below])[3]
+			records += _sync_directory(_real_folder(above) if os.path.islink(above) else above, [below])[3]
 	if os.path.isdir(source) and not os.path.islink(source):
 		records += sync_directories_serial_batch([(source, landings)], exclude=exclude)[1]
 	return records
@@ -3811,7 +3811,7 @@ def _leads_to(place, text):
 	folder = os.path.dirname(place)
 	path, root = os.path.normpath(os.path.join(folder, text)), _named_root(folder)
 	if root and not _named_root(path):
-		path = os.path.normpath(os.path.join(os.path.realpath(root), os.path.relpath(folder, root), text))
+		path = os.path.normpath(os.path.join(_real_folder(root), os.path.relpath(folder, root), text))
 	return path
 
 def _excluded_on_the_way(link, exclude):
@@ -4013,7 +4013,7 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 						# Said always: an earlier copy at the spelled path is not kept for this link.
 						_line(f"{pformat(src)} -> {pformat(linkedTargetFile)} goes through a symlinked directory: its target is not tracked\n")
 						if os.path.exists(linked):
-							real = os.path.realpath(linked)
+							real = _real_folder(linked)
 							_asked.append((src, None if exclude and _excluded_or_below(real, exclude, stop=os.path.commonpath([real, above]), directory=os.path.isdir(real)) else real, None, tuple(dests)))
 					elif keep_target:
 						note = f"{pformat(sourceLinkedFile)}, linked by {pformat(src)}, is excluded: not copying it"
@@ -8622,7 +8622,7 @@ def _sync_moved_directories(files, link_dirs, src_paths, dests, dest_image, reco
 			directory, parent = parent, os.path.dirname(parent)
 	# One spelling each; a destination named as a link to a directory is fsynced where it leads (_fsync_file passes a link).
 	directories -= finished
-	directories = sorted({os.path.realpath(directory) if directory in NAMED_DESTS else directory for directory in directories})
+	directories = sorted({_real_folder(directory) if directory in NAMED_DESTS else directory for directory in directories})
 	def sync(directory):
 		if _STOPPED_PID is not None:
 			return  # stopped (the parent raises it): the rest is left, and the move removes nothing
@@ -9432,7 +9432,7 @@ def build_entry_map(root, prefix='', parents=None, exclude=None, logical_root=No
 	elif os.path.islink(root) and os.path.isdir(root):
 		if logical_root is None:
 			logical_root = root
-		root = os.path.realpath(root)
+		root = _real_folder(root)
 	if not os.path.isdir(root) or os.path.islink(root):
 		return entries
 	post_filter = bool(exclude) and logical_root is not None and not taken
@@ -9447,7 +9447,7 @@ def build_entry_map(root, prefix='', parents=None, exclude=None, logical_root=No
 		failures = [error for error in failures if not _listing_error_excluded(error, root, logical_root, exclude)]
 	if failures:
 		raise _partial_listing(root, len(failures))
-	entries[prefix or './'] = os.path.realpath(root) if taken and os.path.islink(logical_root) else os.path.abspath(root)
+	entries[prefix or './'] = _real_folder(root) if taken and os.path.islink(logical_root) else os.path.abspath(root)
 	below = len(root.rstrip(os.sep)) + 1
 	for paths, is_dir in ((files, False), (links, False), (folders, True)):
 		for path in paths:
@@ -9469,7 +9469,7 @@ def _source_entry_map(src, exclude=None, max_workers=multiprocessing.cpu_count()
 		landing = src.landing.replace(os.sep, '/')
 		for source, parent in _implied_parents(src):
 			if os.path.isdir(source):  # (a link on the way too: the copy makes a directory of its name)
-				entries[parent.replace(os.sep, '/') + '/'] = os.path.realpath(source)
+				entries[parent.replace(os.sep, '/') + '/'] = _real_folder(source)
 	else:
 		landing = _trim_prefix(src)[:-1]
 	error_start = len(ERRORS)
@@ -9482,7 +9482,7 @@ def _source_entry_map(src, exclude=None, max_workers=multiprocessing.cpu_count()
 	for paths, end in ((files, ''), (links, ''), (folders, '/')):
 		for path in paths:
 			name = '/'.join(filter(None, (landing, path[below:].replace(os.sep, '/'))))
-			entries[(name or '.') + end] = path if path[below:] or not end else os.path.realpath(path)  # (a link typed with a slash is its folder)
+			entries[(name or '.') + end] = path if path[below:] or not end else _real_folder(path)  # (a link typed with a slash is its folder)
 	return entries
 
 def _merged_entries(parts, dests, exclude, **listing):
@@ -9981,7 +9981,7 @@ def _followed(name):
 		return name
 	with contextlib.suppress(FileNotFoundError):
 		os.stat(name)
-	return os.path.realpath(name)
+	return _real_folder(name)
 
 def _unmake(name, st):
 	"""Remove name, a file that this run has made (st: its fstat), where it was made: in its folder, held for it, so that a file of that name in another folder, one
@@ -10228,7 +10228,7 @@ def _build_payload(rows, new_base, volume_roots, max_workers=1, verbose=False, e
 		source = _key_path(new_base, key)
 		if os.path.islink(source) and os.path.isdir(source):
 			# A symlinked root is listed from its target (build_entry_map); take its metadata there too.
-			source = os.path.realpath(source)
+			source = _real_folder(source)
 		sync_directory_metadata(source, [_key_path(volume_root, key) for volume_root in volume_roots])
 	_check_payload(payload, volume_roots, full_hash, max_workers, new_base, scan)
 
@@ -14830,7 +14830,13 @@ def _as_the_kernel_reads(src):
 	named = src.rstrip(os.sep) or os.sep
 	head, name = os.path.split(named)
 	if os.pardir in src and os.pardir in named.split(os.sep) and _path_identity(os.path.abspath(named)) != _path_identity(named):
-		path = os.path.abspath(os.path.join(os.path.realpath(head), name))
+		real = os.path.realpath(head)
+		if _identity_or_none(real) != _identity_or_none(head or os.curdir):  # (a link's text leads elsewhere, see _real_folder: then part by part)
+			real = os.sep
+			for part in os.path.join(os.getcwd(), head).split(os.sep):
+				if part not in ('', os.curdir):
+					real = os.path.dirname(real) if part == os.pardir else _real_folder(os.path.join(real, part))
+		path = os.path.abspath(os.path.join(real, name))
 	elif os.name == 'posix' and src.startswith('/'):
 		path = os.path.normpath(src)
 	else:
@@ -15013,7 +15019,7 @@ class _RealPlaces:
 			except OSError:
 				continue
 			if stat.S_ISLNK(st.st_mode):
-				real = known[path] = self._walk(os.path.realpath(real))
+				real = known[path] = self._walk(_real_folder(real))
 			elif stat.S_ISDIR(st.st_mode):
 				real = known[path] = self.identities.setdefault((st.st_dev, st.st_ino), real)
 		return real
@@ -15142,6 +15148,24 @@ def _identity_or_none(path):
 		return st.st_dev, st.st_ino
 	except OSError:
 		return None
+
+def _real_folder(path):
+	"""os.path.realpath(path), or path as it is where that names another place: /proc/PID/root and /proc/PID/cwd of a process in another mount namespace (a
+	container's files) lead into it, and what their text says is a place on this host."""
+	real = os.path.realpath(path)
+	if real == path:
+		return real
+	there, named = path if os.path.lexists(path) else os.path.abspath(path), real
+	while not os.path.lexists(there):  # (asked of what is there of it)
+		there, named = os.path.dirname(there), os.path.dirname(named)
+	found = _identity_or_none(there)
+	if found == _identity_or_none(named):
+		return real
+	if found and os.path.islink(path):  # (a link that lies there: followed where the names it gives lead to the same place)
+		target = os.path.join(os.path.dirname(path), os.readlink(path))
+		if _identity_or_none(target) == found:
+			return _real_folder(target)
+	return path
 
 def _inside_destinations(src_paths, dests, places):
 	"""(src_paths without the list entries that lie inside a destination and the arguments that are one, how many entries
@@ -16057,7 +16081,7 @@ def _destination_roots(dests):
 	roots = {}
 	for dest in dests:
 		listed = os.path.abspath(dest)
-		real = os.path.realpath(listed)
+		real = _real_folder(listed)
 		roots[listed] = (real, _directory_identity(real), _path_identity(listed))
 	return roots
 
@@ -17055,7 +17079,7 @@ def remove_moved_sources(src_paths, file_list, sym_links, single_thread=False, m
 		eprint(f'Destination clash: not removing {path}: {kept[path]}')
 	# Each source is taken from by the folder where it really is, asked before anything goes: a link that its path goes through can be one that this very move
 	# removes (src/lb/x beside src, by that name or another one). (The folders of a source are not asked: a listing goes through no link.)
-	real_folder = functools.lru_cache(maxsize=1 << 16)(os.path.realpath)
+	real_folder = functools.lru_cache(maxsize=1 << 16)(_real_folder)
 	places = {root: os.path.join(real_folder(os.path.dirname(root)), os.path.basename(root)) for root in roots}
 	listed = [(places.get(root, root) if rel == '.' else root, identity, rel) for root, identity, rel in
 		_items_below([pair for pair in pairs if pair[0] not in kept] if kept else pairs, {root: (places[root], root_ids[root], root_ids[root]) for root in roots})]
@@ -17287,7 +17311,7 @@ def get_dests(dest_paths,dest_image,mount_points: list,loop_devices: list,src_pa
 	# each file, and by two names -rme takes what lies there by the one for extra to the other.
 	given_once = {}
 	for dest in dests:
-		given_once.setdefault(os.path.realpath(dest), dest)
+		given_once.setdefault(os.path.normpath(_real_folder(dest)), dest)
 	dests = list(given_once.values())
 	if dests and all(isinstance(dest, _TakesContents) for dest in dests) and not isinstance(src_paths[0], _LinkedFolder):  # (that is current/. here)
 		src_paths[0] += os.path.sep  # nothing lands under its name: the run is that of 'src/'
@@ -17326,7 +17350,7 @@ def process_compare_file_list(src_paths: list, dests, max_workers = multiprocess
 	else:
 		# With image sources, patterns match '/' + the path inside each tree on both sides (as -diff -si -d DIR does).
 		rooted = bool(src_image_roots)
-		places = [(dest, there) for dest in dests for there in (os.path.abspath(dest), os.path.realpath(dest))]
+		places = [(dest, there) for dest in dests for there in (os.path.abspath(dest), _real_folder(dest))]
 		stays = []
 		if _has_listed(src_paths):
 			# (What a list names in the destination, 'find . -type f | hpcp -d out/', the copy passes over.)
@@ -17350,8 +17374,8 @@ def process_compare_file_list(src_paths: list, dests, max_workers = multiprocess
 			root = _listed_root(linked or src)
 			# (The copy takes nothing of a destination that the source holds, or that is the source itself: 'hpcp * -d bk/'. A file or a link of a list is neither, by now.)
 			if not isinstance(src, _ListedSource) or root.endswith(os.sep):
-				real = os.path.realpath(root)
-				own = [root + there[len(top.rstrip(os.sep)) + 1:] for dest, there in places for top in (root, real) if _lies_in(top, there) and os.path.realpath(_source_dest(src, dest)) != real]
+				real = _real_folder(root)
+				own = [root + there[len(top.rstrip(os.sep)) + 1:] for dest, there in places for top in (root, real) if _lies_in(top, there) and _real_folder(_source_dest(src, dest)) != real]
 				src_exclude = _exclude_roots(src_exclude, own)
 			excludes.update(src_exclude or ())
 			parts.append((linked or src, _source_entry_map(src, exclude=src_exclude, max_workers=max_workers, parallel_file_listing=parallel_file_listing, root=root)))
@@ -17472,7 +17496,7 @@ def _sync_implied_parents(src, dests, synced):
 		missing = [path for path in missing if not (os.path.lexists(path) and stat.S_ISREG(os.lstat(path).st_mode))]
 		if missing:
 			# A link to a directory (lnk/f) is made from the directory it leads to: the link itself has no mode to keep.
-			records += _sync_directory(os.path.realpath(source) if os.path.islink(source) and os.path.isdir(source) else source, missing)[3]
+			records += _sync_directory(_real_folder(source) if os.path.islink(source) and os.path.isdir(source) else source, missing)[3]
 	return records
 
 def _copy_job(source, dests, dest_image=None):
