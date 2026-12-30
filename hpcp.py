@@ -6675,8 +6675,8 @@ def _copied_here(command, src_fd, fd, fst, base, new=True):
 			return False
 		if not new and (os.path.samestat(st, fst) or whole and (st.st_uid, st.st_gid) != (fst.st_uid, fst.st_gid)):
 			return False
-		holes = '--sparse=always' in command  # (read without a trace then, or not at all: what cp has to copy keeps its read time)
-		with open(os.open(_HELD_NAME % src_fd, os.O_RDONLY | (os.O_NOATIME if holes else 0)), 'rb', 0) as src:
+		holes = '--sparse=always' in command  # (read without a trace then, where the kernel allows it, the owner and root: what cp has to copy keeps its read time)
+		with open(os.open(_HELD_NAME % src_fd, os.O_RDONLY | (os.O_NOATIME if holes and os.geteuid() in (0, st.st_uid) else 0)), 'rb', 0) as src:
 			if whole:
 				try:
 					names = _with_acls(os.listxattr(src.fileno()), src.fileno(), st.st_dev)

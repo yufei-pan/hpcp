@@ -82,6 +82,22 @@ def test_a_small_file_where_holes_are_asked_for(tmp_path, monkeypatch, copied, z
 	assert (st.st_atime_ns, st.st_mtime_ns) == WHEN and (tmp_path / 'out/f').read_bytes() == source.read_bytes()
 
 
+def test_another_user_s_file_where_holes_are_asked_for_needs_no_cp(tmp_path, monkeypatch, copied):
+	# (O_NOATIME is the owner's alone: asked for another user's file the open fails, and every such file went to cp.)
+	monkeypatch.setattr(hpcp, 'MAKE_HOLES', True)
+	real, source = os.open, tmp_path / 's'
+	_some(str(source))
+	other = os.stat(str(source)).st_uid + 1
+	def refused(path, flags, *a, **k):
+		if flags & os.O_NOATIME:
+			raise PermissionError(errno.EPERM, 'Operation not permitted')
+		return real(path, flags, *a, **k)
+	monkeypatch.setattr(os, 'geteuid', lambda: other)
+	monkeypatch.setattr(os, 'open', refused)
+	assert copied(source, tmp_path / 'out/f') == [] and not copied.cps, copied.cps
+	assert (tmp_path / 'out/f').read_bytes() == source.read_bytes()
+
+
 @pytest.mark.parametrize('how', ['part', 'whole'])
 def test_a_killed_copy_of_a_small_file_is_copied_again(tmp_path, how):
 	# (SIGKILL in the middle of its write, or right after it: what is there does not have its source's time.)

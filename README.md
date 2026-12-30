@@ -31,6 +31,7 @@ hpcp.bat available on github: simple old tk based GUI intended for basic windows
 What a script can notice:
 - **A `cp` of your own (`CP_PATH`)** is not started for these files, and `-ctl`, a limit for commands, does not count for them.
 - **Within one XFS or btrfs** a small file shares its source's blocks, as with `cp` 9; an older `cp` wrote it anew.
+- **With `-S`, or from a source stored in less room than its size** (a compressing filesystem), copying a small file of your own (as root, any file) no longer moves its access time, which `cp` did.
 - **From NFSv4 or Lustre onto another filesystem** small files gain too: the xattr that each file has there (`system.nfs4_acl`, `lustre.lov`) is one that `cp` leaves out as well. From one NFSv4 or Lustre folder to another, and where an NFSv4 ACL says more than a mode, `cp` copies as before.
 - **Where each file takes long** (a network, a slow disk) the workers end closer together: 20,000 files of 10 ms each take 7.1 s, before 9.2.
 
