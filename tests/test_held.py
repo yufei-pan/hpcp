@@ -601,6 +601,7 @@ _SWAP_AFTER_OPEN = '''
 import json, os, sys
 sys.path.insert(0, sys.argv[1])
 import hpcp
+hpcp._PLAIN_BYTES = -1  # (a cp has to be started, for what stands in its way to run)
 work = sys.argv[2]
 landing, victim = work + '/out/x', work + '/victim'
 inode = os.lstat(landing).st_ino

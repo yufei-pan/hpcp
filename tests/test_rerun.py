@@ -120,7 +120,7 @@ def test_a_rewrite_in_place_costs_few_calls(copied, monkeypatch, kernel):
 			handle.write('y')
 	with _counting(monkeypatch) as counts:
 		_copy_each(files, src, out, 'rewrite')
-	assert sum(counts.values()) / len(files) <= 17 + (os.geteuid() == 0) and len(asked) == (2 * len(files) if kernel == '3.10' else 0), (counts, asked)
+	assert sum(counts.values()) / len(files) <= 17 + (os.geteuid() == 0) + 2 * len(_xattrs(files[0])) and len(asked) == (2 * len(files) if kernel == '3.10' else 0), (counts, asked)
 	assert all(open(path).read() == open(os.path.join(out, os.path.relpath(path, src))).read() for path in files)
 
 

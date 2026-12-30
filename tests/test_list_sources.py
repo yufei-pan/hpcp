@@ -4101,6 +4101,7 @@ def _link_at_the_landing(tmp_path):
 	return str(tmp_path / 'a/x'), str(tmp_path / 'out/x')
 
 
+@pytest.mark.usefixtures('by_cp')
 def test_a_part_through_a_link_keeps_the_link_for_the_retry(tmp_path, hpcp_mod, reset_hpcp_globals, monkeypatch):
 	# It used to take the link away, and the retry then left a whole file beside a target cut short, reported as success.
 	source, landing = _link_at_the_landing(tmp_path)

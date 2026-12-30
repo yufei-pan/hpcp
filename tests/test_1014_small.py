@@ -139,7 +139,7 @@ def test_a_small_file_is_written_over_an_old_copy_as_by_cp(tmp_path, copied, old
 		os.removexattr(str(places[1]), name)  # (hpcp takes away what the source does not have)
 	os.utime(str(source), ns=WHEN)
 	assert copied(source, places[0]) == [] and bool(copied.cps) is (new == 'xattr'), copied.cps
-	assert _told(places[0]) == _told(places[1]) and (os.stat(str(places[0])).st_ino == inode) is (old != 'read-only')
+	assert _told(places[0]) == _told(places[1]) and (os.stat(str(places[0])).st_ino == inode) is (old != 'read-only' or os.geteuid() == 0)  # (root writes a read-only one in place, as cp does)
 
 
 @pytest.mark.parametrize('why', ['itself', 'another-s', 'full'])

@@ -117,6 +117,7 @@ def test_a_file_that_a_destination_does_not_take_is_said_to_be_elsewhere(tmp_pat
 
 @pytest.mark.parametrize('misses, lies', [(1, 'one'), (2, 'two')], ids=['once', 'twice'])
 @pytest.mark.parametrize('there', [False, True], ids=['new', 'rewritten'])
+@pytest.mark.usefixtures('by_cp')
 def test_a_cp_that_does_not_find_its_descriptor_is_asked_once_more(tmp_path, hpcp_mod, reset_hpcp_globals, monkeypatch, capsys, misses, lies, there):
 	# (A Mac's cp, now and then, where a pool runs several. The file went to the next destination, exit code 0.)
 	monkeypatch.chdir(tmp_path)
