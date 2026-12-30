@@ -554,16 +554,11 @@ def test_a_chain_of_sixty_releases_is_brought_whole(tmp_path, how):
 
 @pytest.fixture
 def far(tmp_path, monkeypatch, reset_hpcp_globals):
-	'''Stands in for /proc/PID/root: `root` leads to the folder `other`, and realpath reads its text as this folder. Returns this folder.'''
+	'''Stands in for /proc/PID/root: `root` leads to the folder `other`, and its text says this folder. Returns this folder.'''
 	(tmp_path / 'other').mkdir()
 	os.symlink('other', str(tmp_path / 'root'))
-	real, root = os.path.realpath, str(tmp_path / 'root')
-	def realpath(path, **kwargs):
-		path = str(path)
-		if path == root or path.startswith(root + os.sep):
-			path = str(tmp_path) + path[len(root):]
-		return real(path, **kwargs)
-	monkeypatch.setattr(os.path, 'realpath', realpath)
+	readlink, root = os.readlink, str(tmp_path / 'root')
+	monkeypatch.setattr(os, 'readlink', lambda path, **kwargs: str(tmp_path) if str(path) == root else readlink(path, **kwargs))
 	return tmp_path
 
 
@@ -576,27 +571,28 @@ def test_a_move_takes_the_sources_of_another_process_s_root(far):
 	_linked(far, [], ['other/src/f', 'other/src/d/g', 'other/one', 'src/f', 'one'])
 	hpcp.remove_moved_sources([str(far / 'root/src'), str(far / 'root/one')], [str(far / 'root' / name) for name in ('src/f', 'src/d/g', 'one')], {}, single_thread=True, remove_force=True)
 	assert os.listdir(str(far / 'other')) == [] and names(far / 'src') == ['f'] and (far / 'one').is_file() and not hpcp.ERRORS
+	# (Beside the link that it lies behind, too: that goes in the same move.)
+	_linked(far, [('other/cur', 'rel/5')], ['other/rel/5/d/z'])
+	hpcp.remove_moved_sources([str(far / 'root/cur/d/z'), str(far / 'root/cur')], [str(far / 'root/cur/d/z')], {str(far / 'root/cur'): []}, single_thread=True, remove_force=True)
+	assert names(far / 'other') == ['rel/5/d/'] and not hpcp.ERRORS and hpcp._real_folder(str(far / 'root/rel/5') + os.sep) == str(far / 'root/rel/5')
 
 
-def test_a_mirror_into_another_process_s_root_removes_the_extras_there(far):
-	# (It removed the files of the same paths on this host, with exit code 0, and left the extras there.)
-	_linked(far, [], ['build/new', 'app/old', 'other/app/old'])
-	assert _hpcp(str(far / 'build') + os.sep, dest_paths=[str(far / 'root/app') + os.sep], remove_extra=True, remove_force=True) == 0, hpcp.ERRORS
-	assert names(far / 'app') == ['old'] and names(far / 'other/app') == ['new']
-
-
-def test_a_mirror_follows_a_link_of_another_process_s_root(far):
-	_linked(far, [('other/current', 'releases')], ['build/new', 'other/releases/old'])
-	assert _hpcp(str(far / 'build') + os.sep, dest_paths=[str(far / 'root/current') + os.sep], remove_extra=True, remove_force=True) == 0, hpcp.ERRORS
-	assert names(far / 'other/releases') == ['new']
-
-
-def test_a_clean_by_a_list_of_another_process_s_root_removes_the_extras_there(far):
-	_linked(far, [], ['other/app/keep', 'app/keep'])
-	assert _hpcp(str(far / 'root/app') + os.sep, target_file_list=str(far / 'L')) == 0, hpcp.ERRORS
-	_linked(far, [], ['other/app/extra', 'app/extra'])
-	assert _hpcp(str(far / 'root/app') + os.sep, target_file_list=str(far / 'L'), remove_extra=True, remove_force=True) == 0, hpcp.ERRORS
-	assert names(far / 'app') == ['extra', 'keep'] and names(far / 'other/app') == ['keep']
+def test_a_mirror_a_clean_a_patch_and_two_dots_after_a_link_are_refused_in_another_process_s_root(far):
+	# (Each removed or changed this host's files of the same paths, with exit code 0, and left those there.)
+	_linked(far, [('other/cur', 'app/sub'), ('cur', 'app/sub'), ('way', 'root')], [top + name for top in ('', 'other/') for name in ('app/old', 'app/sub/x', 'app/f')] + ['build/new', 'base/old'])
+	build, there = str(far / 'build') + os.sep, os.path.join(str(far / 'root/app'), '')
+	assert _hpcp(there, target_file_list=str(far / 'L')) == 0, hpcp.ERRORS
+	_linked(far, [], ['app/extra', 'other/app/extra'])
+	before = names(far / 'app'), names(far / 'app/sub'), names(far / 'other/app'), names(far / 'other/app/sub')
+	for dest in ('root/app', 'root/cur', 'way/app', 'root/new'):
+		assert _hpcp(build, dest_paths=[str(far / dest) + os.sep], remove_extra=True, remove_force=True) == 241, dest
+	assert _hpcp(there, target_file_list=str(far / 'L'), remove_extra=True, remove_force=True) == 241
+	_patch_from(hpcp, far / 'build', far / 'base', [far / 'vol'])
+	with pytest.raises(RuntimeError, match='takes no patch'):
+		hpcp.apply_patch_tree([str(far / 'vol')], there, force=True)
+	climbs = os.path.join(str(far / 'root/cur'), os.pardir, 'f')
+	assert _hpcp(climbs, remove=True, remove_force=True) == _hpcp(climbs, dest_paths=[str(far / 'out') + os.sep]) == 241
+	assert before == (names(far / 'app'), names(far / 'app/sub'), names(far / 'other/app'), names(far / 'other/app/sub')) and not (far / 'out/f').exists()
 
 
 def test_what_a_link_leads_to_above_a_destination_in_another_process_s_root_is_brought_there(far):
@@ -643,18 +639,27 @@ def test_a_move_into_another_process_s_root_writes_that_folder_to_disk(far, monk
 	assert os.stat(str(far / 'other/dst')).st_ino in synced and os.stat(str(far / 'dst')).st_ino not in synced
 
 
-def test_a_source_with_two_dots_after_a_link_in_another_process_s_root_is_read_there(far):
-	# (`-rm root/current/../f` copied and removed this host's f.)
-	_linked(far, [('other/current', 'real/sub')], ['other/real/sub/x', 'other/real/f', 'f'])
-	source = os.path.join(str(far / 'root/current'), os.pardir, 'f')
-	assert hpcp._as_the_kernel_reads(source) == str(far / 'other/real/f')
+def test_what_a_link_climbs_to_in_another_process_s_root_is_read_there(far):
+	# (-lt brought this host's file of that path, with exit code 0, and a patch made of the folder held this host's.)
+	for top in ('', 'other/'):
+		_linked(far, [(top + 'app/cur', 'rel/5'), (top + 'app/rel/5/l', '../shared/f')], [top + 'app/rel/shared/f'])
+	assert _hpcp(str(far / 'root/app/cur') + os.sep, dest_paths=[str(far / 'out/a') + os.sep], link_tracking=True) == 0, hpcp.ERRORS
+	assert (far / 'out/shared/f').read_text() == 'other/app/rel/shared/f'
+	assert hpcp.build_root_maps(str(far / 'root/app/cur'), str(far / 'out'), max_workers=1)[0]['l'] == str(far / 'root/app/rel/5/l')
 
 
-def test_the_real_folder_of_a_path_that_is_not_there_is_judged_by_what_is_there(far):
-	(far / 'sub').mkdir()
-	assert hpcp._real_folder(str(far / 'root/new/deeper')) == str(far / 'root/new/deeper')
-	os.symlink('sub', str(far / 'way'))
-	assert hpcp._real_folder(str(far / 'way/new')) == str(far / 'sub/new')
+def test_a_move_of_a_link_there_names_the_folder_there(far, capfd):
+	# (It named this host's folder, and a move of that would have taken this host's files.)
+	_linked(far, [('other/cur', 'app')], ['other/app/f'])
+	assert _hpcp(str(far / 'root/cur') + os.sep, dest_paths=[str(far / 'out') + os.sep], remove=True, remove_force=True) == 212
+	assert 'name that folder: %s/' % (far / 'root/app') in capfd.readouterr().err and (far / 'other/app/f').is_file()
+
+
+def test_the_real_folder_of_any_other_path_is_what_realpath_says(tmp_path, monkeypatch):
+	_linked(tmp_path, [('l', 'd/e'), ('d/up', '..'), ('dead', 'no/where'), ('x', 'x'), ('y', 'z/more'), ('z', 'y'), ('s', 'd/')], ['d/e/f'])
+	monkeypatch.chdir(str(tmp_path))
+	for path in ('l', 'l/', 'l/f', 'l/new/er', 'd/up/l/..', 'dead', 'dead/new', 'x', 'x/f', 'y', 'z', 's/e', 'no/../d', '.', '/', str(tmp_path / 'l') + '/../e/f'):
+		assert hpcp._real_folder(path) == hpcp._real_folder(path, 'patch') == os.path.realpath(path), path
 
 
 # ---- -lt: what may wait for the links made after it

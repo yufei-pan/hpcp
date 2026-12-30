@@ -3987,7 +3987,7 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 				# (Of a source that was named through a link, app/current/ say, a '..' leaves the folder that the link leads to: asked again by that folder's own name.
 				# Not of a link that came with what another leads to: one that leads back to its own folder would bring that again at each turn, each time in a new place.)
 				linked = os.path.join(os.path.dirname(src), linkedTargetFile)
-				for named in (os.path.abspath, os.path.realpath) if last else (os.path.abspath,):
+				for named in (os.path.abspath, _real_folder) if last else (os.path.abspath,):
 					above = named(os.path.dirname(src))
 					sourceLinkedFile = os.path.normpath(os.path.join(above, linkedTargetFile))
 					# Not copied, but an earlier copy of it in the destination is kept, as for any excluded path: with or
@@ -9438,7 +9438,7 @@ def build_entry_map(root, prefix='', parents=None, exclude=None, logical_root=No
 	elif os.path.islink(root) and os.path.isdir(root):
 		if logical_root is None:
 			logical_root = root
-		root = os.path.realpath(root)
+		root = _real_folder(root)
 	if not os.path.isdir(root) or os.path.islink(root):
 		return entries
 	post_filter = bool(exclude) and logical_root is not None and not taken
@@ -10244,7 +10244,7 @@ def _build_payload(rows, new_base, volume_roots, max_workers=1, verbose=False, e
 		source = _key_path(new_base, key)
 		if os.path.islink(source) and os.path.isdir(source):
 			# A symlinked root is listed from its target (build_entry_map); take its metadata there too.
-			source = os.path.realpath(source)
+			source = _real_folder(source)
 		sync_directory_metadata(source, [_key_path(volume_root, key) for volume_root in volume_roots])
 	_check_payload(payload, volume_roots, full_hash, max_workers, new_base, scan)
 
@@ -11910,7 +11910,7 @@ def apply_patch_tree(volume_roots, target_root, force=False, max_workers=1, verb
 	A direct automount (autofs) the patch writes into is triggered before the scopes are planned (see _trigger_automounts); one that cannot be mounted, and an indirect map, are refused before anything changes.
 	"""
 	meta, rows, volume_roots = load_patch_volumes(volume_roots, volume_names)
-	target_root = os.path.realpath(target_root)  # once: what every look and every write below is about (_inside_root)
+	target_root = _real_folder(target_root, 'patch')  # once: what every look and every write below is about (_inside_root)
 	if store_note and meta.get('layout') == 'store':
 		example = rows[0].path if rows else ''
 		print(f"Note: this patch uses image-store layout; paths such as {example!r} are resolved under {target_root}")
@@ -14846,13 +14846,7 @@ def _as_the_kernel_reads(src):
 	named = src.rstrip(os.sep) or os.sep
 	head, name = os.path.split(named)
 	if os.pardir in src and os.pardir in named.split(os.sep) and _path_identity(os.path.abspath(named)) != _path_identity(named):
-		real = os.path.realpath(head)
-		if _identity_or_none(real) != _identity_or_none(head or os.curdir):  # (a link's text leads elsewhere, see _real_folder: then part by part)
-			real = os.sep
-			for part in os.path.join(os.getcwd(), head).split(os.sep):
-				if part not in ('', os.curdir):
-					real = os.path.dirname(real) if part == os.pardir else _real_folder(os.path.join(real, part))
-		path = os.path.abspath(os.path.join(real, name))
+		path = os.path.abspath(os.path.join(_real_folder(head or os.curdir, "'..' after a link"), name))
 	elif os.name == 'posix' and src.startswith('/'):
 		path = os.path.normpath(src)
 	else:
@@ -14882,7 +14876,7 @@ def _linked_folder(src):
 	if not os.path.islink(path):
 		return None
 	linked = _LinkedFolder(src)
-	linked.leads_to = os.path.realpath(path)
+	linked.leads_to = _real_folder(path)
 	return linked
 
 def _is_folder(src):
@@ -15165,23 +15159,20 @@ def _identity_or_none(path):
 	except OSError:
 		return None
 
-def _real_folder(path):
-	"""os.path.realpath(path), or path as it is where that names another place: /proc/PID/root and /proc/PID/cwd of a process in another mount namespace (a
-	container's files) lead into it, and what their text says is a place on this host."""
-	real = os.path.realpath(path)
-	if real == path:
+def _real_folder(path, refused=None):
+	"""os.path.realpath(path); but path as it is where it is there and that names another place: /proc/PID/root and /proc/PID/cwd of a process in another mount
+	namespace (a container's files) lead into it, and what their text says is a place on this host. refused: what hpcp does not do there, as it does not know that
+	process's links and mounts: an error."""
+	real, found = os.path.realpath(path), _identity_or_none(path)
+	if real == path or found in (None, _identity_or_none(real)):
 		return real
-	there, named = path if os.path.lexists(path) else os.path.abspath(path), real
-	while not os.path.lexists(there):  # (asked of what is there of it)
-		there, named = os.path.dirname(there), os.path.dirname(named)
-	found = _identity_or_none(there)
-	if found == _identity_or_none(named):
-		return real
-	if found and os.path.islink(path):  # (a link that lies there: followed where the names it gives lead to the same place)
-		target = os.path.join(os.path.dirname(path), os.readlink(path))
-		if _identity_or_none(target) == found:
-			return _real_folder(target)
-	return path
+	if refused:
+		raise RuntimeError(f"Invalid arguments: {path} leads into another process's root (a container's files), where hpcp takes no {refused}: "
+			"run hpcp in there, or name the folder by its path on this host; nothing is copied or removed")
+	folder, name = os.path.split(path.rstrip(os.sep))
+	path = os.path.join(folder, name)  # (the links that lie there are followed too, by the names they give, as long as those lead to the same place)
+	other = os.path.join(folder, os.readlink(path)) if os.path.islink(path) else os.path.join(_real_folder(folder), name)
+	return _real_folder(other) if other != path and _identity_or_none(other) == found else path
 
 def _inside_destinations(src_paths, dests, places):
 	"""(src_paths without the list entries that lie inside a destination and the arguments that are one, how many entries
@@ -16096,7 +16087,7 @@ def _destination_roots(dests):
 	roots = {}
 	for dest in dests:
 		listed = os.path.abspath(dest)
-		real = _real_folder(listed)
+		real = _real_folder(listed, '-rme')
 		roots[listed] = (real, _directory_identity(real), _path_identity(listed))
 	return roots
 
@@ -19239,7 +19230,7 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 						eprint(f'Destination clash: {path} failed to copy, and {why}')
 				_check_stop()
 			for src in src_paths:
-				if isinstance(src, _LinkedFolder) and os.path.realpath(src) != src.leads_to:
+				if isinstance(src, _LinkedFolder) and _real_folder(os.path.abspath(src)) != src.leads_to:
 					eprint(f'Copy failed: {src} led to {src.leads_to} when the run began, and leads elsewhere now: its copy may be of both; run again')
 			# A copy that reported errors is incomplete: removing the sources (a move) would lose what was not copied,
 			# and an unlisted source subtree would make its destination counterpart look extra.

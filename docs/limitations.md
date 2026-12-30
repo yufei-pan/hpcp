@@ -479,6 +479,14 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Revisit when:** 10.14, which is to count such a folder as whole.
 
 
+### Another process's root (`/proc/PID/root`): copies and moves only
+- **Kind:** known limitation (proposed, not approved yet).
+- **What the operator sees:** `hpcp build/ -d /proc/PID/root/srv/app/ -rme`, where PID is a process with a root or mounts of its own (a container), ends with 241, and nothing is copied or removed; so do a clean by a list and a patch (`-siff`) there, and a source with `..` after a link (`.../app/current/../f`). The same by `/proc/PID/cwd`. Way out: run hpcp in the container, or name the folder by its path on this host (a volume's). Copies, moves, removals, lists and comparisons work there, but for four things: an exclude that goes through a link there may not hold (`-e /proc/PID/root/srv/app/current/logs`), for a move too, which takes those files along: name the folder itself (`.../releases/5/logs`); `-lt` can leave a link dead, with exit code 0; a comparison can show the folder itself (`./`) as added or deleted; and a list named through a link of this host that leads there (`-fl way/LIST`, with `way -> /proc/PID/root/srv`) is written at that path of this host, over a file of that name: type `/proc/PID/root/srv/LIST`.
+- **Why:** the kernel leads such a path into the other root, but the text of `/proc/PID/root` is `/`, so every real path that hpcp makes of it is one of this host, and hpcp sees none of the mounts there. Two forms that cleaned there were built for 10.13, the second with that process's mounts read too; good files went in both.
+- **Revisit when:** somebody has to mirror into a container that has no hpcp.
+- **Approved:** not yet. The user did not ask for it.
+
+
 ### A mirror by a stored list removes in the folder that a link leads to
 - **Kind:** known limitation.
 - **What the operator sees:** `hpcp current/ -fl LIST -rme` removes what LIST does not name from the folder that `current` leads to when the run begins, whoever made that link; so in every version. Way out: name the folder by its own name (`hpcp app/releases/5/ -fl LIST -rme`).
