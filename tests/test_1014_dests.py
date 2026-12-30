@@ -4,6 +4,7 @@ import os
 
 import pytest
 
+import hpcp
 from conftest import skip_unless_apart
 from test_1006_names import names
 from test_1010x import _linked
@@ -95,6 +96,19 @@ def test_a_clean_by_a_list_removes_files_and_leaves_the_folders(tmp_path):
 	assert rc == 0 and names(tmp_path / 'd') == ['f', 'keep/'], output[-2000:]
 	rc, output = run(['t', '-fl', 'N', '-rme', '-rf'], tmp_path)  # (typed as the list was not made)
 	assert (tmp_path / 't/keep').is_dir(), output[-2000:]
+
+
+# ---- A comparison of a list: what it names behind a link is not in the destination, and a link to the destination is no entry
+
+@pytest.mark.parametrize('dest, listed, link', [('out/', 'out/d/file', ('out/d', '../q')), ('way/', 'way', ('way', 'out'))], ids=['behind-a-link', 'the-destination-itself'])
+def test_a_comparison_of_a_list_adds_nothing_that_the_copy_passes_over(tmp_path, dest, listed, link):
+	# (Rows 'A d/' and 'A d/file', or 'A .' as a link, which a list for tar takes for the whole folder: what a patch made from the list would have applied.)
+	for name in ('src/a', 'out/old', 'q/file'):
+		write(tmp_path / name, name)
+	os.symlink(link[1], str(tmp_path / link[0]))
+	rc, output = run(['-d', dest, '-dfl', 'rows'], tmp_path, stdin=('src/a\n%s\n' % listed).encode())
+	assert rc == 0, output[-2000:]
+	assert not [row.path for row in hpcp.read_changes(str(tmp_path / 'rows')) if row.op == 'A' and not row.path.startswith('src')], (tmp_path / 'rows').read_bytes()
 
 
 # ---- Several destinations: a file that cannot be written to the first goes to the next, and it is said

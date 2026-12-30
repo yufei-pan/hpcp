@@ -17438,9 +17438,11 @@ def process_compare_file_list(src_paths: list, dests, max_workers = multiprocess
 				return {_list_landing(os.path.relpath(path, there)) for _, there in places if _lies_in(there, path)}
 			for src in (src for src in src_paths if isinstance(src, _ListedSource) and src not in outside):
 				path = os.path.abspath(src)
-				for name in names_there(os.path.join(_real_folder(os.path.dirname(path)), os.path.basename(path))) or names_there(path):
-					stays.append(_ListedSource(src))
-					stays[-1].landing = name
+				# (Not by its spelling alone: what lies behind a link in the destination is not there, and the copy passes it over.)
+				for name in names_there(os.path.join(_real_folder(os.path.dirname(path)), os.path.basename(path))):
+					if name or _is_folder(src):  # (a link to the destination, listed: it is no entry of its own)
+						stays.append(_ListedSource(src))
+						stays[-1].landing = name
 			src_paths = [src for src in src_paths if not isinstance(src, _ListedSource) or src in outside]
 			if skipped:
 				print(f"Skipped {skipped} list entries inside the destination {', '.join(dests)}: a copy leaves them where they are")
