@@ -577,6 +577,29 @@ def test_a_move_takes_the_sources_of_another_process_s_root(far):
 	assert names(far / 'other') == ['rel/5/d/'] and not hpcp.ERRORS and hpcp._real_folder(str(far / 'root/rel/5') + os.sep) == str(far / 'root/rel/5')
 
 
+def test_a_folder_that_this_host_shares_with_a_container_is_taken_by_the_name_given(tmp_path, monkeypatch, reset_hpcp_globals):
+	# (docker run -v /srv:/srv -v data:/srv/app/data: by its real name the move took this host's files from below the volume, and a mirror left the volume's extras, exit code 0.)
+	_linked(tmp_path, [('root', '.')], ['srv/app/f', 'srv/app/data/g', 'build/new'])
+	there, asked = str(tmp_path / 'root/srv/app'), []
+	assert hpcp._real_folder(there) == str(tmp_path / 'srv/app')
+	monkeypatch.setattr(hpcp, '_of_other_mounts', lambda path: path.startswith(str(tmp_path / 'root')))
+	assert hpcp._real_folder(there) == there
+	assert _hpcp(str(tmp_path / 'build') + os.sep, dest_paths=[there + os.sep], remove_extra=True, remove_force=True) == 241 and names(tmp_path / 'srv/app') == ['data/g', 'f']
+	items = hpcp._items_below
+	monkeypatch.setattr(hpcp, '_items_below', lambda pairs, tops: asked.extend(top[0] for top in tops.values()) or items(pairs, tops))
+	hpcp.remove_moved_sources([there], [there + '/f', there + '/data/g'], {}, single_thread=True, remove_force=True)
+	assert asked == [there] and not (tmp_path / 'srv/app').exists()
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='/proc')
+def test_the_mounts_of_another_process_are_told_by_its_namespace(monkeypatch):
+	own = '/proc/%d/root/srv' % os.getpid()
+	assert not hpcp._of_other_mounts(own) and not hpcp._of_other_mounts('/srv') and not hpcp._of_other_mounts('/proc/self/root/srv')
+	real = hpcp._identity_or_none
+	monkeypatch.setattr(hpcp, '_identity_or_none', lambda path: (4, 1) if path == '/proc/%d/ns/mnt' % os.getpid() else real(path))
+	assert hpcp._of_other_mounts(own)
+
+
 def test_a_mirror_a_clean_a_patch_and_two_dots_after_a_link_are_refused_in_another_process_s_root(far):
 	# (Each removed or changed this host's files of the same paths, with exit code 0, and left those there.)
 	_linked(far, [('other/cur', 'app/sub'), ('cur', 'app/sub'), ('way', 'root')], [top + name for top in ('', 'other/') for name in ('app/old', 'app/sub/x', 'app/f')] + ['build/new', 'base/old'])
@@ -681,12 +704,17 @@ def test_a_file_that_waits_is_read_where_its_source_was_when_it_was_found(tmp_pa
 	assert rc == 0 and (tmp_path / 'sh' / link[6:]).read_text() == 'out/x', (rc, output[-3000:])
 
 
-def test_a_file_in_the_destination_is_copied_before_a_later_one_goes_over_it(tmp_path):
-	# (Had it waited, the copy would hold the later file's content, with exit code 0.)
-	_linked(tmp_path, [('s/0', '../new/x'), ('s/a', '../d/new/x'), ('u/t/b', '../new/x')], ['new/x', 'u/new/x'])
-	(tmp_path / 'd/d/new').mkdir(parents=True)
-	rc, output = _pooled(['s', 'u/t', '-d', 'd/', '-lt', '-j', '4'], tmp_path)
-	assert (tmp_path / 'd/d/new/x').read_text() == 'new/x', (rc, output[-3000:])
+@pytest.mark.parametrize('sources,dest,place,links,files', [(['s', 'u/t'], 'd/', 'd/d/new/x', [('s/0', '../new/x'), ('s/a', '../d/new/x'), ('u/t/b', '../new/x')], ['new/x', 'u/new/x']),
+	(['s', 'u/t'], 'way/', 'd/d/new/x', [('s/0', '../new/x'), ('s/a', '../d/new/x'), ('u/t/b', '../new/x'), ('way', 'd')], ['new/x', 'u/new/x']),
+	(['p/s', 'v/u/t'], 'o/d/', 'o/o/new/x', [('p/s/0', '../../new/x'), ('p/s/a', '../../o/new/x'), ('v/u/t/b', '../../new/x')], ['new/x', 'v/new/x'])],
+	ids=['in-the-destination', 'destination-typed-through-a-link', 'above-the-destination'])
+def test_a_file_that_waits_is_copied_before_a_later_one_goes_over_it(tmp_path, sources, dest, place, links, files):
+	# (Had it waited on, the copy would hold the later file's content, with exit code 0.)
+	(tmp_path / place).parent.mkdir(parents=True)
+	(tmp_path / 'o/d').mkdir(parents=True, exist_ok=True)
+	_linked(tmp_path, links, files)
+	rc, output = _pooled(sources + ['-d', dest, '-lt', '-j', '4'], tmp_path)
+	assert rc == 0 and (tmp_path / place).read_text() == 'new/x', (rc, output[-3000:])
 
 
 def test_two_links_that_spell_one_folder_two_ways_both_get_their_file(tmp_path):

@@ -3866,7 +3866,7 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 	# -lt: the files that wait to be copied, {the real path of each one's place: (it, its places)}. They are copied together, by a pool where that pays (bring), and before
 	# all that could meet one: a look at its place, a thing made there, a folder read or copied. So the loop finds what it would find if each were copied in its turn. (A
 	# folder never waits: what a stopped run left of one is taken as it is by the next, so no more than one may be half there.)
-	waiting = {}
+	waiting, reading = {}, set()  # (reading: which files they are read from, so that no copy goes over one of those before)
 	can_wait = link_tracking and max_workers > 1 and all(len(dests) == 1 for _, dests in order)
 	def meets(path):
 		"""Whether path leads to the place of a file that waits, or below it. (By _folded: a destination can take two names for one.)"""
@@ -3891,6 +3891,7 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 		"""Copy the files that wait."""
 		jobs = list(waiting.values())
 		waiting.clear()
+		reading.clear()
 		size = sum(get_file_size(source) for source, _ in jobs)
 		if not _pool_pays(len(jobs), size, max_workers):
 			found = [copy(*job) for job in jobs]
@@ -4035,17 +4036,19 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 									bring()
 								_tracked.update([key], filter(None, (_first_missing(os.path.dirname(destLinkedFile)) for destLinkedFile in destLinkedFiles)))
 								# (One that waits is read later, by the real name of its folder as it is now: by the name it was found by, a link made since could lead to another file. Not
-								# realpath: of /proc/PID/root that names a place of this host, _real_folder does not. One in a destination does not wait: a later copy can go over it.)
+								# realpath: of /proc/PID/root that names a place of this host, _real_folder does not. A later copy that goes over it brings it first.)
 								source = os.path.join(_real_folder(os.path.dirname(sourceLinkedFile)), os.path.basename(sourceLinkedFile))
-								new = can_wait and not (os.path.islink(sourceLinkedFile) or os.path.isdir(sourceLinkedFile) or os.path.lexists(destLinkedFiles[0])
-									or _named_root(sourceLinkedFile) or _named_root(source))
+								new = can_wait and not (os.path.islink(sourceLinkedFile) or os.path.isdir(sourceLinkedFile) or os.path.lexists(destLinkedFiles[0]))
 								if dir_records is not None:
 									dir_records += _sync_tracked(sourceLinkedFile, destLinkedFiles, exclude)
 								elif not NO_CREATE_DIR and os.path.isdir(sourceLinkedFile) and not os.path.islink(sourceLinkedFile):
 									_make_bare_directories(sourceLinkedFile, destLinkedFiles, exclude)
 								if new and waits(destLinkedFiles[0]):
 									waiting[_folded(os.path.realpath(destLinkedFiles[0]))] = source, destLinkedFiles
+									reading.add(_identity_or_none(source))
 								else:
+									if waiting and _identity_or_none(destLinkedFiles[0]) in reading:
+										bring()
 									nestedSymLinks.update(((link, tuple(at)), (link, at)) for link, at in copy(sourceLinkedFile, destLinkedFiles).items())
 							dest = next((d for d, destLinkedFile in zip(dests, destLinkedFiles) if os.path.lexists(destLinkedFile)), '')
 					# Only worth saying when the target is not already at a destination (a copy would have been tried).
@@ -15162,12 +15165,18 @@ def _identity_or_none(path):
 	except OSError:
 		return None
 
+def _of_other_mounts(path):
+	"""Whether path begins with /proc/PID of a process in another mount namespace. A folder there can be this host's own (docker run -v /srv:/srv, a service of this host),
+	with other mounts below it: by its real path a move took this host's files from below them."""
+	process = re.match(r'/proc/\d+/', path)
+	return process is not None and _identity_or_none(process.group() + 'ns/mnt') != _identity_or_none('/proc/self/ns/mnt')
+
 def _real_folder(path, refused=None):
 	"""os.path.realpath(path); but path as it is where it is there and that names another place: /proc/PID/root and /proc/PID/cwd of a process in another mount
 	namespace (a container's files) lead into it, and what their text says is a place on this host. refused: what hpcp does not do there, as it does not know that
 	process's links and mounts: an error."""
 	real, found = os.path.realpath(path), _identity_or_none(path)
-	if real == path or found in (None, _identity_or_none(real)):
+	if real == path or found is None or found == _identity_or_none(real) and not _of_other_mounts(path):
 		return real
 	if refused:
 		raise RuntimeError(f"Invalid arguments: {path} leads into another process's root (a container's files), where hpcp takes no {refused}: "
@@ -15175,7 +15184,7 @@ def _real_folder(path, refused=None):
 	folder, name = os.path.split(path.rstrip(os.sep))
 	path = os.path.join(folder, name)  # (the links that lie there are followed too, by the names they give, as long as those lead to the same place)
 	other = os.path.join(folder, os.readlink(path)) if os.path.islink(path) else os.path.join(_real_folder(folder), name)
-	return _real_folder(other) if other != path and _identity_or_none(other) == found else path
+	return _real_folder(other) if other != path and _identity_or_none(other) == found and (_of_other_mounts(other) or not _of_other_mounts(path)) else path
 
 def _inside_destinations(src_paths, dests, places):
 	"""(src_paths without the list entries that lie inside a destination and the arguments that are one, how many entries
