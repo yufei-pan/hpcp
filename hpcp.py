@@ -6635,8 +6635,10 @@ def _copied_here(src_fd, fd, made, base):
 			if e.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
 				raise
 			names = ()
-		if st.st_size > _PLAIN_BYTES or st.st_mode & 0o7000 or set(names) - {'security.selinux'}:  # (the label is there: _cp_made)
+		if st.st_size > _PLAIN_BYTES or st.st_mode & 0o7000 or set(names) - {'security.selinux'}:
 			return None
+		if names:
+			os.getxattr(fd, 'security.selinux')  # (_cp_made has given it; ENODATA where no SELinux runs: a label is an xattr like others there, cp's to copy)
 		try:
 			fcntl.ioctl(fd, _FAT_IOCTL_SET_ATTRIBUTES & ~0xffff | 0x9409, src.fileno())  # (FICLONE, _IOW(0x94, 9, int), in this machine's form)
 		except OSError:
@@ -6698,16 +6700,13 @@ def _cp_made(command, src_path, target, src_st, space, base=None, src_fd=None, p
 			os.close(opened.pop())
 		raise
 
-# The flags of a file that a rename does not move (macOS's and the BSDs' uchg, sunlnk and the like, which cp -a gives the copy).
-_HOLDS_RENAME = stat.UF_IMMUTABLE | stat.UF_APPEND | stat.SF_IMMUTABLE | stat.SF_APPEND | stat.SF_NOUNLINK
-
 def _cp_new(command, src_path, target, src_st, space, base=None, src_fd=None):
 	"""A first copy (nothing at target) of a regular source, where cp writes a held file (_held_route): made by hpcp in base
 	(the door's result for its directory) and written through cp's own descriptor (_cp_made). FileExistsError when a name
 	appeared there since the look, for the caller to look again. -lt's (NEW_BESIDE): made under a temporary name beside
-	target and renamed there once whole, as a later run takes what is there as it is; but a source with a flag that holds
-	a rename is made at its name."""
-	beside = NEW_BESIDE and not getattr(src_st, 'st_flags', 0) & _HOLDS_RENAME
+	target and renamed there once whole, as a later run takes what is there as it is. Not on macOS and the BSDs: a flag or an
+	ACL of the source, which cp -a gives the copy, can forbid its rename and its removal."""
+	beside = NEW_BESIDE and not hasattr(os, 'chflags')
 	base = os.path.dirname(target) if base is None else base
 	made_at, said = _temp_sibling(target) if beside else target, len(ERRORS)
 	try:

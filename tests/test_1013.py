@@ -1,4 +1,4 @@
-'''hpcp 10.13: a folder that a link leads to is copied by the pool, and nothing else about -lt changes.'''
+'''hpcp 10.13: a folder that a link leads to is copied by the pool, a small plain file without a cp, and nothing else about -lt changes.'''
 import contextlib
 import errno
 import os
@@ -139,6 +139,8 @@ def test_random_trees_come_out_as_with_one_worker(tmp_path, first):
 def test_named_trees_come_out_as_with_one_worker(tmp_path, links, files):
 	one, pool = _as_10_12_and_by_the_pool(tmp_path, lambda here: _linked(here, links, files + ['app/own', 'out/old']), ['app', '-d', 'out/', '-lt'])
 	assert one == pool and one[0] in (0, 162)
+	if len(files) == 5:  # (the chains of libraries: brought, not only alike)
+		assert one[0] == 0 and [(tmp_path / '-s/out/app' / ('x%d.so' % n)).read_text() for n in range(5)] == files
 
 
 # ---- -lt: a file has its name once it is whole, as the next run takes what is there as it is
@@ -157,9 +159,9 @@ if BY == "hpcp":
 	hpcp._copied_here = lambda src_fd, fd, *a: killed(hpcp.os.readlink("/proc/self/fd/%d" % src_fd), fd) or here(src_fd, fd, *a)
 else:
 	hpcp._PLAIN_BYTES, held = -1, hpcp._cp_held
-	hpcp._cp_held = lambda command, source, target, fd, *a, **k: killed(source, fd) or held(command, source, target, fd, *a, **k)'''.replace('BY', repr(by))
-	rc, output = _pooled(['app', '-d', 'out/', '-lt'], tmp_path, first='exec(%r)' % die)
-	assert rc != 0 and not (tmp_path / 'out/src/3').exists(), output[-2000:]
+	hpcp._cp_held = lambda command, source, target, fd, *a, **k: killed(source, fd) or held(command, source, target, fd, *a, **k)'''
+	rc, output = _pooled(['app', '-d', 'out/', '-lt'], tmp_path, first='exec(%r, {"hpcp": hpcp, "BY": %r})' % (die, by))
+	assert rc == -9 and not (tmp_path / 'out/src/3').exists(), output[-2000:]  # (killed by itself, at the file)
 	rc, output = _pooled(['app', '-d', 'out/', '-lt'], tmp_path)
 	assert rc == 0 and [(tmp_path / 'out/src' / str(n)).read_text() for n in range(6)] == ['src/%d' % n for n in range(6)], output[-2000:]
 
@@ -356,6 +358,23 @@ def test_a_source_without_xattrs_on_its_filesystem_is_plain(tmp_path, monkeypatc
 	assert brought(tmp_path / 's', tmp_path / 'out/f') == [] and not started and (tmp_path / 'out/f').read_bytes() == (tmp_path / 's').read_bytes()
 
 
+@pytest.mark.parametrize('kernel', ['with', 'without'])
+def test_a_label_is_cp_s_to_copy_where_no_selinux_runs(tmp_path, monkeypatch, brought, kernel):
+	# (There a new file has none, and a source keeps the one that it got when SELinux ran: an xattr like others, which cp -a gives a root run's copy.)
+	listed, get = os.listxattr, os.getxattr
+	def label(path, name, **how):
+		if name != 'security.selinux':
+			return get(path, name, **how)
+		if kernel == 'without' and os.path.realpath('/proc/self/fd/%d' % path if path.__class__ is int else path) != str(tmp_path / 's'):
+			raise OSError(errno.ENODATA, 'No data available')
+		return b'system_u:object_r:usr_t:s0'
+	_some(str(tmp_path / 's'))
+	monkeypatch.setattr(os, 'getxattr', label)
+	monkeypatch.setattr(os, 'listxattr', lambda path, **how: listed(path, **how) + ['security.selinux'])
+	started = _cps(monkeypatch)
+	assert brought(tmp_path / 's', tmp_path / 'out/f') == [] and bool(started) is (kernel == 'without'), started
+
+
 def test_a_clone_is_asked_for_by_the_kernel_s_number(tmp_path, monkeypatch, brought):
 	import fcntl
 	asked = []
@@ -366,7 +385,7 @@ def test_a_clone_is_asked_for_by_the_kernel_s_number(tmp_path, monkeypatch, brou
 	_some(str(tmp_path / 's'))
 	started = _cps(monkeypatch)
 	assert brought(tmp_path / 's', tmp_path / 'out/f') == [] and not started and (tmp_path / 'out/f').read_bytes() == b'cloned'
-	assert asked == [getattr(fcntl, 'FICLONE', asked[0])]  # (Python names it from 3.12 on)
+	assert asked == [getattr(fcntl, 'FICLONE', 0x40049409)]  # (Python names it from 3.12 on; x86's and ARM's below)
 
 
 def test_what_a_source_holds_and_co_and_a_full_disk_go_by_cp(tmp_path, monkeypatch, brought):
@@ -396,16 +415,19 @@ def test_only_a_temporary_file_that_is_there_is_warned_of(tmp_path, monkeypatch,
 
 
 @pytest.mark.skipif(not hpcp._PATH_FDS, reason='where cp writes a file that hpcp holds')
-@pytest.mark.parametrize('flags', [0, stat.UF_IMMUTABLE, stat.SF_NOUNLINK], ids=['free', 'locked', 'sunlnk'])
-def test_a_source_with_a_flag_that_holds_a_rename_is_made_at_its_name(tmp_path, monkeypatch, reset_hpcp_globals, flags):
-	# (macOS's cp -a gives the copy the flag, and a locked file cannot be renamed.)
+@pytest.mark.parametrize('flags', [False, True], ids=['none', 'chflags'])
+def test_where_files_have_flags_a_new_one_is_made_at_its_name(tmp_path, monkeypatch, reset_hpcp_globals, flags):
+	# (macOS: cp -a gives the copy its source's flags and ACL: a locked one cannot be renamed, and one with `everyone deny delete` stayed under its temporary name, exit code 0.)
+	if flags:
+		monkeypatch.setattr(os, 'chflags', os.chmod, raising=False)
+	else:
+		monkeypatch.delattr(os, 'chflags', raising=False)
 	monkeypatch.setattr(hpcp, 'NEW_BESIDE', True)
 	seen, held = [], hpcp._cp_held
 	monkeypatch.setattr(hpcp, '_cp_held', lambda command, source, target, *a, **k: seen.append(os.path.basename(target)) or held(command, source, target, *a, **k))
 	(tmp_path / 's').write_text('x')
-	st = os.lstat(str(tmp_path / 's'))
-	hpcp._cp_new(['cp', '-a'], str(tmp_path / 's'), str(tmp_path / 't'), types.SimpleNamespace(st_mode=st.st_mode, st_flags=flags), None)
-	assert (seen == ['t']) is bool(flags) and (tmp_path / 't').read_text() == 'x'
+	hpcp._cp_new(['cp', '-a'], str(tmp_path / 's'), str(tmp_path / 't'), os.lstat(str(tmp_path / 's')), None)
+	assert (seen == ['t']) is flags and (tmp_path / 't').read_text() == 'x'
 
 
 @pytest.mark.skipif(not hpcp._PATH_FDS, reason='where cp writes a file that hpcp holds')
@@ -724,9 +746,9 @@ def test_a_folder_that_this_host_shares_with_a_container_is_taken_by_the_name_gi
 def test_the_mounts_of_another_process_are_told_by_its_namespace(tmp_path, monkeypatch):
 	# (By a link of this host too: a move through `way` took this host's files from below the volume, exit code 0, and a mirror was not refused.)
 	root = '/proc/%d/root' % os.getpid()
-	_linked(tmp_path, [('way', root), ('d/up', '../way/tmp'), ('x', 'x')], [])
+	_linked(tmp_path, [('way', root), ('d/up', '../way/tmp'), ('x', 'x'), ('my/proc/7/l', 'f')], ['my/proc/7/f'])  # (a folder of one's own that is named so)
 	monkeypatch.chdir(str(tmp_path))
-	there, here = [root + '/srv', str(tmp_path / 'way/srv'), 'way', 'd/up/f'], ['/srv', '/proc/self/root/srv', 'x', 'd', 'no/f']
+	there, here = [root + '/srv', str(tmp_path / 'way/srv'), 'way', 'd/up/f'], ['/srv', '/proc/self/root/srv', 'x', 'd', 'no/f', 'my/proc/7/l']
 	assert not any(map(hpcp._of_other_mounts, there + here)) and hpcp._real_folder('way/tmp', '-rme') == os.path.realpath('/tmp')
 	real = hpcp._identity_or_none
 	monkeypatch.setattr(hpcp, '_identity_or_none', lambda path: (4, 1) if path == '/proc/%d/ns/mnt' % os.getpid() else real(path))
