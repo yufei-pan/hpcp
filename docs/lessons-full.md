@@ -798,3 +798,10 @@ entries go last, in the same commit as the change:
 - Why we had to change: of `Foo` and `foo` in such a folder one was left on a volume that folds case, whole, with exit code 0 and no word.
 - Original design was wrong because: the check stands before the copy of the sources, and what links lead to is known only after it. It came to the copy loop by its own way, and nobody asked what the first way had asked.
 - Lesson: where a second step feeds a loop, list what the first step asks before it does, and ask the same by the same function.
+
+## 2026-12-30 Whole and half are two lists
+- Changed: `-lt` brings no folder or file again that came with a folder above it, brought whole to the same place. Most runs that never ended, end.
+- Why we had to change: a link to the folder that holds the destination brings a copy of it, which holds that link again. The copy lay in a folder that the run had made on its way, so it counted as half and was copied again, one folder deeper each time, until Python, the disk or the operator gave up.
+- Original design was wrong because: a folder made on the way to one file has to be told from one that is whole, and only the first kind was asked for. That a whole folder can lie in a half one was not seen.
+- What we did not do: a stop after so many turns. It was built in several forms for 10.13, and each cut a tree that ends by itself.
+- Lesson: a mark for what is not done yet needs an end: the step that does it, or the question whether it has been done. And look for the state that makes a loop go on before you count its turns.

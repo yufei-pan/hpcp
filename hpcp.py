@@ -4005,7 +4005,8 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 						if not behind and (not dest or not _tracked.isdisjoint(_path_and_parents(destLinkedFiles[dests.index(dest)]))):
 							# we also copy the pointed file if the file doesn't exist; once (_tracked)
 							key = (sourceLinkedFile, tuple(destLinkedFiles))
-							if key not in _tracked:
+							# (Nor what came whole with a folder above it: a copy of the folder that holds the destination would be brought into itself at each turn.)
+							if _tracked.isdisjoint(zip(_path_and_parents(sourceLinkedFile), zip(*map(_path_and_parents, destLinkedFiles))) if dest else [key]):
 								_tracked.update([key], filter(None, (_first_missing(os.path.dirname(destLinkedFile)) for destLinkedFile in destLinkedFiles)))
 								if dir_records is not None:
 									dir_records += _sync_tracked(sourceLinkedFile, destLinkedFiles, exclude)

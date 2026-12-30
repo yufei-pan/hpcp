@@ -25,6 +25,18 @@ def test_a_link_that_two_sources_hold_is_there_for_both(tmp_path, sources, how):
 	assert not [name for name in names(tmp_path / 'out/app/app') if name[-1] in 'lm']  # (and at no place that nobody needs)
 
 
+# ---- -lt: links that lead back
+
+def test_a_link_to_the_folder_that_holds_the_destination_brings_it_once(tmp_path):
+	# (The copy of `out` holds the copy itself, and `up` in it leads there again: brought anew at each turn, one folder deeper, until Python or the disk gave up.)
+	_linked(tmp_path, [('s/l', '../out/t'), ('out/t/up', '../../out')], ['s/f', 'out/data', 'out/t/g'])
+	(tmp_path / 'out/new').mkdir()
+	rc, output = run(['s/', '-d', 'out/new/', '-lt'], tmp_path)
+	assert rc == 0, output[-2000:]
+	assert (tmp_path / 'out/new/l/g').read_text() == 'out/t/g' and (tmp_path / 'out/new/l/up/data').read_text() == 'out/data'
+	assert not [name for name in names(tmp_path / 'out') if name.startswith('out/out/out/')]
+
+
 # ---- -lt: Foo and foo of a linked folder, where the destination takes the two for one name
 
 @pytest.mark.parametrize('one_name, code', [(True, 213), (False, 0)], ids=['folds', 'apart'])
