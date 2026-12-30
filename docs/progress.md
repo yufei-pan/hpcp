@@ -11,7 +11,7 @@ State at 2026-12-30: v10.13 is the latest release; cas-toolbox 2026.53.2 pins 10
 
 ## Open work
 
-### hpcp 10.14 (after 10.13, released 2026-12-30; not started)
+### hpcp 10.14 (after 10.13, released 2026-12-30; being built since that day on two branches: feat/1014-small for small files without a `cp`, feat/1014-dests for the other rows but for the first half of the third, a program that runs while `-co` writes it on a Mac)
 - **A copy to two destinations of which one lies in the other** (`-d out/ -d out/r/`, sources that lie in one another, several workers) now and then lacks one file, with exit code 0, in 10.12 too (8 of 45 runs of one random tree). State: not started, first of 10.14's.
 - **Links that lead back** (a link into the folder that holds the destination; links through a link to their own folder) make a run with `-lt` go on and on, in every version: count a folder that a link brought whole as whole. A change of one line is written and tried (the main session's kept notes): 19 of 21 endless random trees end with it; 24 of 1,479 others come out otherwise, one of them without two links, so it needs its own reading. State: not started; a deferred entry comes with 10.13. From: the final review of 10.13, 2026-12-29, not asked.
 - **From the gate of 10.12** (2026-12-29, not asked): on a Mac a program that runs while hpcp writes it again in place (`-co`) can be killed by the system (once in a whole suite, not alone): see whether hpcp should write it beside and rename there; and a clean by a stored list (`-fl LIST -rme`) removes the extra files of an extra folder and leaves the empty folder, in 10.11 too, though `--help` says files and folders: which of the two is meant. State: not started.
