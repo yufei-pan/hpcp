@@ -1,5 +1,6 @@
 '''hpcp 10.13: a list, a comparison and a clean by a list say what the copy of the same words does.'''
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -314,7 +315,7 @@ def _folding(monkeypatch, alike=hpcp._folded):
 		return lexists(folder) and any(alike(other) == alike(name) for other in _entries(folder))
 	def _entries(folder):
 		way = '/' if folder.startswith('/') else '.'
-		for part in folder.strip('/').split('/'):
+		for part in [part for part in folder.split('/') if part not in ('', '.')]:
 			way = next(os.path.join(way, other) for other in os.listdir(way) if other == part or alike(other) == alike(part))
 		return os.listdir(way)
 	monkeypatch.setattr(os.path, 'lexists', lexists)
@@ -346,13 +347,72 @@ def test_a_volume_is_asked_by_the_letters_that_every_one_folds(here, monkeypatch
 	assert _cleaned('copy') == 0 and names(here / 'copy') == ['d/1', 'plain', 'readme'], hpcp.ERRORS
 
 
-def test_a_clean_on_a_volume_that_folds_nothing_asks_once_in_each_folder(here, monkeypatch):
+def test_a_clean_reads_no_folder_but_once_each_where_a_listed_name_may_be_an_extra(here, monkeypatch):
+	# (`d/README` and `d/DATA`, listed, are folders in the copy, `d/readme` and `d/data` files beside them: both names are asked of one reading of `d`, the other 50 of none.)
 	skip_unless_apart(here, ('A', 'a'))
-	_list_and_copy(here, here / 'copy', ['d/README'], ['d/readme'] + ['d/more{}'.format(number) for number in range(50)])
-	asked, real = [], os.path.lexists
-	monkeypatch.setattr(os.path, 'lexists', lambda path: asked.append(str(path)) or real(path))
-	assert _cleaned('copy') == 0 and names(here / 'copy') == ['d/1', 'plain'], hpcp.ERRORS
-	assert sum(path.startswith('copy') and os.path.basename(path).isupper() for path in asked) == 2, asked  # (EXTRA or D, and one of d)
+	_list_and_copy(here, here / 'copy', ['d/README', 'd/DATA'], ['d/readme', 'd/data'] + ['d/more{}'.format(number) for number in range(50)])
+	(here / 'copy/d/README').mkdir()
+	(here / 'copy/d/DATA').mkdir()
+	real, read = hpcp._names_in, []
+	monkeypatch.setattr(hpcp, '_names_in', lambda folder: read.append(folder) or real(folder))
+	assert _cleaned('copy') == 0 and names(here / 'copy') == ['d/1', 'd/DATA/', 'd/README/', 'plain'], hpcp.ERRORS
+	assert read == [os.path.join('copy', 'd')], read
+
+
+@pytest.mark.parametrize('listed, held, excluded, gone', [
+	(['README'], ['readme', 'good'], [], []),
+	(['README', 'k'], ['readme', 'k'], ['README'], ['readme']),
+	(['data'], ['DATA', 'data/good'], [], [])], ids=['a-folder-of-the-name', 'an-excluded-file', 'a-folder-and-a-file'])
+def test_a_clean_takes_no_name_that_lies_beside_another_in_other_letters(here, listed, held, excluded, gone):
+	# (`README` and `readme`, side by side on an ordinary volume, passed for one file that the volume folds: a wrong list then matched, and the good files went with
+	# exit code 0; or an extra stayed, unsaid. 10.12 said that the list matches nothing.)
+	skip_unless_apart(here, ('A', 'a'))
+	for name in listed:
+		write(here / 's' / name, name)
+	assert hpcp.hpcp(['s/'], target_file_list='L', single_thread=True) == 0
+	for name in held:
+		write(here / 'copy' / name, name)
+	# (Each name of the first two cases has its other case in the folder: the look asked for one of them, whichever came first.)
+	if 'good' in held:
+		(here / 'copy/README').mkdir()
+		(here / 'copy/GOOD').mkdir()
+	elif excluded:
+		write(here / 'copy/README', 'README')
+	before = names(here / 'copy')
+	rc = hpcp.hpcp(['copy/'], target_file_list='L', remove_extra=True, remove_force=True, exclude=excluded or None, single_thread=True)
+	assert rc == (0 if gone else 212) and sorted(set(before) - set(names(here / 'copy'))) == gone, (rc, hpcp.ERRORS)
+
+
+def test_a_listed_name_is_another_spelling_where_no_folder_holds_both(here):
+	held = {'.': ['copy', 'README', 'readme', 'dir'], os.path.join('.', 'dir'): ['f']}
+	spelled = lambda name, file: hpcp._another_spelling(name, file, '.', lambda folder: frozenset(held.get(folder, ())))
+	assert spelled('Dir/f', 'dir/f') and spelled('copy/x', 'Copy/x')  # (a folder, and a destination, typed otherwise than the volume names them)
+	assert not spelled('README', 'readme') and not spelled('copy/x', 'copy/x')
+	assert spelled('gone/F', 'gone/f')  # (a folder that cannot be read: the file is kept)
+
+
+def test_a_clean_keeps_what_the_list_spells_as_the_volume_where_the_destination_is_typed_otherwise(here, monkeypatch):
+	# (`Copy` for a folder that a volume that folds case names `copy`: the listed `copy/1` has each part as the volume has it, and is the `Copy/1` that the listing shows.)
+	skip_unless_apart(here, ('A', 'a'))
+	for name in ('1', 'README'):
+		write(here / 's/copy' / name, name)
+	assert hpcp.hpcp(['s/copy'], target_file_list='L', single_thread=True) == 0
+	# (Stood in by two folders: `Copy`, what a listing of the typed name shows, and `copy`, the name that the volume holds it by.)
+	for name in ('copy/1', 'copy/readme', 'Copy/1', 'Copy/readme', 'Copy/extra'):
+		write(here / name, name)
+	_folding(monkeypatch)
+	real = hpcp._names_in
+	monkeypatch.setattr(hpcp, '_names_in', lambda folder: real(folder) - {'Copy'})
+	assert hpcp.hpcp(['Copy'], target_file_list='L', remove_extra=True, remove_force=True, single_thread=True) == 0, hpcp.ERRORS
+	assert sorted(os.listdir('Copy')) == ['1', 'readme']
+
+
+def test_a_plain_name_is_folded_as_by_the_whole_way(monkeypatch):
+	# (A name in ASCII that no dot ends is lowered alone: of a million listed files a clean folds two million such names.)
+	names = [form.format(chr(code)) for code in range(1, 128) if chr(code) != os.sep for form in ('{}', 'A{}b', '{}.', 'a.{}', 'd/{}./F', 'D{}/x')]
+	short = [hpcp._folded(name) for name in names]
+	monkeypatch.setattr(hpcp, '_NOT_PLAIN', re.compile(''))  # (found in every name: the whole way for each)
+	assert short == [hpcp._folded(name) for name in names]
 
 
 @pytest.mark.root

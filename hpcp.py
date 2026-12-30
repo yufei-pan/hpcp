@@ -14412,6 +14412,23 @@ def _landings(entry_abs, by_source):
 			rel = os.path.relpath(entry_abs, src_abs)
 			yield from (os.path.join(actual_dest, rel) for actual_dest in actual_dests)
 
+def _names_in(folder):
+	"""The names that folder holds, as it lists them; none where it cannot be listed (_another_spelling then keeps the file)."""
+	try:
+		return frozenset(os.listdir(folder))
+	except OSError:
+		return frozenset()
+
+def _another_spelling(name, file, folder, names_in):
+	"""Whether name, which is there below folder, is the listed file 'file' in other letters: at the first part where the two differ, the folder does not hold
+	both. Two files side by side, 'README' and 'readme', it holds both, and two folders."""
+	for part, held in zip(name.split(os.sep), file.split(os.sep)):
+		if part != held:
+			names = names_in(folder)
+			return part not in names or held not in names
+		folder = os.path.join(folder, part)
+	return False
+
 def remove_extra_files(total_file_list, dests,max_workers,verbose,files_per_job,single_thread=False,exclude=None,parallel_file_listing=False,src_paths=None,sym_links=None,dest_image=False,keep=(),dest_roots=None,listed=None,named=None,remove_force=False,find_dirs=None,list_lines=frozenset()):
 		"""Remove files in ``dests`` that have no counterpart in ``total_file_list``. ``remove_force`` (-rf): no prompt.
 		``find_dirs`` (_extra_directories, with this run's arguments): the extra directories too are listed before the prompt; they are
@@ -14509,25 +14526,19 @@ def remove_extra_files(total_file_list, dests,max_workers,verbose,files_per_job,
 				dest_base = os.path.dirname(dest) or os.curdir
 				not_comparable = 0
 				known = dest_trimmed & src_entries
-				# (A Mac takes both of Unicode's forms of a name, and both cases, for one; its FAT and HFS+ keep a composed letter decomposed. So, as a mirror
-				# does, the volume is asked for the list's names that the listing lacks, and what it answers is that file in another spelling. Elsewhere a volume may
-				# do so too (vfat, ext4 with casefold): one name of each folder on the way to an extra file is looked for in its other case, by its ASCII letters if it has any,
-				# which all of them fold, and where none is found no more is asked.)
+				# A volume may find a file by other spellings of its name too (vfat and ext4 with casefold; a Mac takes both cases and both of Unicode's forms for one, and its FAT
+				# and HFS+ keep a composed letter decomposed), and lists it by the name it had first. So a name of the list that the listing lacks, and that an extra may be, is looked
+				# for: where the volume has it by another name than the list's, it is that file. (The list's name alone says nothing: a volume that folds nothing may hold both.)
 				other = dest_trimmed - known
-				if sys.platform != 'darwin':
-					ask = {}
-					for folder, name in {os.path.split(part) for file in other for part in _path_and_parents(file, '')}:
-						changed = os.fsdecode(os.fsencode(name).swapcase())
-						if changed != name:
-							ask[folder] = changed
-						elif name.swapcase() != name:
-							ask.setdefault(folder, name.swapcase())
-					folds = {folder for folder, name in ask.items() if os.path.lexists(os.path.join(dest_base, folder, name))}
-					other = {file for file in other if any(os.path.dirname(part) in folds for part in _path_and_parents(file, ''))} if folds else ()
 				if other:
-					missing = {_folded(file) for file in other}
-					there = {_folded(name) for name in src_entries - dest_trimmed if not name.endswith('/') and _folded(name) in missing and os.path.lexists(os.path.join(dest_base, name))}
-					known.update(file for file in other if _folded(file) in there)
+					missing = {}
+					for file in other:
+						missing.setdefault(_folded(file), []).append(file)
+					names_in = functools.lru_cache(maxsize=None)(_names_in)
+					for name in src_entries - dest_trimmed:
+						files = not name.endswith('/') and missing.get(_folded(name))
+						if files and os.path.lexists(os.path.join(dest_base, name)):
+							known.update(file for file in files if _another_spelling(name, file, dest_base, names_in))
 				if dest_trimmed and not known:
 					# As a missing list: nothing is known of what belongs here.
 					eprint(f"Remove skipped: the stored list matches nothing in {dest}: not removing extra files from it")
@@ -17682,6 +17693,8 @@ _IGNORABLE = re.compile('[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180
 
 # vfat and exFAT drop the dots that end a name: 'a.' is 'a'.
 _TRAILING_DOTS = re.compile(r'\.+(?=%s|$)' % re.escape(os.sep))
+# What _folded does more to than lower: a character past ASCII, or a dot that ends a name.
+_NOT_PLAIN = re.compile(r'[^\x00-\x7f]|\.(?=%s|$)' % re.escape(os.sep))
 
 def _folded(path):
 	"""What two paths have in common when some filesystem could read them as one: a wide net, as the filesystem itself is asked
@@ -17690,6 +17703,8 @@ def _folded(path):
 	that charset folds by its own table: there any letter, ASCII too ('i' and iso8859-9 'İ'), any byte past ASCII, and the
 	punctuation that ends a double-byte character (cp932 'а' is 84 70, 'А' 84 40), may be another's case, so each is one mark,
 	even where a few of them happen to make a UTF-8 character ('Пё' in cp1251), which its other case does not. Dotless 'ı' is 'i': a vfat with codepage 850 or 857 gives 'kız.txt' the short name 'KIZ.TXT'."""
+	if not _NOT_PLAIN.search(path):  # (almost every name: the steps below give it the same, at ten times the time)
+		return path.lower()
 	raw = os.fsencode(path)
 	try:
 		path = raw.decode('utf-8')
