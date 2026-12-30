@@ -1,4 +1,5 @@
 '''hpcp 10.14: files that went missing or landed elsewhere without a word.'''
+import errno
 import os
 
 import pytest
@@ -121,3 +122,27 @@ def test_a_file_that_a_destination_does_not_take_is_said_to_be_elsewhere(tmp_pat
 	assert output.count(b'Note: a file that could not be written to %s went to another destination' % os.fsencode(str(tmp_path / 'one'))) == 1, output[-2000:]
 	rc, output = run(['app/', '-nds', '-d', 'one/', '-d', 'two/'] + how, tmp_path)
 	assert rc == 0 and b'Note: a file' not in output, output[-2000:]
+
+
+@pytest.mark.parametrize('misses, lies', [(1, 'one'), (2, 'two')], ids=['once', 'twice'])
+@pytest.mark.parametrize('there', [False, True], ids=['new', 'rewritten'])
+def test_a_cp_that_does_not_find_its_descriptor_is_asked_once_more(tmp_path, hpcp_mod, reset_hpcp_globals, monkeypatch, capsys, misses, lies, there):
+	# (A Mac's cp, now and then, where a pool runs several. The file went to the next destination, exit code 0.)
+	monkeypatch.chdir(tmp_path)
+	_linked(tmp_path, [], ['app/f', 'one/old', 'two/old'] + ['one/f'] * there)
+	write(tmp_path / 'app/f', 'new content')
+	if hpcp_mod._held_route() is None:
+		pytest.skip('cp writes no file that hpcp holds here')
+	ask, asked = hpcp_mod.run_command_in_multicmd_with_path_check, []
+	def missing(command, **how):
+		if os.path.basename(command[0]) == 'cp':
+			asked.append(command)
+			if len(asked) <= misses:
+				hpcp_mod.ERRORS.append('Task return code error: cp: %s: %s' % (command[-1], os.strerror(errno.EBADF)))
+				raise RuntimeError(hpcp_mod.ERRORS[-1])
+		return ask(command, **how)
+	monkeypatch.setattr(hpcp_mod, 'run_command_in_multicmd_with_path_check', missing)
+	monkeypatch.setattr(hpcp_mod, '_CP_LOSES_HELD', True)
+	assert hpcp_mod.hpcp(['app/'], ['one/', 'two/'], single_thread=True) == 0, hpcp_mod.ERRORS
+	assert len(asked) == misses + 1 and asked[0] == asked[1] and (tmp_path / lies / 'f').read_text() == 'new content'
+	assert ('went to another destination' in capsys.readouterr().out) == (lies == 'two')

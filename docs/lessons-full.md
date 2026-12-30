@@ -825,3 +825,11 @@ entries go last, in the same commit as the change:
 - Why we had to change: such a file lay in the later destination though the first had room, and nothing said why but `-v`. On one test machine it happened a few times in a hundred runs, with 10.12 and 10.13, and the output held no cause.
 - Original design was wrong because: a retry that succeeds resolved the failed attempts, and its errors were dropped with them. That is right for the exit code. For the operator a disk that cannot be written is news, also when another one took the file.
 - Lesson: when a second way succeeds, count it as a success and say what the first way met, once.
+
+## 2026-12-30 A name that many processes share can be a race of the system
+- Changed: on a Mac a `cp` that says "Bad file descriptor" of the file that hpcp holds for it is asked once more, before the file goes to another destination.
+- Why we had to change: with several `-d` and a pool about one file in a thousand went to a later destination, with exit code 0. A test of random trees failed by it now and then.
+- What it is: 127 of 99,637 `cp` that four processes ran side by side, each with its own open file as `/dev/fd/40`, ended so; none of 93,744 when each process had a number of its own, none of 91,876 by the path, none of 31,799 one after the other. No hpcp took part. Plain opens of `/dev/fd/40` in six processes, over a million, never failed.
+- Original design was wrong because: `/dev/fd/N` was taken for a private name. On Linux it is one; on a Mac the processes most likely share what stands behind it (the numbers above say so; the system's code was not read).
+- What we did not do: a number of its own for each worker. It ends the race within one run, and not beside another program that uses the same number.
+- Lesson: when a call fails now and then under load, take your program away and repeat the call alone, in one process and in many. An answer from a hundred thousand calls takes a minute, and ends the search in your own code.

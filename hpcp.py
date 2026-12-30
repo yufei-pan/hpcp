@@ -6514,6 +6514,9 @@ def _held_route():
 
 # macOS's cp cuts off what it writes over only behind bytes that it has copied: from an empty source the old content stayed, with the source's time, exit code 0.
 _CP_LEAVES_OLD_OF_EMPTY = sys.platform == 'darwin'
+# Where several processes open one /dev/fd/N at once, each its own, a Mac says now and then "Bad file descriptor" of one that is open: 127 of 99,637 cps that four processes ran
+# side by side with one number for all, none of 93,744 with a number each (macOS 26, no hpcp). The numbers of a pool's workers are alike.
+_CP_LOSES_HELD = sys.platform == 'darwin'
 
 def _is_empty_source(src):
 	"""Whether src, a source's path or descriptor (_source_io), holds no byte, read where its size says so (a file of some FUSE mounts, or of /proc, says 0
@@ -6558,8 +6561,17 @@ def _cp_held(command, src_path, target, fd, fst, space, through_link, new=False,
 		command = [command[0], command[1] + 'X'] + command[2:]
 	command, src_fds = _cp_source(command, src_path, src_fd)
 	try:
-		run_command_in_multicmd_with_path_check(command + [given], quiet=True, strict=True,
-			pass_fds=((fd,) if held else _io_fds(base, given, target)) + src_fds)
+		for again in (_CP_LOSES_HELD and held is not None, False):
+			try:
+				run_command_in_multicmd_with_path_check(command + [given], quiet=True, strict=True,
+					pass_fds=((fd,) if held else _io_fds(base, given, target)) + src_fds)
+				break
+			except RuntimeError as e:
+				# (Asked once more, before the file goes to another destination.)
+				if not (again and str(e).endswith(os.strerror(errno.EBADF))):
+					raise
+				ERRORS.pop()
+				os.lseek(fd, 0, os.SEEK_SET)  # (which cp shares, _held_route)
 		if content_names:
 			# part of the copy: a name that cannot be given (an SMB share without named streams takes no resource fork) fails
 			# it, as cp -f's own copy of the xattrs failed it in 9.97, with the same cleanup below
