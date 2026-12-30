@@ -22,6 +22,7 @@ hpcp.bat available on github: simple old tk based GUI intended for basic windows
 - **Several `-d`, one in another, with sources that lie in one another** (`hpcp app/ app -d out/ -d out/app/`): a link that both sources hold is there for both. The second one took it away from the first one's place, with exit code 0.
 - **`-lt` of a folder that holds `Foo` and `foo`, onto a volume that takes both for one name** (a Mac's, vfat): 213 and `Destination clash`, as with the same two as sources; the first one stays. One was written over the other, with exit code 0.
 - **`-lt` ends where links lead back,** in most of the trees where it went on and on (a link into the folder that holds the destination, and one there that leads back): a folder that came whole is not brought again inside its own copy. What is left: [limitations](docs/limitations.md#links-that-lead-back-can-make-a-run-with--lt-go-on-and-on).
+- **A move of a source behind a link of another one, that an exclude names** (`hpcp -rm s/ s/a/lb/q -d out/ -e q`, `s/a/lb` a link to a folder), always ends with 0, and `q` stays where it is. It ended with 192 now and then, the trees the same.
 
 ## Upgrading to 10.13 from 10.12
 

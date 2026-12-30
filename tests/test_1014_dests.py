@@ -50,3 +50,14 @@ def test_two_names_of_a_linked_folder_are_a_clash_as_those_of_a_source(tmp_path,
 	assert rc == code and (b'Destination clash: ' in output) == one_name, output[-2000:]
 	assert names(tmp_path / 'out/sw') == (['Foo', 'x/g'] if one_name else ['Foo', 'foo', 'x/g'])
 	assert (tmp_path / 'out/sw/Foo').read_text() == 'sw/Foo' and os.readlink(str(tmp_path / 'out/app/all')) == '../sw'
+
+
+# ---- A move: a source behind a link of another one, that an exclude names
+
+@pytest.mark.parametrize('how', [['-s'], ['-j', '3']], ids=['serial', 'pool'])
+def test_a_source_that_an_exclude_names_stays_behind_the_link_of_another_one(tmp_path, how):
+	# (Its files were asked for through the link too, which the same move removes: 192 where that was still there, 0 where it had gone.)
+	_linked(tmp_path, [('s/a/lb', '../../far')], ['s/b/f', 'far/q/g', 'far/q/h'])
+	rc, output = run(['s/', 's/a/lb/q', '-d', 'out/', '-e', 'q', '-rm', '-rf'] + how, tmp_path)
+	assert rc == 0 and b'Removing the 2 files and links' in output, output[-2000:]
+	assert not (tmp_path / 's').exists() and names(tmp_path / 'far/q') == names(tmp_path / 'out/q') == ['g', 'h']

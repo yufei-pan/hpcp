@@ -17060,11 +17060,12 @@ def remove_moved_sources(src_paths, file_list, sym_links, single_thread=False, m
 	_directory_identity when the copy started}; a root no longer that one removes nothing (taken now when not given).
 	dests, dest_image, began_ns, dropped: where the copy went, when it began, and what a later source replaced there (_not_held); given, each file and link whose landing does not hold it
 	stays, as a 'Destination clash' (_not_held)."""
-	roots = []
+	roots, named = [], set()  # (named: those that an exclude names too, which stay)
 	for src in src_paths:
 		path = os.path.abspath(src)
 		if not os.path.lexists(path):
 			continue
+		named.add(path)
 		if exclude and is_excluded(path, exclude, os.path.isdir(path) and not os.path.islink(path)):
 			print(f'Skipping excluded path: {path}')
 			continue
@@ -17077,13 +17078,14 @@ def remove_moved_sources(src_paths, file_list, sym_links, single_thread=False, m
 	holders = {root for root in roots if os.path.isdir(root) and not os.path.islink(root)}
 	is_link = functools.lru_cache(maxsize=1 << 16)(os.path.islink)
 	def outermost_root(path):
-		found, candidate = (path if path in root_set else None), path
+		found, below, candidate = (path if path in root_set else None), False, path
 		while True:
 			parent = os.path.dirname(candidate)
 			# (A link ends the way up only above a root, which it is the way to. Below one, the removal's own walk meets it and says so: a folder that a link took
 			# the place of during the run. And nothing is asked of the folders of a source, one look each.)
-			if parent == candidate or holders and found and candidate != path and is_link(candidate):
+			if parent == candidate or holders and below and is_link(candidate):
 				return found
+			below = below or candidate in named
 			candidate = parent
 			if candidate in holders:
 				found = candidate
