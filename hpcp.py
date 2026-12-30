@@ -9492,9 +9492,6 @@ def _source_entry_map(src, exclude=None, max_workers=multiprocessing.cpu_count()
 	return entries
 
 def _lands_on_itself(src, dests):
-	# (A listed source that does is taken out of the sources before.)
-	if isinstance(src, _ListedSource):
-		return False
 	look = _identity_or_none if os.path.isdir(src) else _path_identity  # (a file or a link is copied as itself, a dangling one too)
 	own = look(src)
 	return own is not None and any(look(_source_dest(src, dest)) == own for dest in dests)  # (None: it is gone by now)
@@ -9503,7 +9500,7 @@ def _merged_entries(parts, dests, exclude, **listing):
 	"""{name: path} of parts, [(source, {name: path} of what it holds)], as the copy of these sources puts them into one tree: a later folder's file takes the place of an
 	earlier one's. Where a source that is a file or a link itself meets another one's name, or a file a folder's, the copy's code says which stays, and says the clash (213)."""
 	# (What a source holds where it lands, the destination itself named beside others, stays only where no other source brings the name: it is merged first.)
-	in_turn = sorted(parts, key=lambda part: not _lands_on_itself(part[0], dests)) if len(parts) > 1 else parts
+	in_turn = sorted(parts, key=lambda part: isinstance(part[0], _ListedSource) or not _lands_on_itself(part[0], dests)) if len(parts) > 1 else parts
 	merged = {}
 	for _, entries in in_turn:
 		merged.update(entries)
@@ -17363,7 +17360,7 @@ def process_compare_file_list(src_paths: list, dests, max_workers = multiprocess
 			outside, skipped = _inside_destinations([src for src in src_paths if isinstance(src, _ListedSource)], dests, _AsSpelled())[:2]
 			outside = set(outside)
 			# (What it names where it is, 'hpcp -sfl list -d .', stays there, and is not deleted.)
-			stays = [src for src in src_paths if isinstance(src, _ListedSource) and src not in outside and any(_source_dest(src, dest) == os.path.abspath(src) for dest in dests)]
+			stays = [src for src in src_paths if isinstance(src, _ListedSource) and src not in outside and _lands_on_itself(src, dests)]
 			src_paths = [src for src in src_paths if not isinstance(src, _ListedSource) or src in outside]
 			if skipped:
 				print(f"Skipped {skipped} list entries inside the destination {', '.join(dests)}: a copy leaves them where they are")
