@@ -17,6 +17,23 @@ Block-image functionality is in **beta**. Only available on Linux. Possible use 
 
 hpcp.bat available on github: simple old tk based GUI intended for basic windows functionality.
 
+## Upgrading to 10.14 from 10.13
+
+**Small files are copied several times faster, on Linux with GNU `cp`:** hpcp writes a plain file of up to 1 MiB on its own, from every kind of source and over an older copy too, without starting a `cp` for it, as 10.13 did only for what `-lt` brings. The copy is what `cp -a` makes, and what a killed run leaves cut, the next run writes again. `cp` still copies a larger file, and one with an xattr, an ACL, a set-ID or sticky bit, or holes.
+
+| In memory, 32 cores under load | 10.13 | 10.14 |
+|---|---|---|
+| 20,000 files of 4 KiB | 3.1 s | 0.8 s |
+| the same with `-s` | 19 s | 1.2 s |
+| the same over older copies | 1.3 s | 0.4 s |
+| 200,000 files of 1 KiB | 15 s | 2.9 s |
+
+What a script can notice:
+- **A `cp` of your own (`CP_PATH`)** is not started for these files, and `-ctl`, a limit for commands, does not count for them.
+- **Within one XFS or btrfs** a small file shares its source's blocks, as with `cp` 9; an older `cp` wrote it anew.
+- **From NFSv4 or Lustre onto another filesystem** small files gain too: the xattr that each file has there (`system.nfs4_acl`, `lustre.lov`) is one that `cp` leaves out as well. From one NFSv4 or Lustre folder to another, and where an NFSv4 ACL says more than a mode, `cp` copies as before.
+- **Where each file takes long** (a network, a slow disk) the workers end closer together: 20,000 files of 10 ms each take 7.1 s, before 9.2.
+
 ## Upgrading to 10.13 from 10.12
 
 **If you ran a mirror (`-rme`), a clean by a list or a patch (`-siff`) into another process's root (`/proc/PID/root/...`, `/proc/PID/cwd/...`, a container's files; typed so, or through a link that leads there), check the host:** up to 10.12 each removed or changed what lies at the same path of the host that ran it, not in the container, with exit code 0; so did a move or a removal of such a path with `..` after a link. 10.13 refuses all of these (241, nothing is copied or removed): run hpcp in the container, or name the folder by its path on the host. A mirror or a clean listed what it took under `Files in dest but not in src`: look for those paths on the host, without `/proc/PID/root` in front, and restore what is missing from a backup. Copies and moves work there; one of a folder between a path of the host and the same path of a container (`hpcp /srv/app/ -d /proc/PID/root/srv/app/`) copied nothing until now: exit code 0 where every file was there already, else 213.
