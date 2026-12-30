@@ -1,5 +1,8 @@
 '''hpcp 10.13: a list, a comparison and a clean by a list say what the copy of the same words does.'''
 import os
+import shutil
+import subprocess
+import sys
 
 import pytest
 
@@ -276,3 +279,99 @@ def test_a_list_without_hashes_says_nothing_of_their_kind(here, capfd):
 	write(here / 's/f')
 	assert hpcp.hpcp(['s/'], target_file_list='L', single_thread=True, hash_size=0) == 0
 	assert _compared(['s/'], target_file_list='L') == [] and 'alone: the hashes' not in capfd.readouterr().out
+
+
+# ---- a clean by a stored list on a volume that folds case
+
+def _list_and_copy(here, copy, listed, held):
+	'''A list of names, and copy with the same files as the volume names them, an extra one beside them.'''
+	for name in listed + ['plain', 'd/1']:
+		write(here / 's' / name, name)
+	assert hpcp.hpcp(['s/'], target_file_list='L', single_thread=True) == 0
+	for name in held + ['plain', 'd/1', 'extra', 'd/2']:
+		write(copy / name, name)
+
+
+def _cleaned(copy):
+	return hpcp.hpcp([str(copy) + os.sep], target_file_list='L', remove_extra=True, remove_force=True, single_thread=True)
+
+
+def _folding(monkeypatch, alike=hpcp._folded):
+	'''A volume that finds each name by every one that alike makes the same of (as for the Mac: test_1012).'''
+	real, asked = os.path.lexists, []
+	def lexists(path):
+		asked.append(str(path))
+		folder, name = os.path.split(str(path))
+		if real(path) or not folder or folder == os.sep:
+			return real(path)
+		return lexists(folder) and any(alike(other) == alike(name) for other in _entries(folder))
+	def _entries(folder):
+		way = '/' if folder.startswith('/') else '.'
+		for part in folder.strip('/').split('/'):
+			way = next(os.path.join(way, other) for other in os.listdir(way) if other == part or alike(other) == alike(part))
+		return os.listdir(way)
+	monkeypatch.setattr(os.path, 'lexists', lexists)
+	return asked
+
+
+def _ascii(name):
+	return ''.join(letter.lower() if letter < '\x80' else letter for letter in name)
+
+
+@pytest.mark.parametrize('platform', ['linux', 'darwin'])
+@pytest.mark.parametrize('listed, held, alike', [('d/README', 'd/readme', hpcp._folded), ('D/f', 'd/f', hpcp._folded), ('caf\u00c9', 'caf\u00e9', hpcp._folded), ('\u0416', '\u0436', hpcp._folded),
+	('\u0416/\u0416.TXT', '\u0416/\u0416.txt', _ascii)], ids=['file', 'folder', 'letter', 'no-ascii', 'ascii-alone'])
+def test_a_clean_keeps_a_file_that_the_volume_names_in_another_case(here, monkeypatch, platform, listed, held, alike):
+	# (vfat, and ext4 with casefold: a file that was there keeps its case, and the clean by the source's list took it for extra, with exit code 0.)
+	skip_unless_apart(here, ('A', 'a'))
+	_list_and_copy(here, here / 'copy', [listed], [held])
+	_folding(monkeypatch, alike)
+	monkeypatch.setattr(hpcp.sys, 'platform', platform)
+	assert _cleaned('copy') == 0 and names(here / 'copy') == sorted([held, 'plain', 'd/1']), hpcp.ERRORS
+
+
+def test_a_volume_is_asked_by_the_letters_that_every_one_folds(here, monkeypatch):
+	# (vfat folds ASCII, and other letters only where the charset of its mount has them.)
+	skip_unless_apart(here, ('A', 'a'))
+	extra = [chr(0x430 + number) for number in range(12)]
+	_list_and_copy(here, here / 'copy', ['README'], ['readme'] + extra)
+	_folding(monkeypatch, _ascii)
+	assert _cleaned('copy') == 0 and names(here / 'copy') == ['d/1', 'plain', 'readme'], hpcp.ERRORS
+
+
+def test_a_clean_on_a_volume_that_folds_nothing_asks_once_in_each_folder(here, monkeypatch):
+	skip_unless_apart(here, ('A', 'a'))
+	_list_and_copy(here, here / 'copy', ['d/README'], ['d/readme'] + ['d/more{}'.format(number) for number in range(50)])
+	asked, real = [], os.path.lexists
+	monkeypatch.setattr(os.path, 'lexists', lambda path: asked.append(str(path)) or real(path))
+	assert _cleaned('copy') == 0 and names(here / 'copy') == ['d/1', 'plain'], hpcp.ERRORS
+	assert sum(path.startswith('copy') and os.path.basename(path).isupper() for path in asked) == 2, asked  # (EXTRA or D, and one of d)
+
+
+@pytest.mark.root
+@pytest.mark.loop
+@pytest.mark.skipif(not sys.platform.startswith('linux') or os.geteuid() != 0, reason='needs root to mount an image (a VM)')
+@pytest.mark.parametrize('kind, options', [('vfat', []), ('ext4', ['-O', 'casefold'])])
+def test_a_clean_keeps_a_file_in_another_case_on_a_volume_that_folds_it(here, kind, options):
+	mkfs = shutil.which('mkfs.' + kind) or shutil.which('/usr/sbin/mkfs.' + kind) or shutil.which('/sbin/mkfs.' + kind)
+	if not mkfs:
+		pytest.skip('needs mkfs.' + kind)
+	write(here / 'image', b'')
+	os.truncate('image', 32 << 20)
+	if subprocess.run([mkfs] + options + ['image'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT).returncode:
+		pytest.skip('mkfs.{} refused'.format(kind))
+	(here / 'volume').mkdir()
+	if subprocess.run(['mount', '-o', 'loop', 'image', 'volume'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT).returncode:
+		pytest.skip('this kernel does not mount it')
+	try:
+		copy = here / 'volume/copy'
+		copy.mkdir()
+		if kind == 'ext4' and subprocess.run(['chattr', '+F', str(copy)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT).returncode:
+			pytest.skip('chattr +F refused')
+		listed, held = ['d/README', 'D2/f'], ['d/readme', 'd2/f']
+		if kind == 'ext4':  # (vfat takes other letters by the charset of its mount)
+			listed, held = listed + ['caf\u00c9'], held + ['caf\u00e9']
+		_list_and_copy(here, copy, listed, held)
+		assert _cleaned(copy) == 0 and names(copy) == sorted(held + ['plain', 'd/1']), hpcp.ERRORS
+	finally:
+		subprocess.run(['umount', 'volume'])

@@ -14504,11 +14504,24 @@ def remove_extra_files(total_file_list, dests,max_workers,verbose,files_per_job,
 				not_comparable = 0
 				known = dest_trimmed & src_entries
 				# (A Mac takes both of Unicode's forms of a name, and both cases, for one; its FAT and HFS+ keep a composed letter decomposed. So, as a mirror
-				# does, the volume is asked for the list's names that the listing lacks, and what it answers is that file in another spelling.)
-				if sys.platform == 'darwin' and known != dest_trimmed:
-					missing = {_folded(file) for file in dest_trimmed - known}
+				# does, the volume is asked for the list's names that the listing lacks, and what it answers is that file in another spelling. Elsewhere a volume may
+				# do so too (vfat, ext4 with casefold): one name of each folder on the way to an extra file is looked for in its other case, by its ASCII letters if it has any,
+				# which all of them fold, and where none is found no more is asked.)
+				other = dest_trimmed - known
+				if sys.platform != 'darwin':
+					ask = {}
+					for folder, name in {os.path.split(part) for file in other for part in _path_and_parents(file, '')}:
+						changed = os.fsdecode(os.fsencode(name).swapcase())
+						if changed != name:
+							ask[folder] = changed
+						elif name.swapcase() != name:
+							ask.setdefault(folder, name.swapcase())
+					folds = {folder for folder, name in ask.items() if os.path.lexists(os.path.join(dest_base, folder, name))}
+					other = {file for file in other if any(os.path.dirname(part) in folds for part in _path_and_parents(file, ''))} if folds else ()
+				if other:
+					missing = {_folded(file) for file in other}
 					there = {_folded(name) for name in src_entries - dest_trimmed if not name.endswith('/') and _folded(name) in missing and os.path.lexists(os.path.join(dest_base, name))}
-					known.update(file for file in dest_trimmed - known if _folded(file) in there)
+					known.update(file for file in other if _folded(file) in there)
 				if dest_trimmed and not known:
 					# As a missing list: nothing is known of what belongs here.
 					eprint(f"Remove skipped: the stored list matches nothing in {dest}: not removing extra files from it")
