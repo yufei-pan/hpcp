@@ -1,9 +1,11 @@
 '''hpcp 10.13: a folder that a link leads to is copied by the pool, and nothing else about -lt changes.'''
+import contextlib
 import errno
 import os
 import re
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import types
@@ -142,16 +144,20 @@ def test_named_trees_come_out_as_with_one_worker(tmp_path, links, files):
 # ---- -lt: a file has its name once it is whole, as the next run takes what is there as it is
 
 @pytest.mark.skipif(not hpcp._PATH_FDS, reason='where cp writes a file that hpcp holds')
-def test_a_killed_copy_of_what_a_link_leads_to_leaves_no_half_file(tmp_path):
+@pytest.mark.parametrize('by', ['cp', 'hpcp'])
+def test_a_killed_copy_of_what_a_link_leads_to_leaves_no_half_file(tmp_path, by):
 	# (SIGKILL to the process that writes it: the file was half there under its name, and the next run took it as it was, with exit code 0.)
 	_linked(tmp_path, [('app/%d' % n, '../src/%d' % n) for n in range(6)], ['src/%d' % n for n in range(6)] + ['app/own'])
-	die = '''held = hpcp._cp_held
-def killed(command, source, target, fd, *a, **k):
+	die = '''def killed(source, fd):
 	if hpcp.os.path.basename(source) == "3":
 		hpcp.os.write(fd, b"half")
 		hpcp.os.kill(hpcp.os.getpid(), 9)
-	return held(command, source, target, fd, *a, **k)
-hpcp._cp_held = killed'''
+if BY == "hpcp":
+	here = hpcp._copied_here
+	hpcp._copied_here = lambda src_fd, fd, *a: killed(hpcp.os.readlink("/proc/self/fd/%d" % src_fd), fd) or here(src_fd, fd, *a)
+else:
+	hpcp._PLAIN_BYTES, held = -1, hpcp._cp_held
+	hpcp._cp_held = lambda command, source, target, fd, *a, **k: killed(source, fd) or held(command, source, target, fd, *a, **k)'''.replace('BY', repr(by))
 	rc, output = _pooled(['app', '-d', 'out/', '-lt'], tmp_path, first='exec(%r)' % die)
 	assert rc != 0 and not (tmp_path / 'out/src/3').exists(), output[-2000:]
 	rc, output = _pooled(['app', '-d', 'out/', '-lt'], tmp_path)
@@ -194,7 +200,7 @@ def slow(command, source, target, fd, *a, **k):
 	os.pwrite(fd, text[32:], 32)
 	return len(text)
 hpcp._cp_held = slow
-hpcp._POOL_FROM = 0
+hpcp._POOL_FROM, hpcp._PLAIN_BYTES = 0, -1
 hpcp.multiprocessing.set_start_method("fork", force=True)'''
 	rc, output = _pooled(['app', '-d', 'out/', '-lt', '-j', '4'], tmp_path, first='exec(%r, {"hpcp": hpcp, "HERE": %r})' % (both, str(tmp_path)))
 	assert rc == 0 and b'MET' in output and (tmp_path / 'out/sw/Foo').read_text() in ('A' * 64, 'B' * 64), output[-2000:]
@@ -215,7 +221,7 @@ if WHAT == "make":
 		return create(base, name, *a)
 	hpcp._create = made
 elif WHAT == "cp":
-	run = hpcp.run_command_in_multicmd_with_path_check
+	hpcp._PLAIN_BYTES, run = -1, hpcp.run_command_in_multicmd_with_path_check
 	def ran(command, *a, **k):
 		if command[0].endswith("cp"):
 			text = "cp: error writing '%s': No space left on device" % command[-1]
@@ -224,6 +230,7 @@ elif WHAT == "cp":
 		return run(command, *a, **k)
 	hpcp.run_command_in_multicmd_with_path_check = ran
 elif WHAT == "nameless":
+	hpcp._PLAIN_BYTES = -1
 	def held(*a, **k):
 		raise OSError(errno.EDQUOT, "Disk quota exceeded")  # (as fstat, fchmod or close raise it: of no name)
 	hpcp._cp_held = held
@@ -237,6 +244,142 @@ else:
 	rc, output = _pooled(['app', '-d', 'out/', '-lt', '-s'], tmp_path, first='exec(%r, {"hpcp": hpcp, "WHAT": %r})' % (fail, what))
 	assert rc != 0 and b'.hpcp_tmp_' not in output and str(tmp_path / 'out/src/a').encode() in output and b': None' not in output, output[-3000:]
 	assert names(tmp_path / 'out/src') == ['src/'] or not (tmp_path / 'out/src/a').exists(), output[-2000:]
+
+
+# ---- -lt: a small plain file is copied without a cp, and comes out as by cp
+
+def _acl(*entries):
+	return struct.pack('<I', 2) + b''.join(struct.pack('<HHI', tag, bits, who) for tag, bits, who in entries)
+
+
+def _some(path, size=5000):
+	with open(path, 'wb') as f:
+		f.write((b'%09d\n' % size) * (size // 10 + 1))
+		f.truncate(size)
+
+
+NOBODY = 0xffffffff
+KINDS = {  # {name: (what makes it, whether cp has to copy it)}
+	'plain': (_some, False), 'empty': (lambda p: _some(p, 0), False), 'large': (lambda p: _some(p, 1 << 20), False), 'larger': (lambda p: _some(p, (1 << 20) + 1), True),
+	'read-only': (lambda p: _some(p) or os.chmod(p, 0o444), False), 'program': (lambda p: _some(p) or os.chmod(p, 0o755), False), 'set-ID': (lambda p: _some(p) or os.chmod(p, 0o4755), True),
+	'sticky': (lambda p: _some(p) or os.chmod(p, 0o1755), True), 'holes': (lambda p: _some(p) or os.truncate(p, 400000), True), 'xattr': (lambda p: _some(p) or os.setxattr(p, 'user.x', b'1'), True),
+	'acl': (lambda p: _some(p) or os.setxattr(p, 'system.posix_acl_access', _acl((1, 6, NOBODY), (2, 4, 12345), (4, 4, NOBODY), (16, 4, NOBODY), (32, 0, NOBODY))), True),
+	# (root alone can make these)
+	'another-s': (lambda p: _some(p) or os.chown(p, 1000, 1001), False), 'another-s-read-only': (lambda p: _some(p) or os.chown(p, 1000, 1001) or os.chmod(p, 0o400), False),
+	'capability': (lambda p: _some(p) or os.setxattr(p, 'security.capability', struct.pack('<IIIII', 0x02000001, 1 << 10, 0, 0, 0)), True)}
+
+
+def _told(path):
+	st = os.lstat(str(path))
+	xattrs = {name: os.getxattr(str(path), name) for name in os.listxattr(str(path))}
+	return st.st_mode, st.st_uid, st.st_gid, st.st_size, st.st_atime_ns, st.st_mtime_ns, xattrs, path.read_bytes()
+
+
+def _cps(monkeypatch):
+	'''The commands of the cps that are started from here on.'''
+	started, run_command = [], hpcp.run_command_in_multicmd_with_path_check
+	monkeypatch.setattr(hpcp, 'run_command_in_multicmd_with_path_check', lambda command, *a, **k: started.append(command) or run_command(command, *a, **k))
+	return started
+
+
+@pytest.fixture
+def brought(tmp_path, monkeypatch, reset_hpcp_globals):
+	'''Copies a file as -lt does what a link leads to: brought(source, place) says its errors.'''
+	if not hpcp._PATH_FDS or hpcp._held_route() != 'c':
+		pytest.skip('where cp writes a file that hpcp holds, and empties it first')
+	monkeypatch.setattr(hpcp, 'NEW_BESIDE', True)
+	(tmp_path / 'out').mkdir()
+	return lambda source, place: hpcp.copy_file(str(source), [str(place)]) and list(hpcp.ERRORS)
+
+
+@pytest.mark.parametrize('kind', sorted(KINDS))
+def test_a_small_plain_file_comes_out_as_by_cp_without_one(tmp_path, monkeypatch, brought, kind):
+	make, by_cp = KINDS[kind]
+	source = tmp_path / 's'
+	try:
+		make(str(source))
+	except OSError as e:
+		pytest.skip('no such file here: %s' % e)
+	with contextlib.suppress(OSError):  # (the harder place for a plain copy: a folder with a default ACL)
+		os.setxattr(str(tmp_path / 'out'), 'system.posix_acl_default', _acl((1, 7, NOBODY), (2, 7, 12345), (4, 7, NOBODY), (16, 7, NOBODY), (32, 0, NOBODY)))
+	when = (1111111111123456789, 1222222222987654321)
+	os.utime(str(source), ns=when)
+	subprocess.check_call(['cp', '-a', '--sparse=always' if kind == 'holes' else '--sparse=auto', str(source), str(tmp_path / 'by-cp')])
+	os.utime(str(source), ns=when)  # (cp has read it)
+	started = _cps(monkeypatch)
+	assert brought(source, tmp_path / 'out/f') == [] and bool(started) is by_cp, started
+	assert _told(tmp_path / 'out/f') == _told(tmp_path / 'by-cp') and os.listdir(str(tmp_path / 'out')) == ['f']
+
+
+@pytest.mark.parametrize('what', ['shrinks', 'grows', 'part', 'full', 'close', 'owner', 'names'])
+def test_a_plain_file_that_hpcp_cannot_copy_itself_is_copied_by_cp(tmp_path, monkeypatch, brought, what):
+	import fcntl
+	source, once, done = tmp_path / 's', [], types.SimpleNamespace(write=os.write, dup=os.dup, listxattr=os.listxattr)
+	_some(str(source), 5000)
+	def failing(name, instead):
+		def called(*a, **k):
+			if name != 'dup' and once or sys._getframe(1).f_code.co_name != '_copied_here':
+				return getattr(done, name)(*a, **k)
+			once.append(1)
+			return instead(*a, **k)
+		monkeypatch.setattr(os, name, called)
+	def fails(code):
+		def instead(*a, **k):
+			raise OSError(code, os.strerror(code))
+		return instead
+	monkeypatch.setattr(fcntl, 'ioctl', fails(errno.EOPNOTSUPP))  # (no clone: what is at stake is the data)
+	if what in ('shrinks', 'grows'):  # (between the look at its size and the read)
+		failing('listxattr', lambda path: _some(str(source), 100 if what == 'shrinks' else 60000) or [])
+	elif what == 'part':
+		failing('write', lambda fd, data: done.write(fd, data[:1000]))
+	elif what == 'full':
+		failing('write', fails(errno.ENOSPC))
+	elif what == 'close':
+		failing('dup', fails(errno.EDQUOT))
+	elif what == 'names':
+		failing('listxattr', fails(errno.EIO))
+	else:
+		monkeypatch.setattr(hpcp, '_chown_like_cp', fails(errno.EIO))
+		here = hpcp._copied_here
+		monkeypatch.setattr(hpcp, '_copied_here', lambda src_fd, fd, made, base: once.append(1) or here(src_fd, fd, types.SimpleNamespace(st_uid=made.st_uid + 1, st_gid=made.st_gid), base))
+	started = _cps(monkeypatch)
+	assert brought(source, tmp_path / 'out/f') == [] and once and len(started) == 1, started
+	assert (tmp_path / 'out/f').read_bytes() == source.read_bytes() and os.stat(str(tmp_path / 'out/f')).st_mtime_ns == os.stat(str(source)).st_mtime_ns
+
+
+def test_a_source_without_xattrs_on_its_filesystem_is_plain(tmp_path, monkeypatch, brought):
+	def none(path, *a, **k):
+		raise OSError(errno.ENOTSUP, 'Operation not supported')
+	_some(str(tmp_path / 's'))
+	monkeypatch.setattr(os, 'listxattr', none)
+	started = _cps(monkeypatch)
+	assert brought(tmp_path / 's', tmp_path / 'out/f') == [] and not started and (tmp_path / 'out/f').read_bytes() == (tmp_path / 's').read_bytes()
+
+
+def test_a_clone_is_asked_for_by_the_kernel_s_number(tmp_path, monkeypatch, brought):
+	import fcntl
+	asked = []
+	def cloned(fd, number, source):
+		asked.append(number)
+		os.write(fd, b'cloned')
+	monkeypatch.setattr(fcntl, 'ioctl', cloned)
+	_some(str(tmp_path / 's'))
+	started = _cps(monkeypatch)
+	assert brought(tmp_path / 's', tmp_path / 'out/f') == [] and not started and (tmp_path / 'out/f').read_bytes() == b'cloned'
+	assert asked == [getattr(fcntl, 'FICLONE', asked[0])]  # (Python names it from 3.12 on)
+
+
+def test_what_a_source_holds_and_co_and_a_full_disk_go_by_cp(tmp_path, monkeypatch, brought):
+	_some(str(tmp_path / 's'))
+	started = _cps(monkeypatch)
+	monkeypatch.setattr(hpcp, 'NEW_BESIDE', False)
+	assert brought(tmp_path / 's', tmp_path / 'out/f') == [] and len(started) == 1
+	monkeypatch.setattr(hpcp, 'NEW_BESIDE', True)
+	monkeypatch.setattr(hpcp, 'CONTENT_ONLY', True)
+	assert brought(tmp_path / 's', tmp_path / 'out/g') == [] and len(started) == 2
+	monkeypatch.setattr(hpcp, 'CONTENT_ONLY', False)
+	monkeypatch.setattr(hpcp, 'get_free_space_bytes', lambda path: 100)
+	assert [error for error in brought(tmp_path / 's', tmp_path / 'out/h') if not error.startswith('Space warning:')] == [] and len(started) == 3  # (short of room: warned of first, then cp's to try)
 
 
 def test_only_a_temporary_file_that_is_there_is_warned_of(tmp_path, monkeypatch, capsys):

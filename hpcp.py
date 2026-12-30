@@ -389,7 +389,7 @@ MAKE_HOLES = False  # -S: cp makes a hole of every long run of zeros in every fi
 # True in a move (-rm with a destination): a copy is on disk before it is reported copied (_sync_landing), so no source goes
 # while its copy may be only in memory.
 SYNC_COPIES = False
-NEW_BESIDE = False  # -lt's copies: a new file takes its name once it is whole, as a later run takes what is there as it is (_cp_new)
+NEW_BESIDE = False  # -lt's copies: a new file takes its name once it is whole, as a later run takes what is there as it is (_cp_new); a small plain one is copied without a cp (_copied_here)
 MIRROR_FS_PARAMS = True
 ERRORS = []
 
@@ -3832,7 +3832,8 @@ def _excluded_on_the_way(link, exclude):
 
 # -lt: a linked folder with more files than this, or with two and more that hold more bytes than this, is copied by a pool. That starts in about 23 ms: 64 cps of small files
 # take three times as long, and 64 MiB is what one cp copies in that time at 3 GB/s, from memory to memory (measured: 40 MiB in 10 to 11 ms); no single disk or network is faster.
-# (Where cp clones, on a filesystem that shares blocks, the pool costs those ms and gives nothing.)
+# (Small plain files need no cp, _copied_here: where the storage answers at once a pool gains nothing up to some 250 of them, and costs those ms a folder, as where cp clones. Where
+# each look at a file takes a millisecond or more, it pays from a few on.)
 _POOL_FROM = 64
 _POOL_BYTES = 64 * 1024 * 1024
 
@@ -6617,11 +6618,45 @@ def _drop_inherited_acl(fd):
 	with contextlib.suppress(OSError, AttributeError):
 		os.removexattr(fd, 'system.posix_acl_access')
 
+# -lt: up to this size hpcp copies a plain file itself (_copied_here), with one read and one write. A copy by cp took 0.86 ms there (0.53 of 4 KiB), by hpcp 0.22 (0.03), from
+# memory to memory; at 16 MiB cp takes a quarter longer.
+_PLAIN_BYTES = 1 << 20
+
+def _copied_here(src_fd, fd, made, base):
+	"""-lt: copy the regular file that src_fd holds into fd, the empty file in base that hpcp just made for it (made: its fstat), as cp -a does and without the start of one, which
+	takes longer than all the rest: a clone where the filesystem makes one, else the data; owner, times and mode. Returns the room it takes. None where the file is large or has
+	more to it (an xattr, an ACL, a set-ID or sticky bit), where it changes as it is read, and where anything fails: cp then writes fd anew, and says what is wrong."""
+	with contextlib.suppress(OSError), open(_HELD_NAME % src_fd, 'rb', 0) as src:
+		import fcntl
+		st = os.fstat(src_fd)
+		try:
+			names = _with_acls(os.listxattr(src.fileno()), src.fileno(), st.st_dev)
+		except OSError as e:
+			if e.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
+				raise
+			names = ()
+		if st.st_size > _PLAIN_BYTES or st.st_mode & 0o7000 or set(names) - {'security.selinux'}:  # (the label is there: _cp_made)
+			return None
+		try:
+			fcntl.ioctl(fd, _FAT_IOCTL_SET_ATTRIBUTES & ~0xffff | 0x9409, src.fileno())  # (FICLONE, _IOW(0x94, 9, int), in this machine's form)
+		except OSError:
+			data = src.read(st.st_size + 1)
+			if len(data) != st.st_size or os.write(fd, data) != len(data):
+				return None
+		os.close(os.dup(fd))  # (a network filesystem says at a close what it could not write)
+		if (made.st_uid, made.st_gid) != (st.st_uid, st.st_gid):
+			_chown_like_cp(fd, st, base)
+		os.utime(fd, ns=(st.st_atime_ns, st.st_mtime_ns))
+		os.fchmod(fd, stat.S_IMODE(st.st_mode))  # (last: cp could not write a read-only one)
+		return os.fstat(fd).st_blocks * 512
+	return None
+
 def _cp_made(command, src_path, target, src_st, space, base=None, src_fd=None, private=False):
 	"""cp src_path, a regular file, into target, a new file hpcp makes for it (O_EXCL: never through a link put at the name;
 	FileExistsError when a name is there) and cp writes through its own descriptor (_cp_held): (that descriptor, still open
 	for the caller to close, the made file's fstat, the size). A failure removes the made file while its name still leads to
 	it.
+	(-lt: hpcp copies a small plain file itself, _copied_here.)
 	A plain run gives the new file the source's SELinux label (_label_like) before cp writes it, and takes off the ACL entries
 	its directory gave it (_drop_inherited_acl); cp -a gives it the owner once it has written: given first, the data would be
 	charged to the owner while it is written (XFS enforces an owner's or a group's quota on a root write, not on root's
@@ -6644,7 +6679,11 @@ def _cp_made(command, src_path, target, src_st, space, base=None, src_fd=None, p
 		narrow = not made.st_mode & stat.S_IWUSR
 		if narrow:
 			os.fchmod(fd, stat.S_IMODE(made.st_mode) | stat.S_IWUSR)
-		size = _cp_held(command, src_path, target, fd, made, space, False, new=True, base=base, src_fd=src_fd)
+		size = None
+		if NEW_BESIDE and command == ['cp', '-af'] and space is None and src_fd is not None and _held_route() == 'c':  # ('c': cp empties fd first)
+			size = _copied_here(src_fd, fd, made, base)
+		if size is None:
+			size = _cp_held(command, src_path, target, fd, made, space, False, new=True, base=base, src_fd=src_fd)
 		if narrow and CONTENT_ONLY:
 			os.fchmod(fd, stat.S_IMODE(made.st_mode))
 		return fd, made, size
