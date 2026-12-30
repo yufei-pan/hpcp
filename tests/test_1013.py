@@ -1,4 +1,4 @@
-'''hpcp 10.13: what -lt brings is copied by the pool, as files of a source are, and nothing else about -lt changes.'''
+'''hpcp 10.13: a folder that a link leads to is copied by the pool, and nothing else about -lt changes.'''
 import errno
 import os
 import re
@@ -22,13 +22,13 @@ pytestmark = pytest.mark.skipif(os.name != 'posix', reason='POSIX')
 
 
 def _pooled(args, cwd, first='hpcp._POOL_FROM = 0'):
-	'''hpcp's command line in cwd, the pool taken for one file too (or what first does): (return code, stdout and stderr together).'''
+	'''hpcp's command line in cwd, the pool taken for a folder of one file too (or what first does): (return code, stdout and stderr together).'''
 	code = 'import sys; sys.path.insert(0, %r); import hpcp; %s; sys.argv[0] = "hpcp"; hpcp.main()' % (os.path.dirname(HPCP), first)
 	p = subprocess.run([sys.executable, '-c', code] + args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=str(cwd), timeout=120)
 	return p.returncode, p.stdout
 
 
-# ---- -lt: what links lead to is copied by a pool
+# ---- -lt: a linked folder is copied by a pool, and each thing that a link leads to in its turn
 
 @pytest.mark.parametrize('how', [['-s'], ['-j', '4']], ids=['serial', 'pool'])
 def test_a_chain_of_thirty_linked_folders_is_brought_whole(tmp_path, how):
@@ -37,12 +37,12 @@ def test_a_chain_of_thirty_linked_folders_is_brought_whole(tmp_path, how):
 	assert rc == 0 and (tmp_path / 'out/d29/f').read_text() == 'd29/f', output[-3000:]
 
 
-@pytest.mark.parametrize('kind', ['files', 'folder', 'both'])
-def test_what_links_lead_to_is_copied_by_one_pool(tmp_path, kind):
+@pytest.mark.parametrize('kind', ['folder', 'both'])
+def test_a_linked_folder_is_copied_by_one_pool(tmp_path, kind):
 	# (10.12 started a cp for one file after the other, in the parent: a fifth of the speed of the same files as sources.)
-	_linked(tmp_path, [], ['src/f%d/%d' % (folder, number) for folder in range(2 if kind == 'files' else 1) for number in range(40 if kind == 'files' else 80)])
+	_linked(tmp_path, [], ['src/f0/%d' % number for number in range(80)])
 	files = names(tmp_path / 'src')
-	links = [('app/' + name.replace('/', '-'), '../src/' + name) for name in (files if kind == 'files' else sorted({name.split('/')[0] for name in files}))]
+	links = [('app/f0', '../src/f0')]
 	if kind == 'both':
 		links += [('app/x', '../lone/x'), ('app/y', '../lone/x'), ('app/z', '../lone/../lone/z')]
 	_linked(tmp_path, links, ['lone/x', 'lone/z', 'app/own'])
@@ -57,11 +57,10 @@ import atexit; atexit.register(lambda pid=hpcp.os.getpid(): pid == hpcp.os.getpi
 	assert rc == 0 and b'POOLS 1 ALONE 0' in output, output[-2000:]  # (a rerun copies nothing)
 
 
-@pytest.mark.parametrize('kind', ['files', 'folder'])
 @pytest.mark.parametrize('number, size, pools', [(3, 30, 2), (3, 10, 1), (1, 90, 1)], ids=['large', 'small', 'alone'])
-def test_a_few_large_files_are_copied_side_by_side(tmp_path, kind, number, size, pools):
+def test_a_few_large_files_of_a_linked_folder_are_copied_side_by_side(tmp_path, number, size, pools):
 	# (One after the other gives a fraction of what a storage can: the shards of a model, say. MiB; one file, or little in all, starts no pool.)
-	_linked(tmp_path, [('app/%d' % n, '../src/%d' % n) for n in range(number)] if kind == 'files' else [('app/all', '../src')], ['app/own'])
+	_linked(tmp_path, [('app/all', '../src')], ['app/own'])
 	(tmp_path / 'src').mkdir()
 	for n in range(number):
 		with open(str(tmp_path / 'src' / str(n)), 'wb') as f:
@@ -72,18 +71,8 @@ def test_a_few_large_files_are_copied_side_by_side(tmp_path, kind, number, size,
 	assert [os.path.getsize(str(tmp_path / 'out/src' / name)) for name in names(tmp_path / 'out/src')] == [size << 20] * number
 
 
-def test_a_chain_of_links_to_a_file_waits_with_the_file(tmp_path):
-	# (libx.so -> libx.so.1 -> ../lib/libx.so.1, the usual form of libraries: each second link found its target waiting and had it copied alone, and no pool started.)
-	_linked(tmp_path, [(name, to) for n in range(5) for name, to in (('app/x%d.so.1' % n, '../lib/x%d.so.1' % n), ('app/x%d.so' % n, 'x%d.so.1' % n))],
-		['lib/x%d.so.1' % n for n in range(5)] + ['app/own'])
-	count = 'hpcp.pools, pool = [], hpcp._copy_pool; hpcp._copy_pool = lambda workers: hpcp.pools.append(workers) or pool(workers); import atexit; atexit.register(lambda pid=hpcp.os.getpid(): pid == hpcp.os.getpid() and print("POOLS", hpcp.pools))'
-	rc, output = _pooled(['app', '-d', 'out/', '-lt', '-j', '4'], tmp_path, first='hpcp._POOL_FROM = 0; ' + count)
-	assert rc == 0 and b'POOLS [4, 4]' in output, output[-2000:]
-	assert [(tmp_path / 'out/app' / ('x%d.so' % n)).read_text() for n in range(5)] == ['lib/x%d.so.1' % n for n in range(5)]
-
-
-def test_a_link_to_a_dead_link_is_said_to_lead_nowhere_beside_a_file_that_waits(tmp_path):
-	# (`F/`, F a file, leads nowhere, and realpath drops the slash: the link to it was taken for one to the file that waits, and nothing was said of it.)
+def test_a_link_to_a_dead_link_is_said_to_lead_nowhere(tmp_path):
+	# (`F/`, F a file, leads nowhere, and realpath drops the slash.)
 	_linked(tmp_path, [('app/a', '../y/F'), ('app/lib/dead', '../../y/F/'), ('app/z/via', '../lib/dead')], ['y/F', 'app/own'])
 	rc, output = run(['app', '-d', 'out/', '-lt', '-j', '4'], tmp_path)
 	assert rc == 0 and ("which is linked by " + str(tmp_path / 'app/z/via') + " doesn't exist").encode() in output, output[-2000:]
@@ -143,8 +132,9 @@ def test_random_trees_come_out_as_with_one_worker(tmp_path, first):
 	([('app/a', '../lib64/f'), ('app/b', '../lib/f'), ('lib64', 'lib')], ['lib/f', 'lib/g']),
 	([('app/a', '../on/f'), ('app/b', '../on/l/f'), ('on/l', '../sw')], ['on/f', 'sw/f']),
 	([('one/l', '../x'), ('two/deep/l', '../x'), ('app/a', '../one'), ('app/b', '../two/deep')], ['x', 'two/x']),
-], ids=['file-first', 'folder-first', 'through-a-link', 'behind-a-link', 'nested'])
-def test_what_waits_is_there_before_anything_looks(tmp_path, links, files):
+	([(name, to) for n in range(5) for name, to in (('app/x%d.so.1' % n, '../lib/x%d.so.1' % n), ('app/x%d.so' % n, 'x%d.so.1' % n))], ['lib/x%d.so.1' % n for n in range(5)]),
+], ids=['file-first', 'folder-first', 'through-a-link', 'behind-a-link', 'nested', 'chains-to-a-file'])
+def test_named_trees_come_out_as_with_one_worker(tmp_path, links, files):
 	one, pool = _as_10_12_and_by_the_pool(tmp_path, lambda here: _linked(here, links, files + ['app/own', 'out/old']), ['app', '-d', 'out/', '-lt'])
 	assert one == pool and one[0] in (0, 162)
 
@@ -152,10 +142,8 @@ def test_what_waits_is_there_before_anything_looks(tmp_path, links, files):
 # ---- -lt: a file has its name once it is whole, as the next run takes what is there as it is
 
 @pytest.mark.skipif(not hpcp._PATH_FDS, reason='where cp writes a file that hpcp holds')
-@pytest.mark.parametrize('how', [['-s'], ['-j', '4']], ids=['serial', 'pool'])
-def test_a_killed_copy_of_what_a_link_leads_to_leaves_no_half_file(tmp_path, how):
-	# (SIGKILL to the process that writes it, the whole run in one case, one worker in the other: the file was half there under its name, and the next run
-	# took it as it was, with exit code 0.)
+def test_a_killed_copy_of_what_a_link_leads_to_leaves_no_half_file(tmp_path):
+	# (SIGKILL to the process that writes it: the file was half there under its name, and the next run took it as it was, with exit code 0.)
 	_linked(tmp_path, [('app/%d' % n, '../src/%d' % n) for n in range(6)], ['src/%d' % n for n in range(6)] + ['app/own'])
 	die = '''held = hpcp._cp_held
 def killed(command, source, target, fd, *a, **k):
@@ -163,12 +151,10 @@ def killed(command, source, target, fd, *a, **k):
 		hpcp.os.write(fd, b"half")
 		hpcp.os.kill(hpcp.os.getpid(), 9)
 	return held(command, source, target, fd, *a, **k)
-hpcp._cp_held = killed
-hpcp._POOL_FROM = 0
-hpcp.multiprocessing.set_start_method("fork", force=True)'''
-	rc, output = _pooled(['app', '-d', 'out/', '-lt'] + how, tmp_path, first='exec(%r)' % die)
+hpcp._cp_held = killed'''
+	rc, output = _pooled(['app', '-d', 'out/', '-lt'], tmp_path, first='exec(%r)' % die)
 	assert rc != 0 and not (tmp_path / 'out/src/3').exists(), output[-2000:]
-	rc, output = _pooled(['app', '-d', 'out/', '-lt'] + how, tmp_path)
+	rc, output = _pooled(['app', '-d', 'out/', '-lt'], tmp_path)
 	assert rc == 0 and [(tmp_path / 'out/src' / str(n)).read_text() for n in range(6)] == ['src/%d' % n for n in range(6)], output[-2000:]
 
 
@@ -633,8 +619,8 @@ def test_what_a_link_leads_to_above_a_destination_in_another_process_s_root_is_b
 	assert (far / 'other/lt/lib/f').is_file() and not (far / 'lt').exists()
 
 
-def test_a_file_of_another_process_s_root_that_waits_is_read_there(far):
-	# (-lt copies it later, by the real name of its folder: by realpath's that was this host's file of the same path.)
+def test_what_a_link_of_another_process_s_root_leads_to_is_read_there(far):
+	# (By realpath's name of its folder that is this host's file of the same path.)
 	_linked(far, [('other/src/a', '../lib/x')], ['other/lib/x', 'lib/x'])
 	(far / 'out/lib').mkdir(parents=True)
 	assert hpcp.hpcp([str(far / 'root/src') + os.sep], dest_paths=[str(far / 'out/s') + os.sep], link_tracking=True, max_workers=4) == 0, hpcp.ERRORS
@@ -700,12 +686,12 @@ def test_the_real_folder_of_any_other_path_is_what_realpath_says(tmp_path, monke
 		assert hpcp._real_folder(path) == hpcp._real_folder(path, 'patch') == os.path.realpath(path), path
 
 
-# ---- -lt: what may wait for the links made after it
+# ---- -lt: each file in its turn: what the links made and the files copied after it change is nothing to it (each tree as 10.12 leaves it)
 
 @pytest.mark.parametrize('link,dest,more', [('../../sh/b2/x', 'sh/', []), ('../../sh/b2/x', 'shl/', [('shl', 'sh')]), ('../../alias/x', 'sh/', [('alias', 'sh/b2')])],
 	ids=['in-the-destination', 'destination-typed-through-a-link', 'source-link-that-leads-in'])
-def test_a_file_that_waits_is_read_where_its_source_was_when_it_was_found(tmp_path, link, dest, more):
-	# (It was read by its name after the links made later, here one in the place of `sh/b2`, through which its source is reached: another file's content, with exit code 0.)
+def test_a_linked_file_is_read_before_a_later_link_takes_a_place_on_its_way(tmp_path, link, dest, more):
+	# (Here one in the place of `sh/b2`, through which its source is reached: a copy that waited read another file's content, with exit code 0.)
 	_linked(tmp_path, [('s/b2', 'app/c'), ('s/app/a3', link), ('sh/b2', '../out')] + more, ['out/x', 's/app/c/x'])
 	rc, output = _pooled(['s', 's/', '-d', dest, '-lt', '-j', '4'], tmp_path)
 	assert rc == 0 and (tmp_path / 'sh' / link[6:]).read_text() == 'out/x', (rc, output[-3000:])
@@ -715,8 +701,8 @@ def test_a_file_that_waits_is_read_where_its_source_was_when_it_was_found(tmp_pa
 	(['s', 'u/t'], 'way/', 'd/d/new/x', [('s/0', '../new/x'), ('s/a', '../d/new/x'), ('u/t/b', '../new/x'), ('way', 'd')], ['new/x', 'u/new/x']),
 	(['p/s', 'v/u/t'], 'o/d/', 'o/o/new/x', [('p/s/0', '../../new/x'), ('p/s/a', '../../o/new/x'), ('v/u/t/b', '../../new/x')], ['new/x', 'v/new/x'])],
 	ids=['in-the-destination', 'destination-typed-through-a-link', 'above-the-destination'])
-def test_a_file_that_waits_is_copied_before_a_later_one_goes_over_it(tmp_path, sources, dest, place, links, files):
-	# (Had it waited on, the copy would hold the later file's content, with exit code 0.)
+def test_a_linked_file_is_copied_before_a_later_one_goes_over_it(tmp_path, sources, dest, place, links, files):
+	# (`s/a` leads to the place that `s/0` brings, and `u/t/b` brings another file there: a copy that waited had the later one's content, with exit code 0.)
 	(tmp_path / place).parent.mkdir(parents=True)
 	(tmp_path / 'o/d').mkdir(parents=True, exist_ok=True)
 	_linked(tmp_path, links, files)
@@ -725,8 +711,27 @@ def test_a_file_that_waits_is_copied_before_a_later_one_goes_over_it(tmp_path, s
 
 
 def test_two_links_that_spell_one_folder_two_ways_both_get_their_file(tmp_path):
-	# (`LIB` -> `lib` beside `lib`: while the file of the first link waited, the second was taken to be as good as there: out/LIB/x was never copied, 162.)
+	# (`LIB` -> `lib` beside `lib`: out/LIB/x has to be there too.)
 	skip_unless_apart(tmp_path, ('lib', 'LIB'))
 	_linked(tmp_path, [('w/LIB', 'lib'), ('w/app/p/a', '../../lib/x'), ('w/app/q/b', '../../LIB/x')], ['w/lib/x'])
 	rc, output = _pooled(['w/app/', '-d', 'out/app/', '-lt', '-j', '4'], tmp_path)
 	assert rc == 0 and (tmp_path / 'out/app/q/b').read_text() == 'w/lib/x', (rc, output[-3000:])
+
+
+@pytest.mark.parametrize('more, code', [([], 162), (['-rm', '-rf'], 212), (['-rme', '-rf'], 212)], ids=['copy', 'move', 'mirror'])
+def test_a_link_whose_copy_leads_to_its_own_place_is_an_error(tmp_path, more, code):
+	# (The file takes the place, and the link cannot: a copy that waited went over the link, with exit code 0, and a mirror cleaned.)
+	_linked(tmp_path, [('u/t/y', '../../d/t/y')], ['d/t/y', 'o/d/extra'])
+	rc, output = _pooled(['u/t', '-d', 'o/d/', '-lt', '-j', '4'] + more, tmp_path)
+	assert rc == code and (tmp_path / 'o/d/t/y').read_text() == 'd/t/y' and os.path.islink(str(tmp_path / 'u/t/y')) and (tmp_path / 'o/d/extra').exists(), (rc, output[-3000:])
+
+
+@pytest.mark.parametrize('there', [[], ['rel/shared/lib-4/x']], ids=['new', 'there'])
+def test_a_linked_file_lands_where_its_link_leads_when_its_turn_comes(tmp_path, there):
+	# (A release whose `lib` leads to other libraries than the one that is there: the tool's file goes in by the old `lib`, then that link is made anew. A copy that waited
+	# went in by the new one, over a good file, with exit code 0, or a folder took the link's place, 162.)
+	_linked(tmp_path, [('src/current', 'r4'), ('src/r4/lib', '../shared/lib-4'), ('src/r4/bin/tool', '../../current/lib/x'), ('rel/current', 'r5'), ('rel/r5/lib', '../shared/lib-3')],
+		['src/r4/readme', 'src/shared/lib-4/x', 'rel/shared/lib-3/z'] + there)
+	rc, output = _pooled(['src/r4/', '-d', 'rel/r5/', '-lt', '-j', '4'], tmp_path)
+	assert rc == 0 and os.readlink(str(tmp_path / 'rel/r5/lib')) == '../shared/lib-4' and (tmp_path / 'rel/r5/bin/tool').is_file(), (rc, output[-3000:])
+	assert (tmp_path / 'rel/shared/lib-4/x').read_text() == (there or ['src/shared/lib-4/x'])[0] and (tmp_path / 'rel/shared/lib-3/x').read_text() == 'src/shared/lib-4/x'
