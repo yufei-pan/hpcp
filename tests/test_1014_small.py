@@ -197,3 +197,21 @@ def test_what_the_copy_s_filesystem_has_no_place_for_needs_no_cp(tmp_path, monke
 	monkeypatch.setattr(os, 'getxattr', got)
 	assert copied(source, tmp_path / 'out/f') == [] and bool(copied.cps) is by_cp
 	assert (tmp_path / 'out/f').read_bytes() == source.read_bytes()
+
+
+# ---- the jobs of a pool
+
+def test_no_job_of_a_pool_is_longer_than_half_a_worker_s_share_of_what_is_left(tmp_path, monkeypatch, reset_hpcp_globals):
+	# (Jobs grew as long as they came back fast, also where many came back at once: at 10 ms a file the last ones went on for seconds while the other workers had none.)
+	(tmp_path / 'src').mkdir()
+	files = [str(tmp_path / 'src' / ('%04d' % n)) for n in range(800)]
+	for file in files:
+		open(file, 'w').close()
+	given, submit = [], hpcp._submit_task
+	def submitted(executor, func, jobs, *args):
+		given.append(len(jobs))
+		return submit(executor, func, jobs, *args)
+	monkeypatch.setattr(hpcp, '_submit_task', submitted)
+	hpcp.copy_file_list_parallel_batch([(str(tmp_path / 'src'), [str(tmp_path / 'out')], files)], 2, files_per_job=700, total_item_count=len(files))
+	assert sum(given) == len(files) == len(os.listdir(str(tmp_path / 'out')))
+	assert given[0] > 100 and all(size <= max(1, (800 - sum(given[:n])) / 4 * 1.1 + 1) for n, size in enumerate(given)), given

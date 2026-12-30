@@ -7878,6 +7878,7 @@ def copy_file_list_parallel_batch(jobs, max_workers, full_hash=False, verbose=Fa
 	symLinks = {}
 	# src_path, dest_paths, file_list
 	job_list_iterator = get_copy_file_job_iter(jobs)
+	files_left = sum(len(file_list) for _, _, file_list in jobs)
 	start_time = time.monotonic()
 	lastRefreshTime = start_time
 	futures = {}
@@ -7892,12 +7893,15 @@ def copy_file_list_parallel_batch(jobs, max_workers, full_hash=False, verbose=Fa
 			under_limit = apb.under_rate_limit()
 			while job_list_iterator and len(futures) < max_scheduled_jobs and under_limit:
 				current_jobs = []
+				# At most half a worker's share of the files that are left, so that the last jobs are small and no worker has a long one while the others have none.
+				files_per_job = max(1, min(files_per_job, files_left / max_workers / 2))
 				try:
 					# generate some noise from 0.9 to 1.1 to apply to the files per job to attempt spreading out the job scheduling
 					noise = random.uniform(0.9, 1.1)
 					for _ in range(max(1,round(files_per_job * noise))):
 						job = next(job_list_iterator)
 						current_jobs.append(job)
+					files_left -= len(current_jobs)
 					future = _submit_task(executor, copy_files_bulk_batch, current_jobs, full_hash, verbose,len(futures))
 					futures[future] = current_jobs
 				except StopIteration:
