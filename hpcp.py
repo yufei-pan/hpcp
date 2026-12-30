@@ -3843,7 +3843,8 @@ def _copy_linked(source, places, exclude, max_workers):
 	if not os.path.isdir(source):
 		return copy_file(source, places)[2]
 	files, _, size, _ = ((), (), 0, ()) if os.path.islink(source) else get_file_list(source, exclude=exclude, parallel_file_listing=False)
-	if max_workers < 2 or len(files) <= _POOL_FROM and (len(files) < 2 or size <= _POOL_BYTES):
+	# (No pool where a new file is made at its name, _cp_new: a destination that takes two names for one, as macOS's does Foo and foo, would have two workers write one file at once.)
+	if max_workers < 2 or hasattr(os, 'chflags') or not _held_route() or len(files) <= _POOL_FROM and (len(files) < 2 or size <= _POOL_BYTES):
 		return copy_files_serial_batch([(source, places)], exclude=exclude)[2]
 	# (A worker takes some ms to start, and a small folder is copied before many of them have: with -j 128, 60 folders of 66 files took 5.3 s with a worker
 	# for each file and 1.9 s with 8. So small files get a worker for every 16 of them, and 8 at least; large ones one each.)
@@ -6626,7 +6627,7 @@ def _copied_here(src_fd, fd, made, base):
 	"""-lt: copy the regular file that src_fd holds into fd, the empty file in base that hpcp just made for it (made: its fstat), as cp -a does and without the start of one, which
 	takes longer than all the rest: a clone where the filesystem makes one, else the data; owner, times and mode. Returns the room it takes. None where the file is large or has
 	more to it (an xattr, an ACL, a set-ID or sticky bit), where it changes as it is read, and where anything fails: cp then writes fd anew, and says what is wrong."""
-	with contextlib.suppress(OSError), open(_HELD_NAME % src_fd, 'rb', 0) as src:
+	with contextlib.suppress(OSError, AttributeError), open(_HELD_NAME % src_fd, 'rb', 0) as src:  # (AttributeError: a Python without the xattr calls)
 		import fcntl
 		st = os.fstat(src_fd)
 		try:
@@ -15161,7 +15162,7 @@ def _of_other_mounts(path):
 	link = own and _last_link(path)
 	with contextlib.suppress(OSError):  # (a link that is replaced just now)
 		for _ in range(40):  # (the links that the kernel follows on one path)
-			process = link and re.match(r'.*/proc/\d+/', link)  # (/host/proc too)
+			process = link and (re.match(r'.*/proc/\d+/', link) or re.match(r'.*/proc/\d+/', os.path.realpath(os.path.dirname(link)) + os.sep))  # (/host/proc too; way -> /proc/PID)
 			if process and _identity_or_none(process.group() + 'ns/mnt') not in (None, own):
 				return True
 			link = link and _last_link(os.path.join(os.path.dirname(link), os.readlink(link)))

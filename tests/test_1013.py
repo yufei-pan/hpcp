@@ -39,6 +39,7 @@ def test_a_chain_of_thirty_linked_folders_is_brought_whole(tmp_path, how):
 	assert rc == 0 and (tmp_path / 'out/d29/f').read_text() == 'd29/f', output[-3000:]
 
 
+@pytest.mark.skipif(not hpcp._PATH_FDS, reason='where a new file is made beside its place: elsewhere a linked folder gets no pool')
 @pytest.mark.parametrize('kind', ['folder', 'both'])
 def test_a_linked_folder_is_copied_by_one_pool(tmp_path, kind):
 	# (10.12 started a cp for one file after the other, in the parent: a fifth of the speed of the same files as sources.)
@@ -59,6 +60,7 @@ import atexit; atexit.register(lambda pid=hpcp.os.getpid(): pid == hpcp.os.getpi
 	assert rc == 0 and b'POOLS 1 ALONE 0' in output, output[-2000:]  # (a rerun copies nothing)
 
 
+@pytest.mark.skipif(not hpcp._PATH_FDS, reason='where a new file is made beside its place: elsewhere a linked folder gets no pool')
 @pytest.mark.parametrize('number, size, pools', [(3, 30, 2), (3, 10, 1), (1, 90, 1)], ids=['large', 'small', 'alone'])
 def test_a_few_large_files_of_a_linked_folder_are_copied_side_by_side(tmp_path, number, size, pools):
 	# (One after the other gives a fraction of what a storage can: the shards of a model, say. MiB; one file, or little in all, starts no pool.)
@@ -80,6 +82,7 @@ def test_a_link_to_a_dead_link_is_said_to_lead_nowhere(tmp_path):
 	assert rc == 0 and ("which is linked by " + str(tmp_path / 'app/z/via') + " doesn't exist").encode() in output, output[-2000:]
 
 
+@pytest.mark.skipif(not hpcp._PATH_FDS, reason='where a new file is made beside its place: elsewhere a linked folder gets no pool')
 def test_a_folder_of_small_files_gets_a_pool_by_its_files(tmp_path):
 	# (A worker for each of 80 small files where -j is large: the folders were copied more slowly than one at a time, for the time the workers take to start.)
 	_linked(tmp_path, [('app/all', '../src')], ['app/own'] + ['src/%d' % n for n in range(80)])
@@ -313,7 +316,7 @@ def test_a_small_plain_file_comes_out_as_by_cp_without_one(tmp_path, monkeypatch
 	assert _told(tmp_path / 'out/f') == _told(tmp_path / 'by-cp') and os.listdir(str(tmp_path / 'out')) == ['f']
 
 
-@pytest.mark.parametrize('what', ['shrinks', 'grows', 'part', 'full', 'close', 'owner', 'names'])
+@pytest.mark.parametrize('what', ['shrinks', 'grows', 'part', 'full', 'close', 'owner', 'names', 'no-calls'])
 def test_a_plain_file_that_hpcp_cannot_copy_itself_is_copied_by_cp(tmp_path, monkeypatch, brought, what):
 	import fcntl
 	source, once, done = tmp_path / 's', [], types.SimpleNamespace(write=os.write, dup=os.dup, listxattr=os.listxattr)
@@ -340,6 +343,8 @@ def test_a_plain_file_that_hpcp_cannot_copy_itself_is_copied_by_cp(tmp_path, mon
 		failing('dup', fails(errno.EDQUOT))
 	elif what == 'names':
 		failing('listxattr', fails(errno.EIO))
+	elif what == 'no-calls':  # (a Python without the xattr calls)
+		failing('listxattr', lambda *a, **k: os.no_such_call)
 	else:
 		monkeypatch.setattr(hpcp, '_chown_like_cp', fails(errno.EIO))
 		here = hpcp._copied_here
@@ -428,6 +433,21 @@ def test_where_files_have_flags_a_new_one_is_made_at_its_name(tmp_path, monkeypa
 	(tmp_path / 's').write_text('x')
 	hpcp._cp_new(['cp', '-a'], str(tmp_path / 's'), str(tmp_path / 't'), os.lstat(str(tmp_path / 's')), None)
 	assert (seen == ['t']) is flags and (tmp_path / 't').read_text() == 'x'
+
+
+@pytest.mark.parametrize('route, flags, taken', [('c', False, 'copy_files_parallel_batch'), ('c', True, 'copy_files_serial_batch'), (None, False, 'copy_files_serial_batch')], ids=['beside', 'chflags', 'no-route'])
+def test_a_linked_folder_gets_a_pool_only_where_its_files_are_made_beside(tmp_path, monkeypatch, route, flags, taken):
+	# (macOS's destination takes Foo and foo for one name: two workers wrote both into one file at once, and it held a mix of them, exit code 0.)
+	_linked(tmp_path, [], ['src/%d' % n for n in range(80)])
+	if flags:
+		monkeypatch.setattr(os, 'chflags', os.chmod, raising=False)
+	else:
+		monkeypatch.delattr(os, 'chflags', raising=False)
+	called = []
+	monkeypatch.setattr(hpcp, '_held_route', lambda: route)
+	for name in ('copy_files_serial_batch', 'copy_files_parallel_batch'):
+		monkeypatch.setattr(hpcp, name, lambda *a, name=name, **k: called.append(name) or (0, 0, {}))
+	assert hpcp._copy_linked(str(tmp_path / 'src'), [str(tmp_path / 'out')], None, 4) == {} and called == [taken]
 
 
 @pytest.mark.skipif(not hpcp._PATH_FDS, reason='where cp writes a file that hpcp holds')
@@ -615,7 +635,8 @@ def test_what_a_move_leaves_is_named_once_and_where_it_is(tmp_path):
 	try:
 		rc, output = run(['src/lb/x', 'src', '-d', 'out/', '-rm', '-rf'], tmp_path)
 	finally:
-		os.chmod(str(tmp_path / 'far/x'), 0o755)
+		for name in ('far/x', 'out/x'):  # (or pytest cannot remove its folder)
+			os.chmod(str(tmp_path / name), 0o755)
 	assert rc == 211 and ('Remove directory failed: ' + str(tmp_path / 'far/x/d')).encode() in output, output[-2000:]
 	rc, output = run(['two/x', 'one', '-d', 'out2/', '-rm', '-rf'], tmp_path)
 	assert rc == 0 and b'Move left entries: 1 source entries' in output, output[-2000:]
@@ -746,10 +767,10 @@ def test_a_folder_that_this_host_shares_with_a_container_is_taken_by_the_name_gi
 def test_the_mounts_of_another_process_are_told_by_its_namespace(tmp_path, monkeypatch):
 	# (By a link of this host too: a move through `way` took this host's files from below the volume, exit code 0, and a mirror was not refused.)
 	root = '/proc/%d/root' % os.getpid()
-	_linked(tmp_path, [('way', root), ('d/up', '../way/tmp'), ('x', 'x'), ('my/proc/7/l', 'f')], ['my/proc/7/f'])  # (a folder of one's own that is named so)
+	_linked(tmp_path, [('way', root), ('pid', os.path.dirname(root)), ('d/up', '../way/tmp'), ('x', 'x'), ('my/proc/7/l', 'f')], ['my/proc/7/f'])  # (a folder of one's own that is named so)
 	monkeypatch.chdir(str(tmp_path))
-	there, here = [root + '/srv', str(tmp_path / 'way/srv'), 'way', 'd/up/f'], ['/srv', '/proc/self/root/srv', 'x', 'd', 'no/f', 'my/proc/7/l']
-	assert not any(map(hpcp._of_other_mounts, there + here)) and hpcp._real_folder('way/tmp', '-rme') == os.path.realpath('/tmp')
+	there, here = [root + '/srv', str(tmp_path / 'way/srv'), 'way', 'd/up/f', 'pid/root/srv'], ['/srv', 'x', 'd', 'no/f', 'my/proc/7/l']
+	assert not any(map(hpcp._of_other_mounts, there + here + ['/proc/self/root/srv'])) and hpcp._real_folder('way/tmp', '-rme') == os.path.realpath('/tmp')
 	real = hpcp._identity_or_none
 	monkeypatch.setattr(hpcp, '_identity_or_none', lambda path: (4, 1) if path == '/proc/%d/ns/mnt' % os.getpid() else real(path))
 	assert all(map(hpcp._of_other_mounts, there)) and not any(map(hpcp._of_other_mounts, here))
