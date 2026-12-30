@@ -104,7 +104,8 @@ def test_997_a_worker_s_own_warnings_go_back_with_its_task(tmp_path, capsys, mon
 	# A temporary file that cannot be removed and FAT attributes that cannot be set: 9.96 wrote each to stderr where the worker
 	# was, knowing nothing of the parent's frame. (The space warning is the exception: it is written at once, below.)
 	monkeypatch.setattr(hpcp, '_IN_TASK', True)
-	hpcp._discard_temp(os.path.join(HPCP, 'not-a-directory', 'temp'))  # ENOTDIR: no FileNotFoundError
+	(tmp_path / 'temp').mkdir()
+	hpcp._discard_temp(str(tmp_path / 'temp'))  # a folder: it is there, and unlink refuses it
 	_write(tmp_path / 'f')
 	hpcp._set_fat_attributes(str(tmp_path / 'f'), 0x20, 'f')  # not vfat: the ioctl fails
 	kept = list(hpcp._TASK_LINES)

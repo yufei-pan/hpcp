@@ -1558,7 +1558,7 @@ def test_settling_lists_when_destinations_overlap(hpcp_mod, monkeypatch):
 		'/data/source_b/': (frozenset(['/data/source_b/f']), frozenset(), 0, frozenset(['/data/source_b/']))}
 	monkeypatch.setattr(hpcp_mod, 'get_file_list', lambda path, **kwargs: listings[path])
 	monkeypatch.setattr(hpcp_mod.os.path, 'isdir', lambda path: path.startswith('/data/source'))
-	dropped, replaced, _ = hpcp_mod._settle_destinations(['/data/source_a', '/data/source_b'], ['/o/out'], None, False, None, 4, False)
+	dropped, replaced = hpcp_mod._settle_destinations(['/data/source_a', '/data/source_b'], ['/o/out'], None, False, None, 4, False)[:2]
 	assert (dropped, replaced) == ({('/data/source_a/', ('/o/out',)): {'/data/source_a/f'}}, 1)
 
 
@@ -2856,7 +2856,7 @@ def test_a_source_that_holds_the_image_is_compared_with_nothing(tmp_path, hpcp_m
 		return real(self, root, path, whole)
 	monkeypatch.setattr(hpcp_mod._RealPlaces, 'landing', compared)
 	got = hpcp_mod._settle_destinations([str(tmp_path / 'src')], [str(tmp_path / 'src/tmp')], dest_image=str(tmp_path / 'dest.img'))
-	assert got == ({}, 0, set())
+	assert got == ({}, 0, set(), 0)
 
 
 def test_sources_that_meet_in_an_image_are_no_clash_with_what_it_holds(tmp_path, hpcp_mod, reset_hpcp_globals):

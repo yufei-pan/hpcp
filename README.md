@@ -17,6 +17,22 @@ Block-image functionality is in **beta**. Only available on Linux. Possible use 
 
 hpcp.bat available on github: simple old tk based GUI intended for basic windows functionality.
 
+## Upgrading to 10.13 from 10.12
+
+**If you ran a mirror (`-rme`), a clean by a list or a patch (`-siff`) into another process's root (`/proc/PID/root/...`, `/proc/PID/cwd/...`, a container's files; typed so, or through a link that leads there), check the host:** up to 10.12 each removed or changed what lies at the same path of the host that ran it, not in the container, with exit code 0; so did a move or a removal of such a path with `..` after a link. 10.13 refuses all of these (241, nothing is copied or removed): run hpcp in the container, or name the folder by its path on the host. A mirror or a clean listed what it took under `Files in dest but not in src`: look for those paths on the host, without `/proc/PID/root` in front, and restore what is missing from a backup. Copies and moves work there; one of a folder between a path of the host and the same path of a container (`hpcp /srv/app/ -d /proc/PID/root/srv/app/`) copied nothing until now: exit code 0 where every file was there already, else 213.
+
+Check your scripts. The first two are moves that now remove sources which stayed before:
+- **Sources that lie in one another, beside another one** (`hpcp app/r2/ app/ b/ -d out/ -rm`, `r2` and `b` both holding `f`): goes through (0), the `f` of `r2` at `out/r2/f`; it was 212. A replaced file held nowhere else still keeps every source, as does any with several `-d`. And `hpcp a/r a/ b/ -d out/` no longer ends with 213 now and then.
+- **A source behind a link of another one** (`hpcp -rm src/lb/x src -d out/`, `src/lb` a link to a folder): what `src/lb/x` holds goes too. It stayed, mostly with exit code 0; look for such files where you moved so before.
+- **Refused now, a link copied to several destinations that are links to folders** (`hpcp current -d a -d b`): 162 (a move 212), nothing changed. It took the place of `a` and removed `b`, with 0. Give one `-d` a run; a copy can also take what the link leads to, as `current/`.
+- **Refused now, a move of `current/.`**, as one of `current/` is (212): the link took the place of a destination that was a link to a folder.
+- **A patch made and applied by root (`-siff`)** gives new and changed links their source's owner, group and time, not root's; 10.13 has to make the patch too (one that 10.12 made gives them root's group, in a set-group-ID folder too).
+- **Two sources of one name in a list or a comparison** (`hpcp run1/output run2/output -fl L`, or with `-cfl`) end with 213 and `Destination clash`, as in the copy, and the first one counts. It was 0 and the last one, unsaid. Folders that merge are no clash.
+- **A clean by a stored list (`-fl LIST -rme`) on vfat (not mounted `iocharset=utf8`), or ext4 with `casefold`,** keeps a file that lies there in another case than in the list. It removed it, with exit code 0, in every version (on a Mac up to 10.11).
+- **Comparisons (`-cfl`, `-dfl`):** what an exclude leaves out at the destination is not read (10.12 could end with 209 there); what a list names in the destination is passed over; an exclude with the source's own name no longer shows a `-di` image as deleted; `hpcp current -d previous`, two links, compares the links, as the copy takes them; and a line says how many files a list has hashes of another kind for (`xxhash` or none).
+
+**`-lt` is faster with small files and with folders, on Linux:** hpcp writes a small file that a link leads to on its own, without starting a `cp` for it (3,000 linked files: 0.6 s, before 2.5), and a linked folder is copied by the pool of workers (two of 1,000 files: 0.3 s, before 1.5). Not onto NFS, where the server sets the pace, and not from NFSv4, whose files each list an xattr: there small files take about 5% longer than with 10.12, from one NFSv4 folder to another 12 to 15%. A file over 1 MiB, or one with an xattr, an ACL, a set-ID or sticky bit or holes, goes by `cp`, one after the other as before: where links lead to many large files, name the folder that holds them as a source too. A new file takes its name once it is whole (not on a Mac). Within one XFS or btrfs a small file shares its source's blocks, as with `cp` 9; older ones wrote it anew.
+
 ## Upgrading to 10.12 from 10.11
 
 - **On a Mac: a clean by a stored list (`-fl LIST -rme`) removed good files and links,** with exit code 0, in 10.11 and older, wherever the volume holds a name in another spelling than the list: a composed letter on FAT or HFS+ (`café`), or another case, on APFS too, and files in a folder that is spelled so. 10.12 asks the volume.
@@ -621,7 +637,7 @@ On EL7 and EL8, run `python3 -m pip install --user -U pip` once before a `--user
 
 **Note**:  
 - On Python 3.7 and later `pip` also installs the hashing library [xxhash](https://github.com/Cyan4973/xxHash), which can reduce CPU usage for partial hashing and increase performance when using `-fh --full_hash`. On Python 3.6 (EL7 and EL8) it does not, because building it there needs a compiler: hpcp uses blake2b instead. To add it, upgrade pip first (`pip3 install -U pip`, then `pip3 install xxhash`): on stock pip 9.0.3 it fails there.  
-- hpcp carries [multiCMD](https://github.com/yufei-pan/multiCMD), used to issue commands and provide helper functions: its built-in copy is the full multiCMD (1.88 in 10.12). An installed multiCMD is used when it is at least as new as that copy, and the built-in one otherwise (older, missing, or one that does not import). Since 9.89 `pip` installs none for hpcp.
+- hpcp carries [multiCMD](https://github.com/yufei-pan/multiCMD), used to issue commands and provide helper functions: its built-in copy is the full multiCMD (1.88 in 10.13). An installed multiCMD is used when it is at least as new as that copy, and the built-in one otherwise (older, missing, or one that does not import). Since 9.89 `pip` installs none for hpcp.
 
 ## Disk Imaging Feature Note
 
