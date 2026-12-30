@@ -9512,7 +9512,8 @@ def build_store_maps(new_dir, store_root, exclude=None, max_workers=multiprocess
 	rel = os.path.relpath(new_dir, os.sep)
 	prefix = '' if rel == '.' else rel.replace(os.sep, '/') + '/'
 	new_parents, base_parents = _store_layout_parents(new_dir, store_root)
-	new_map = build_entry_map(new_dir, prefix, new_parents, exclude, None, max_workers, parallel_file_listing)
+	# (Its own name says nothing of what it holds, 'hpcp s/ -di x.img -e s'. A link is listed by its target.)
+	new_map = build_entry_map(new_dir, prefix, new_parents, exclude, None if os.path.islink(new_dir) else new_dir, max_workers, parallel_file_listing)
 	base_root = store_root if rel == '.' else os.path.join(store_root, rel)
 	base_map = build_entry_map(base_root, prefix, base_parents, exclude, new_dir, max_workers, parallel_file_listing)
 	return new_map, base_map
@@ -17250,6 +17251,8 @@ def process_compare_file_list(src_paths: list, dests, max_workers = multiprocess
 			if src in src_image_roots:
 				# An image source and the -di image store, both mounted: patterns match '/' + the path inside each.
 				src_new, src_base = build_rooted_maps(src, dests[0], exclude, max_workers, parallel_file_listing)
+			elif is_excluded(_listed_root(src), exclude):
+				continue  # (as the copy)
 			else:
 				src_new, src_base = build_store_maps(src, dests[0], exclude=exclude, max_workers=max_workers, parallel_file_listing=parallel_file_listing)
 			new_map.update(src_new)

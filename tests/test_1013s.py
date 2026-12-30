@@ -61,3 +61,22 @@ def test_a_folder_that_the_runner_may_not_read_and_an_exclude_leaves_out_ends_no
 	finally:
 		os.chmod(str(tmp_path / 'srv/backup/lost+found'), 0o700)
 	assert rc == 0 and _told(tmp_path / 'rows') == [], output[-2000:]
+
+
+# ---- an image as the destination of a comparison
+
+@pytest.mark.parametrize('exclude, rows', [('s', [('A', 'new'), ('M', 'f')]), ('{top}/s', [('A', 'new'), ('M', 'f')]), ('s*', []), ('s/', [])], ids=['its-name', 'its-path', 'a-pattern', 'its-name-for-folders'])
+def test_an_exclude_that_fits_the_source_says_of_an_image_what_it_says_of_the_copy(here, exclude, rows):
+	# (`hpcp s/ -di x.img -e s` copies the folder, as with -d: its comparison showed all of the image as deleted. No image can be mounted here: the store is a folder.)
+	exclude = exclude.format(top=here)
+	for name, content in (('s/f', 'other'), ('s/d/g', 'g'), ('s/new', 'n')):
+		write(here / name, content)
+	store = str(here / 'store') + os.sep
+	assert hpcp.hpcp(['s/'], ['bk/'], exclude=[exclude], single_thread=True) == 0 and names(here / 'bk') == (['d/g', 'f', 'new'] if rows else []), hpcp.ERRORS
+	held = 'store' + str(here / 's')
+	write(held + '/f', 'was')
+	write(held + '/d/g', 'g')
+	os.utime(held + '/d/g', ns=(os.stat('s/d/g').st_mtime_ns,) * 2)
+	hpcp.process_compare_file_list(['s/'], [store], max_workers=1, dest_image='x.img', diff_file_list='rows', exclude=hpcp.format_exclude([exclude]))
+	below = str(here / 's')[1:] + '/'
+	assert [(op, path[len(below):]) for op, path in _told() if path.startswith(below) and not path.endswith('/')] == rows
