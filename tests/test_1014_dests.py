@@ -64,46 +64,28 @@ def test_a_source_that_an_exclude_names_stays_behind_the_link_of_another_one(tmp
 	assert not (tmp_path / 's').exists() and names(tmp_path / 'far/q') == names(tmp_path / 'out/q') == ['g', 'h']
 
 
-# ---- A clean by a stored list takes the extra folders too
-
-def _a_tree_and_its_list(top, source, more=()):
-	for name in ('s/f', 's/d/g', 's/kept/h'):
-		write(top / name, name)
-	(top / 's/empty').mkdir()
-	assert run([source, '-fl', 'L'] + list(more), top)[0] == 0
-	for name in ('s/new/deep/x', 's/half/x', 's/d/more/y'):
-		write(top / name, name)
-	(top / 's/bare/in').mkdir(parents=True)
-	os.unlink(str(top / 's/kept/h'))
+# ---- A clean by a stored list removes files alone
 
 
-@pytest.mark.parametrize('more', [[], ['-nhfl']], ids=['hashes', 'names'])
-@pytest.mark.parametrize('source', ['s', 's/', './s/', '{}/s/'])
-def test_a_clean_by_a_list_removes_the_folders_that_it_does_not_name(tmp_path, source, more):
-	# (Their files went, and the empty folders stayed, though --help says files and folders.)
-	source = source.format(tmp_path)
-	_a_tree_and_its_list(tmp_path, source, more)
-	rc, output = run([source, '-fl', 'L', '-rme'], tmp_path)
-	assert rc == 147 and b'Directories in dest but not in src' in output and (tmp_path / 's/bare/in').is_dir(), output[-2000:]  # (named before the question; nobody answers it here)
-	rc, output = run([source, '-fl', 'L', '-rme', '-rf'], tmp_path)
-	assert rc == 0 and names(tmp_path / 's') == ['d/g', 'empty/', 'f', 'kept/'], output[-2000:]
-
-
-def test_a_clean_by_a_list_keeps_a_folder_with_something_in_it_that_stays(tmp_path):
-	_a_tree_and_its_list(tmp_path, 's/')
-	write(tmp_path / 's/new/deep/keep', 'k')
-	os.mkfifo(str(tmp_path / 's/half/fifo'))
-	rc, output = run(['s/', '-fl', 'L', '-rme', '-rf', '-e', 'keep', '-e', 'bare/'], tmp_path)
-	assert rc == 0 and [name for name in names(tmp_path / 's') if name.startswith(('new', 'half', 'bare'))] == ['bare/in/', 'half/fifo', 'new/deep/keep'], output[-2000:]
-
-
-@pytest.mark.parametrize('listed', ['', 's/f\n', 'other/\nother/f\n', 'f\n'], ids=['nothing', 'the-other-way', 'another-tree', 'no-folder'])
-def test_a_clean_by_a_list_that_says_nothing_of_the_folders_leaves_them(tmp_path, listed):
-	write(tmp_path / 's/f', 'f')
-	(tmp_path / 's/empty').mkdir()
-	(tmp_path / 'L').write_text(listed)
-	rc, output = run(['s/', '-fl', 'L', '-rme', '-rf'], tmp_path)
-	assert rc == (0 if listed == 'f\n' else 212) and names(tmp_path / 's') == ['empty/', 'f'], output[-2000:]
+def test_a_clean_by_a_list_removes_files_and_leaves_the_folders(tmp_path):
+	# (The folders that the list does not name went too before 10.14 was out, and with them folders that it did name, and ones made since.)
+	for name in ('s/f', 's/kept/g'):
+		write(tmp_path / name, name)
+	for name in ('s/a\nb', 's/listed', 'd', 't/keep'):
+		(tmp_path / name).mkdir(parents=True)
+	write(tmp_path / 'd/f', 'f')
+	assert run(['s/', '-fl', 'L', '-nhfl'], tmp_path)[0] == 0
+	assert run(['.', '-fl', '../M'], tmp_path / 'd')[0] == 0
+	assert run(['t/', '-fl', 'N'], tmp_path)[0] == 0
+	(tmp_path / 'd/keep').mkdir()
+	(tmp_path / 's/since/bare').mkdir(parents=True)
+	write(tmp_path / 's/since/x', 'x')
+	rc, output = run(['s/', '-fl', 'L', '-nhfl', '-rme', '-rf'], tmp_path)
+	assert rc == 0 and names(tmp_path / 's') == ['a\nb/', 'f', 'kept/g', 'listed/', 'since/bare/'], output[-2000:]
+	rc, output = run(['.', '-fl', '../M', '-rme', '-rf'], tmp_path / 'd')
+	assert rc == 0 and names(tmp_path / 'd') == ['f', 'keep/'], output[-2000:]
+	rc, output = run(['t', '-fl', 'N', '-rme', '-rf'], tmp_path)  # (typed as the list was not made)
+	assert (tmp_path / 't/keep').is_dir(), output[-2000:]
 
 
 # ---- Several destinations: a file that cannot be written to the first goes to the next, and it is said

@@ -14634,7 +14634,7 @@ def remove_extra_files(total_file_list, dests,max_workers,verbose,files_per_job,
 				print(f"No extra files found in {dests}")
 		else:
 			print(f"Files in dest but not in src count: {len(inDestNotInSrc)}")
-		extra_dirs = find_dirs(going=inDestNotInSrc) if find_dirs and not unknown_lists else {}
+		extra_dirs = find_dirs(going=inDestNotInSrc) if find_dirs else {}
 		_ask_for_extras(inDestNotInSrc, extra_dirs, remove_force)
 		if inDestNotInSrc:
 			start_time = time.monotonic()
@@ -15483,14 +15483,8 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 			# file_list_file already holds trimmed (relative) paths, so we don't
 			# pass src_paths -- entries are used as-is for the comparison.
 			# (Only a list of hashes and targets has a line that 10.10 and older made of a link that climbs: one of names alone holds no link by its target.)
-			dest_roots = _destination_roots([top])
-			folders = {os.path.abspath(os.path.join(os.path.dirname(top), name)) for name in file_list_file if name.endswith('/')}
-			def find_dirs(going):
-				# (None by a list that names no folder that is there: it says nothing of them.)
-				return _extra_directories([top], [top], exclude, dest_roots=dest_roots, named=(), covered=folders, going=set(map(os.path.abspath, going))) if any(map(os.path.isdir, folders)) else {}
-			extra_dirs = remove_extra_files(file_list_file, [top], max_workers, verbose, files_per_job, single_thread, exclude=exclude, parallel_file_listing=parallel_file_listing, dest_roots=dest_roots,
-				remove_force=remove_force, find_dirs=find_dirs, list_lines=frozenset(lines) if append_hash or any(':' in line for line in lines) else frozenset())
-			remove_extra_dirs([top], [top], dest_roots=dest_roots, found=extra_dirs)
+			remove_extra_files(file_list_file, [top], max_workers, verbose, files_per_job, single_thread, exclude=exclude, parallel_file_listing=parallel_file_listing,
+				remove_force=remove_force, list_lines=frozenset(lines) if append_hash or any(':' in line for line in lines) else frozenset())
 			print('-' * 80)
 		else:
 			print("Currently only supports removing extra files for a single src_path, given as an argument, when using file_list")
@@ -18670,7 +18664,7 @@ def get_args(args = None):
 	parser.add_argument('-nhfl', '--no_hash_file_list', action='store_true', help='Do not append hash to file list')
 	parser.add_argument('-rm', '--remove', action='store_true', help='Remove all files and folders specified in src_path (after the copy, with a destination, where .. is refused, as by mv; without one, . and .. are refused, as by rm)')
 	parser.add_argument('-rf', '--remove_force', action='store_true', help='Remove without asking: as -rm, without its question. With -rme only its question is skipped and the sources stay; add -rm to remove them too')
-	parser.add_argument('-rme', '--remove_extra', action='store_true', help='Remove the files and folders the sources do not copy, below where each directory source lands (all of out/ for src/, out/b for b with -d out/; one directory b with -d out, no slash, is copied as b/ into out/, so all of out); never a source, or what lies in or holds one. They are named first and you are asked (with no terminal nothing is removed, exit code 147; -rf skips the question). / is refused as a destination')
+	parser.add_argument('-rme', '--remove_extra', action='store_true', help='Remove the files and folders the sources do not copy, below where each directory source lands (all of out/ for src/, out/b for b with -d out/; one directory b with -d out, no slash, is copied as b/ into out/, so all of out); never a source, or what lies in or holds one. They are named first and you are asked (with no terminal nothing is removed, exit code 147; -rf skips the question). / is refused as a destination. By a stored list (-fl) it removes files and links, and the folders that they leave empty stay')
 	parser.add_argument('-rwloff','--do_not_remove_files_while_listing', action='store_true', help='With -rm and no destination: list the trees first, then remove the listed files in parallel jobs (default: remove while walking the trees).')
 	parser.add_argument('-e', '--exclude', action='append', default=[], help='Leave out of the copy, and keep in a removal, what matches the pattern: a name anywhere in the tree (cache, "*.tmp"), directories only with a slash at its end (cache/), a path from / or, with a . or .. in it (./run/cache), from the working directory; one with no *, ? or [...] by any name that links give it')
 	parser.add_argument('-x', '--exclude_file', type=str, help='A file with one pattern for -e on each line. A run that removes does not start without it')
