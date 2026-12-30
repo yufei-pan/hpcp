@@ -4464,15 +4464,16 @@ def _as_listed(fd, st, listed):
 		if parent is not None:
 			os.close(parent)
 
-def _get_file_list_cache_key(path, exclude, boundary=None):
+def _get_file_list_cache_key(path, exclude, boundary=None, taken=False):
 	exclude_key = frozenset(exclude) if isinstance(exclude, (list, set)) else exclude
-	return (path, exclude_key, boundary)
+	return (path, exclude_key, boundary, taken)
 
-def get_file_list(path, exclude=None, max_workers=56, drop_cache=False, parallel_file_listing=True, boundary=None):
+def get_file_list(path, exclude=None, max_workers=56, drop_cache=False, parallel_file_listing=True, boundary=None, taken=False):
 	"""Unified file list getter with a single cache. Dispatches to get_file_list_serial or get_file_list_parallel based on serial.
 	Listing only reads: -rm removes by descriptors (process_remove), not while listing. boundary (-rme's destination
-	listing, _filesystem_boundary): stop at another filesystem below the root, and take no sizes."""
-	cache_key = _get_file_list_cache_key(path, exclude, boundary)
+	listing, _filesystem_boundary): stop at another filesystem below the root, and take no sizes. taken: path is a directory
+	that is listed whatever exclude says of it: exclude is asked of what it holds alone."""
+	cache_key = _get_file_list_cache_key(path, exclude, boundary, taken)
 	if drop_cache:
 		_get_file_list_cache.pop(cache_key, None)
 	if cache_key in _get_file_list_cache:
@@ -4485,9 +4486,9 @@ def get_file_list(path, exclude=None, max_workers=56, drop_cache=False, parallel
 		_end_line()
 		print(f"Getting file list for {path}")
 	if parallel_file_listing:
-		file_list, links, size, folders = get_file_list_parallel(path, max_workers=max_workers, exclude=exclude, boundary=boundary)
+		file_list, links, size, folders = get_file_list_parallel(path, max_workers=max_workers, exclude=exclude, boundary=boundary, taken=taken)
 	else:
-		file_list, links, size, folders = get_file_list_serial(path, exclude=exclude, boundary=boundary)
+		file_list, links, size, folders = get_file_list_serial(path, exclude=exclude, boundary=boundary, known_dir=taken)
 	result = (file_list, links, size, folders)
 	_get_file_list_cache[cache_key] = result
 	if announce:
@@ -4699,8 +4700,8 @@ def get_file_list_serial(root,exclude=None,recurse=True,_rate_limiter=None,respe
 	"""(files, links, size, folders) below root. Iterative: a tree deeper than Python's recursion limit (about 1000
 	levels) is listed too; each directory below root gets the checks a call for it as root would (length, exclude,
 	link, file, directory). recurse False lists root's entries only (its directories in folders, unchecked: a listing of
-	each says). boundary: see get_file_list. known_dir: root comes from a parent's listing (-pfl), which said directory:
-	checked as a directory below root is. show: draw the listing's line every _LINE_INTERVAL seconds (_show_listing); a
+	each says). boundary: see get_file_list. known_dir: root comes from a parent's listing (-pfl), which said directory (or is
+	taken, get_file_list): checked as a directory below root is. show: draw the listing's line every _LINE_INTERVAL seconds (_show_listing); a
 	-pfl job's call does not (the parent's loop draws it): in a pool worker with live counts (_my_live) it puts what it has
 	listed so far, its files, its links and its folders (a cell each), in its cells every _LINE_INTERVAL seconds, and the
 	rest when it ends, for the parent's line."""
@@ -4851,13 +4852,13 @@ def get_file_list_serial(root,exclude=None,recurse=True,_rate_limiter=None,respe
 		publish()
 	return frozenset(file_list), frozenset(links) , size, frozenset(folders - set(['.', '..']))
 
-def get_file_list_parallel(path,max_workers=56,exclude=None,boundary=None):
+def get_file_list_parallel(path,max_workers=56,exclude=None,boundary=None,taken=False):
 	global FILES_RATE_LIMIT
 	# skip if path is longer than 4096 characters (an error, as in get_file_list_serial)
 	if len(path) > 4096:
 		eprint(f'Listing error: {path}: path longer than 4096 characters, not listed')
 		return frozenset() ,frozenset(),0,frozenset()
-	if exclude and is_excluded(path,exclude):
+	if exclude and not taken and is_excluded(path,exclude):
 		return frozenset() ,frozenset(),0,frozenset()
 	if os.path.islink(path):
 		return frozenset() ,frozenset([path]),0,frozenset()
@@ -4872,6 +4873,7 @@ def get_file_list_parallel(path,max_workers=56,exclude=None,boundary=None):
 			recurse=False,
 			respect_file_rate_limit=False,
 			boundary=boundary,
+			known_dir=taken,
 		)
 		file_list = set(file_list)
 		link_list = set(link_list)
@@ -9420,7 +9422,8 @@ def build_entry_map(root, prefix='', parents=None, exclude=None, logical_root=No
 	exclude is matched against logical_root + relative path instead of the physical path,
 	so a base tree honours patterns written for the new tree. A root that is a symlink to a
 	directory is listed from its target (keys stay relative, exclude is still matched
-	against the given path). A missing root, or a symlink to anything else, yields only
+	against the given path). Where logical_root is root itself, root is taken whatever exclude says of it, and is listed
+	by its own name, a link too, so nothing is read that exclude leaves out. A missing root, or a symlink to anything else, yields only
 	the existing parents.
 	"""
 	entries = {}
@@ -9428,16 +9431,19 @@ def build_entry_map(root, prefix='', parents=None, exclude=None, logical_root=No
 		if os.path.isdir(path) and not os.path.islink(path):
 			entries[key] = path
 	root = os.path.abspath(root)
-	if os.path.islink(root) and os.path.isdir(root):
+	taken = logical_root == root
+	if taken:
+		root = os.path.join(root, '')
+	elif os.path.islink(root) and os.path.isdir(root):
 		if logical_root is None:
 			logical_root = root
 		root = os.path.realpath(root)
 	if not os.path.isdir(root) or os.path.islink(root):
 		return entries
-	post_filter = bool(exclude) and logical_root is not None
+	post_filter = bool(exclude) and logical_root is not None and not taken
 	error_start = len(ERRORS)
 	files, links, _, folders = get_file_list(root, exclude=None if post_filter else exclude, max_workers=max_workers,
-		drop_cache=True, parallel_file_listing=parallel_file_listing)
+		drop_cache=True, parallel_file_listing=parallel_file_listing, taken=taken)
 	# The listing goes on past a directory it cannot read; a map without that directory's entries would show them as
 	# deleted (or, on the base side, as added), so a patch or diff list made from it would be wrong.
 	failures = [error for error in ERRORS[error_start:] if _is_failure(error)]
@@ -9446,7 +9452,7 @@ def build_entry_map(root, prefix='', parents=None, exclude=None, logical_root=No
 		failures = [error for error in failures if not _listing_error_excluded(error, root, logical_root, exclude)]
 	if failures:
 		raise _partial_listing(root, len(failures))
-	entries[prefix or './'] = root
+	entries[prefix or './'] = os.path.realpath(root) if taken and os.path.islink(logical_root) else os.path.abspath(root)
 	below = len(root.rstrip(os.sep)) + 1
 	for paths, is_dir in ((files, False), (links, False), (folders, True)):
 		for path in paths:
@@ -17267,8 +17273,7 @@ def process_compare_file_list(src_paths: list, dests, max_workers = multiprocess
 			# (Where the contents alone land, they are compared under the source's name, as where the source lands.)
 			prefix = _trim_prefix(src_paths[0] if isinstance(dest, _TakesContents) else dest)
 			# (An exclude that fits the destination itself, 'hpcp srv/ -d srv/bk/ -e bk', keeps it out of the copy: it says nothing of what is in it.)
-			top = os.path.abspath(dest)
-			held = build_entry_map(dest, prefix, exclude=dest_exclude, logical_root=top if is_excluded(top, dest_exclude) else None, max_workers=max_workers, parallel_file_listing=parallel_file_listing)
+			held = build_entry_map(dest, prefix, exclude=dest_exclude, logical_root=os.path.abspath(dest), max_workers=max_workers, parallel_file_listing=parallel_file_listing)
 			# (An exclude says what is not extra there, and nothing of what the copy takes: 'hpcp * -d bk/ -e d' copies the folder d, named itself. So each folder where the
 			# listing lacks a name of the source is read again as it is, from the top down.)
 			for folder in sorted({name.rstrip('/').rpartition('/')[0] for name in new_map.keys() - held.keys()}) if dest_exclude else ():
