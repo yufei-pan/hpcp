@@ -1,6 +1,7 @@
 '''hpcp 10.13: a list, a comparison and a clean by a list say what the copy of the same words does.'''
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -264,6 +265,11 @@ def test_a_comparison_of_two_links_to_folders_is_of_what_the_copy_takes(tmp_path
 	words = [source.format(top=tmp_path), '-d', dest.format(top=tmp_path)]
 	rc, output = run(words + ['-dfl', 'rows'], tmp_path)
 	assert rc == 0 and _told(tmp_path / 'rows') == rows and (b'lead to: hpcp ' + source.format(top=tmp_path).encode() + b'/ -d ' in output) == (len(rows) == 1), output[-2000:]
+	if len(rows) == 1:
+		# (The command named, run as printed, compares the folders: without -cfl it copied v2 over v1.)
+		said = output.split(b'lead to: hpcp ')[1].splitlines()[0].decode()
+		rc, output = run(shlex.split(said), tmp_path)
+		assert rc == 0 and names(tmp_path / 'v1') == ['a'] and (tmp_path / 'v1/a').read_text() == 'v1/a' and b'v2/b' not in output, (rc, output[-2000:])
 	assert run(words, tmp_path)[0] == 0 and (os.readlink(str(tmp_path / 'previous')), names(tmp_path / 'v1')) == (('v2', ['a']) if len(rows) == 1 else ('v1', ['a', 'b']))
 	assert run(words + ['-dfl', 'rows'], tmp_path)[0] == 0 and _told(tmp_path / 'rows') == []
 

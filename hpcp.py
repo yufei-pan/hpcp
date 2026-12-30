@@ -17321,7 +17321,7 @@ def process_compare_file_list(src_paths: list, dests, max_workers = multiprocess
 			and os.path.islink(os.path.abspath(src_paths[0])) and os.path.islink(os.path.abspath(dests[0]))):
 		# ('hpcp current -d previous', two links typed without a slash: the copy makes previous the link that current is.)
 		link = os.path.abspath(src_paths[0])
-		print(f'The links themselves are compared, as the copy takes them. For the folders that they lead to: hpcp {_shell_word(src_paths[0])} -d {_shell_word(dests[0])}')
+		print(f'The links themselves are compared, as the copy takes them. To compare the folders that they lead to: hpcp {_shell_word(src_paths[0])} -d {_shell_word(dests[0])} -cfl')
 		new_map, base_map = {os.path.basename(link): link}, {os.path.basename(link): os.path.abspath(dests[0])}
 	else:
 		# With image sources, patterns match '/' + the path inside each tree on both sides (as -diff -si -d DIR does).
