@@ -17287,6 +17287,12 @@ def process_compare_file_list(src_paths: list, dests, max_workers = multiprocess
 				src_new, src_base = build_store_maps(src, dests[0], exclude=exclude, max_workers=max_workers, parallel_file_listing=parallel_file_listing)
 			new_map.update(src_new)
 			base_map.update(src_base)
+	elif (len(dests) == 1 and isinstance(dests[0], _TakesContents) and not isinstance(src_paths[0], _LinkedFolder) and not is_excluded(os.path.abspath(src_paths[0]), exclude)
+			and os.path.islink(os.path.abspath(src_paths[0])) and os.path.islink(os.path.abspath(dests[0]))):
+		# ('hpcp current -d previous', two links typed without a slash: the copy makes previous the link that current is.)
+		link = os.path.abspath(src_paths[0])
+		print(f'The links themselves are compared, as the copy takes them. For the folders that they lead to: hpcp {_shell_word(src_paths[0])} -d {_shell_word(dests[0])}')
+		new_map, base_map = {os.path.basename(link): link}, {os.path.basename(link): os.path.abspath(dests[0])}
 	else:
 		# With image sources, patterns match '/' + the path inside each tree on both sides (as -diff -si -d DIR does).
 		rooted = bool(src_image_roots)
@@ -18908,7 +18914,7 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 		# A list that could not be read: what it names nobody can tell from an extra at the destination (-rme). An image: unmounted, above.
 		unread_sources = sum(map(_is_failure, ERRORS[source_errors:]))
 		named, held_back = _named_sources(src_path, not target_file_list)
-		if not (remove or dest_image or target_file_list or compare_file_list or diff_file_list):
+		if not (dest_image or target_file_list or remove and not (compare_file_list or diff_file_list)):
 			named = [_linked_folder(src) or src for src in named]  # (the word held back is not there, so no link with a slash)
 		src_paths.extend(named)
 		# A source that is not there stops -rme, and a move as a file that failed to copy does: see copy_failures.

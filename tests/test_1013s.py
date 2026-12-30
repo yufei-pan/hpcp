@@ -218,3 +218,29 @@ def test_a_list_with_a_clash_asks_no_folder_whether_two_spellings_are_one_name(h
 	assert hpcp.hpcp(['x/a', 'x/Readme', 'y/a', 'y/README'], target_file_list='L', single_thread=True) == 213
 	assert [error for error in hpcp.ERRORS if 'README' in error] == []
 	assert sorted(name for name in hpcp._parse_file_list_lines(hpcp.load_file_list('L'))) == ['README', 'Readme', 'a']
+
+
+# ---- two links to folders
+
+@pytest.mark.parametrize('source, dest, rows', [('current', 'previous', [('M', 'current')]), ('{top}/current', '{top}/previous', [('M', 'current')]), ('current/', 'previous', [('A', 'b'), ('M', 'a')]),
+	('current/.', 'previous', [('A', 'b'), ('M', 'a')]), ('{top}/current/.', 'previous', [('A', 'b'), ('M', 'a')])], ids=['links', 'by-full-paths', 'a-slash', 'a-dot', 'a-dot-by-its-full-path'])
+def test_a_comparison_of_two_links_to_folders_is_of_what_the_copy_takes(tmp_path, source, dest, rows):
+	# (`hpcp current -d previous` makes previous the link that current is, and its comparison was of the two folders.)
+	for name in ('v1/a', 'v2/a', 'v2/b'):
+		write(tmp_path / name, name)
+	os.symlink('v2', str(tmp_path / 'current'))
+	os.symlink('v1', str(tmp_path / 'previous'))
+	words = [source.format(top=tmp_path), '-d', dest.format(top=tmp_path)]
+	rc, output = run(words + ['-dfl', 'rows'], tmp_path)
+	assert rc == 0 and _told(tmp_path / 'rows') == rows and (b'lead to: hpcp ' + source.format(top=tmp_path).encode() + b'/ -d ' in output) == (len(rows) == 1), output[-2000:]
+	assert run(words, tmp_path)[0] == 0 and (os.readlink(str(tmp_path / 'previous')), names(tmp_path / 'v1')) == (('v2', ['a']) if len(rows) == 1 else ('v1', ['a', 'b']))
+	assert run(words + ['-dfl', 'rows'], tmp_path)[0] == 0 and _told(tmp_path / 'rows') == []
+
+
+def test_a_comparison_of_a_link_with_a_folder_stays_one_of_two_folders(tmp_path):
+	# (The copy refuses the pair, 162, and names what to write.)
+	for name in ('v1/a', 'v2/a', 'v2/b'):
+		write(tmp_path / name, name)
+	os.symlink('v2', str(tmp_path / 'current'))
+	rc, output = run(['current', '-d', 'v1', '-dfl', 'rows'], tmp_path)
+	assert rc == 0 and _told(tmp_path / 'rows') == [('A', 'b'), ('M', 'a')], output[-2000:]
