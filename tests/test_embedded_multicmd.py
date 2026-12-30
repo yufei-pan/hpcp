@@ -15,10 +15,11 @@ def _run_with_embedded_multicmd(tmp_path, code):
 
 
 @pytest.mark.parametrize('installed, uses_installed', [
-	("'1.87'", True),
+	("'1.88'", True),
 	("'1.100'", True),   # float('1.100') == 1.1 would wrongly reject it
 	("'2.0'", True),
-	("'1.86'", False),   # older than the embedded copy
+	("'1.87'", False),   # older than the embedded copy: 10.11's, which counted down over what was typed (1.88)
+	("'1.86'", False),   # older still: 10.09's and 10.10's copy
 	("'1.85'", False),   # older still: 10.06 to 10.08's copy
 	("'1.83'", False),   # older still: 10.05's copy
 	("'1.82'", False),   # older still: it showed a later atexit handler's unwaited commands live (1.83)
@@ -37,7 +38,7 @@ def _run_with_embedded_multicmd(tmp_path, code):
 	("'1.59'", False),   # older still: no thread-start fix (1.60)
 	("'1.58'", False),   # older still: no pass_fds
 	("'1.56'", False),   # the floor pip accepts, older than the embedded copy
-	("'1.9'", False),    # minor 9 < 87, though float('1.9') > 1.87
+	("'1.9'", False),    # minor 9 < 88, though float('1.9') > 1.88
 	("'garbage'", False),
 	(None, False),       # a module without a version
 ])
@@ -48,11 +49,11 @@ def test_an_installed_multicmd_is_used_only_when_not_older_than_the_embedded_one
 		cwd=str(tmp_path), env=env, universal_newlines=True, check=True).stdout.split()
 	assert out[0] == str(uses_installed)
 	if not uses_installed:
-		assert out[1] == '1.87'
+		assert out[1] == '1.88'
 
 
 def test_embedded_multicmd_is_used_when_the_installed_one_is_older(tmp_path):
-	assert _run_with_embedded_multicmd(tmp_path, 'import hpcp; print(hpcp.multiCMD.version)').strip() == '1.87'
+	assert _run_with_embedded_multicmd(tmp_path, 'import hpcp; print(hpcp.multiCMD.version)').strip() == '1.88'
 
 
 @pytest.mark.skipif(os.name != 'posix', reason='pass_fds is POSIX')
@@ -64,7 +65,7 @@ r, w = os.pipe()
 task = hpcp.multiCMD.run_commands([['sh', '-c', 'echo through >&%d' % w]], quiet=True, return_object=True, pass_fds=(w,))[0]
 os.close(w)
 print(hpcp.multiCMD.version, task.returncode, os.read(r, 100).decode().strip())"""
-	assert _run_with_embedded_multicmd(tmp_path, code).split() == ['1.87', '0', 'through']
+	assert _run_with_embedded_multicmd(tmp_path, code).split() == ['1.88', '0', 'through']
 
 
 def test_the_import_gate_tracks_the_embedded_copy_and_no_installer_is_asked_for_multicmd():
@@ -76,7 +77,7 @@ def test_the_import_gate_tracks_the_embedded_copy_and_no_installer_is_asked_for_
 		source = f.read()
 	# the embed sits one tab in, inside the import's signal mask (9.88)
 	gate = re.search(r"\) < \((\d+), (\d+)\):\n\t\t\traise ImportError\('multiCMD too old'\)", source)
-	assert '%s.%s' % gate.groups() == '1.87'
+	assert '%s.%s' % gate.groups() == '1.88'
 	header = source[:source.index('# ///\n', source.index('# /// script\n') + 1)]
 	assert 'xxhash' in header and 'multicmd' not in header.lower()
 	with open(os.path.join(_ROOT, 'setup.py'), encoding='utf-8') as f:
@@ -96,19 +97,21 @@ def test_xxhash_is_not_required_where_stock_pip_cannot_install_it():
 @pytest.mark.parametrize('typed, answer', [(b'n\n', "'n'"), (b'n', 'None'), (b'n\x04', 'None')])
 def test_the_embedded_countdown_takes_only_a_line_ended_before_it_runs_out(tmp_path, typed, answer):
 	# hpcp's prompts (-dd's "All data ... will be lost", the destination prompt, a mount that fails) ask through the embedded
-	# multiCMD's countdown, and take no answer for their default. From 1.66 (hpcp 10.05 carries 1.83): at a terminal a line ended by Enter is the
-	# answer, and text with no Enter is none when the countdown runs out, also typed and then one Ctrl-D, which 1.64 (hpcp
-	# 9.93) waited on past the countdown for the line to end.
+	# multiCMD's question with a time limit, and take no answer for their default. From 1.66 (hpcp 10.05 carries 1.83): at a terminal a line ended by Enter is the
+	# answer, and text with no Enter is none when the time runs out, also typed and then one Ctrl-D, which 1.64 (hpcp
+	# 9.93) waited on past the time for the line to end. From 1.88 the question is written once and says until when it waits.
 	import pty
+	import re
 	master, slave = pty.openpty()
 	try:
 		os.write(master, typed)
 		env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(tmp_path), _ROOT]))
 		(tmp_path / 'multiCMD.py').write_text("version = '1.0'\n")  # too old: the embedded copy is used
 		code = 'import hpcp; print(repr(hpcp.multiCMD.input_with_timeout_and_countdown(1, "Q?")))'
-		out = subprocess.run([sys.executable, '-c', code], stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-			cwd=str(tmp_path), env=env, universal_newlines=True, timeout=20, start_new_session=True).stdout
+		done = subprocess.run([sys.executable, '-c', code], stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+			cwd=str(tmp_path), env=env, universal_newlines=True, timeout=20, start_new_session=True)
 	finally:
 		os.close(slave)
 		os.close(master)
-	assert out.strip().splitlines()[-1] == answer, out
+	assert done.stdout.strip().splitlines()[-1] == answer, done.stdout
+	assert re.fullmatch(r'Q\? \[1 s, until \d\d:\d\d:\d\d\]: ', done.stderr), repr(done.stderr)

@@ -2035,7 +2035,14 @@ def test_dd_between_disks_of_other_sector_sizes_keeps_the_partitions_sizes(tmp_p
 	def size(disk):
 		return int(_run('sgdisk', '--info=1', disk).partition('Partition size: ')[2].split()[0])
 	def check(partition):
-		_run('mount', '-o', 'ro', partition, mounted)
+		# Behind an `sgdisk --info` (size()) the partition table is read anew, and the kernel takes the partition away for up to 10 ms (6 of 200 tries, without
+		# hpcp; `udevadm settle` can return before it starts): a mount that fails is tried again, for 5 s at the most.
+		for _ in range(50):
+			done = subprocess.run(['mount', '-o', 'ro', partition, mounted], capture_output=True, text=True)
+			if done.returncode == 0:
+				break
+			time.sleep(0.1)
+		assert done.returncode == 0, done.stderr
 		try:
 			assert os.path.getsize(os.path.join(mounted, 'data')) == 150 << 20
 		finally:

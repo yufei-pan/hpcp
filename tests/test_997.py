@@ -352,13 +352,13 @@ def test_997_a_listing_job_that_raises_takes_its_counts_back(tmp_path, a_worker_
 	# for the rest of the listing.
 	for index in range(6):
 		_write(tmp_path / 'd' / ('f%d' % index))
-	real, seen = hpcp.get_file_repr, []
+	real, seen = hpcp.get_file_size, []
 	def raises_late(path, *args, **kwargs):
 		seen.append(path)
 		if len(seen) > 3:
 			raise MemoryError('stand-in')
 		return real(path, *args, **kwargs)
-	monkeypatch.setattr(hpcp, 'get_file_repr', raises_late)
+	monkeypatch.setattr(hpcp, 'get_file_size', raises_late)
 	with pytest.raises(MemoryError):
 		hpcp.get_file_list_serial(str(tmp_path / 'd'), recurse=False, known_dir=True, show=False)
 	assert a_worker_s_cells == [0.0] * (2 * hpcp._LIVE_CELLS)
