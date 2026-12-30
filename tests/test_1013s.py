@@ -114,6 +114,16 @@ def test_what_a_list_names_in_the_destination_is_no_part_of_a_comparison(tmp_pat
 	assert rc == 0 and _told(tmp_path / 'rows') == [('A', 'd/new'), ('D', 'old'), ('M', 'a')], output[-2000:]
 
 
+def test_what_a_list_names_where_it_is_stays_and_is_no_deletion(tmp_path):
+	# (`-d .` with the destination's own files beside one from elsewhere in the list: the copy leaves them, and the comparison showed them as deleted.)
+	for name in ('dest/app', 'dest/local/keep', 'dest/local/more', 'dest/old', 'src/new'):
+		write(tmp_path / name, name)
+	for found in (b'./app\n./local/keep\n../src/new\n', b'./app\n./local\n../src/new\n'):
+		rc, output = run(['-d', '.', '-dfl', str(tmp_path / 'rows')], tmp_path / 'dest', found)
+		unnamed = [] if b'./local\n' in found else [('D', 'local/more')]  # (a folder named holds all below it)
+		assert rc == 0 and _told(tmp_path / 'rows') == sorted(unnamed + [('A', 'src/'), ('A', 'src/new'), ('D', 'old')]), (rc, _told(tmp_path / 'rows'), output[-2000:])
+
+
 def test_a_list_that_names_the_destination_s_own_files_alone_has_nothing_to_compare(tmp_path):
 	write(tmp_path / 'out/f')
 	rc, output = run(['-d', 'out/', '-dfl', 'rows'], tmp_path, b'out/f\n')

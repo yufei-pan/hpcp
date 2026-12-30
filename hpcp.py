@@ -17327,10 +17327,13 @@ def process_compare_file_list(src_paths: list, dests, max_workers = multiprocess
 		# With image sources, patterns match '/' + the path inside each tree on both sides (as -diff -si -d DIR does).
 		rooted = bool(src_image_roots)
 		places = [(dest, there) for dest in dests for there in (os.path.abspath(dest), os.path.realpath(dest))]
+		stays = []
 		if _has_listed(src_paths):
 			# (What a list names in the destination, 'find . -type f | hpcp -d out/', the copy passes over.)
 			outside, skipped = _inside_destinations([src for src in src_paths if isinstance(src, _ListedSource)], dests, _AsSpelled())[:2]
 			outside = set(outside)
+			# (What it names where it is, 'hpcp -sfl list -d .', stays there, and is not deleted.)
+			stays = [src for src in src_paths if isinstance(src, _ListedSource) and src not in outside and any(_source_dest(src, dest) == os.path.abspath(src) for dest in dests)]
 			src_paths = [src for src in src_paths if not isinstance(src, _ListedSource) or src in outside]
 			if skipped:
 				print(f"Skipped {skipped} list entries inside the destination {', '.join(dests)}: a copy leaves them where they are")
@@ -17354,6 +17357,9 @@ def process_compare_file_list(src_paths: list, dests, max_workers = multiprocess
 			parts.append((linked or src, _source_entry_map(src, exclude=src_exclude, max_workers=max_workers, parallel_file_listing=parallel_file_listing, root=root)))
 		new_map = _merged_entries(parts, dests, excludes, max_workers=max_workers, parallel_file_listing=parallel_file_listing)
 		del parts
+		for src in stays:  # (where no other source lands on its place)
+			for name, path in _source_entry_map(src, exclude=exclude, max_workers=max_workers, parallel_file_listing=parallel_file_listing, root=_listed_root(src)).items():
+				new_map.setdefault(name, path)
 		for dest in dests:
 			dest_exclude = _rooted_excludes(exclude or (), dest) if rooted else exclude
 			# (Where the contents alone land, they are compared under the source's name, as where the source lands.)
