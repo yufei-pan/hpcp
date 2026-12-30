@@ -14980,8 +14980,8 @@ class _CannotSearch(RuntimeError):
 			f'nothing is copied or removed. To let it through: chmod u+rx {_shell_word(self.directory)}')
 
 def _last_link(path):
-	"""The last symlink on the way down the absolute path, as far as it can be followed, or None."""
-	found, current = None, os.sep
+	"""The last symlink on the way down path, as far as it can be followed, or None."""
+	found, current = None, os.sep if os.path.isabs(path) else ''
 	for part in path.split(os.sep):
 		current = os.path.join(current, part)
 		try:
@@ -15166,10 +15166,17 @@ def _identity_or_none(path):
 		return None
 
 def _of_other_mounts(path):
-	"""Whether path begins with /proc/PID of a process in another mount namespace. A folder there can be this host's own (docker run -v /srv:/srv, a service of this host),
-	with other mounts below it: by its real path a move took this host's files from below them."""
-	process = re.match(r'/proc/\d+/', path)
-	return process is not None and _identity_or_none(process.group() + 'ns/mnt') != _identity_or_none('/proc/self/ns/mnt')
+	"""Whether path leads through /proc/PID of a process in another mount namespace, by a link of this host too (way -> /proc/PID/root). A folder there can be this
+	host's own (docker run -v /srv:/srv, a service of this host), with other mounts below it: by its real path a move took this host's files from below them."""
+	own = _identity_or_none('/proc/self/ns/mnt')
+	link = own and _last_link(path)
+	with contextlib.suppress(OSError):  # (a link that is replaced just now)
+		for _ in range(40):  # (the links that the kernel follows on one path)
+			process = link and re.match(r'.*/proc/\d+/', link)  # (/host/proc too)
+			if process and _identity_or_none(process.group() + 'ns/mnt') not in (None, own):
+				return True
+			link = link and _last_link(os.path.join(os.path.dirname(link), os.readlink(link)))
+	return False
 
 def _real_folder(path, refused=None):
 	"""os.path.realpath(path); but path as it is where it is there and that names another place: /proc/PID/root and /proc/PID/cwd of a process in another mount

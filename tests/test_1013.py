@@ -592,12 +592,19 @@ def test_a_folder_that_this_host_shares_with_a_container_is_taken_by_the_name_gi
 
 
 @pytest.mark.skipif(not sys.platform.startswith('linux'), reason='/proc')
-def test_the_mounts_of_another_process_are_told_by_its_namespace(monkeypatch):
-	own = '/proc/%d/root/srv' % os.getpid()
-	assert not hpcp._of_other_mounts(own) and not hpcp._of_other_mounts('/srv') and not hpcp._of_other_mounts('/proc/self/root/srv')
+def test_the_mounts_of_another_process_are_told_by_its_namespace(tmp_path, monkeypatch):
+	# (By a link of this host too: a move through `way` took this host's files from below the volume, exit code 0, and a mirror was not refused.)
+	root = '/proc/%d/root' % os.getpid()
+	_linked(tmp_path, [('way', root), ('d/up', '../way/tmp'), ('x', 'x')], [])
+	monkeypatch.chdir(str(tmp_path))
+	there, here = [root + '/srv', str(tmp_path / 'way/srv'), 'way', 'd/up/f'], ['/srv', '/proc/self/root/srv', 'x', 'd', 'no/f']
+	assert not any(map(hpcp._of_other_mounts, there + here)) and hpcp._real_folder('way/tmp', '-rme') == os.path.realpath('/tmp')
 	real = hpcp._identity_or_none
 	monkeypatch.setattr(hpcp, '_identity_or_none', lambda path: (4, 1) if path == '/proc/%d/ns/mnt' % os.getpid() else real(path))
-	assert hpcp._of_other_mounts(own)
+	assert all(map(hpcp._of_other_mounts, there)) and not any(map(hpcp._of_other_mounts, here))
+	assert hpcp._real_folder('way/tmp') == root + '/tmp'
+	with pytest.raises(RuntimeError, match='takes no -rme'):
+		hpcp._real_folder('way/tmp', '-rme')
 
 
 def test_a_mirror_a_clean_a_patch_and_two_dots_after_a_link_are_refused_in_another_process_s_root(far):
