@@ -6525,7 +6525,7 @@ def _cp_held(command, src_path, target, fd, fst, space, through_link, new=False,
 	file is one hpcp just made (_cp_made): no -rbw read, no old copy, and a failure takes the name while it leads to
 	it. Errors name target, not the descriptor's name. base: the door's result for target's directory (None: its path), where
 	the name is looked at and taken, and cp with no route gets the landing below it (_io). src_fd: the source as copy_file
-	holds it (_cp_source), which every read here is of. A small plain file is copied into a new one without a cp (_copied_here). Under -co on macOS (_mac_co) cp gets -X, and the names that belong to
+	holds it (_cp_source), which every read here is of. A small plain file is copied without a cp (_copied_here). Under -co on macOS (_mac_co) cp gets -X, and the names that belong to
 	the content are given through fd (_mac_content_xattrs), as part of the copy: the file's other names, and its ACL, stay as
 	they are."""
 	base = os.path.dirname(target) if base is None else base
@@ -6550,7 +6550,7 @@ def _cp_held(command, src_path, target, fd, fst, space, through_link, new=False,
 	command, src_fds = _cp_source(command, src_path, src_fd)
 	try:
 		# (Not where room is short, which is cp's to try; and only where cp empties fd before it writes, should it have to do it after all.)
-		if not (new and src_fds and space is None and route == 'c' and _copied_here(command, src_fd, fd, fst, base)):
+		if not (src_fds and space is None and route == 'c' and _copied_here(command, src_fd, fd, fst, base, new)):
 			run_command_in_multicmd_with_path_check(command + [given], quiet=True, strict=True,
 				pass_fds=((fd,) if held else _io_fds(base, given, target)) + src_fds)
 		if content_names:
@@ -6625,15 +6625,17 @@ def _drop_inherited_acl(fd):
 # memory to memory; at 16 MiB cp takes a quarter longer.
 _PLAIN_BYTES = 1 << 20
 
-def _copied_here(command, src_fd, fd, fst, base):
-	"""Copy the regular file that src_fd holds into fd, the empty file in base that hpcp just made for it (fst: its fstat), as command, a cp, does and without the start of one,
-	which takes longer than all the rest: a clone where the filesystem makes one, else the data; for cp -a then owner, times and mode. The times come after the data: a copy that is
-	cut off never has its source's. False where the file is large or has more to it (an xattr, an ACL, a set-ID or sticky bit, zeros where cp is to make holes), where it changes as
-	it is read, and where anything fails: cp then writes fd anew, and says what is wrong."""
+def _copied_here(command, src_fd, fd, fst, base, new=True):
+	"""Copy the regular file that src_fd holds into fd, the empty file in base that hpcp just made for it (fst: its fstat; new False: an old copy, written in place), as
+	command, a cp, does and without the start of one, which takes longer than all the rest: a clone where the filesystem makes one, else the data; for cp -a then owner, times and mode. The times come after the data: a copy that is
+	cut off never has its source's. False where the file is large or has more to it (an xattr, an ACL, a set-ID or sticky bit, zeros where cp is to make holes), where an old
+	copy is another owner's (whose mode cp narrows first) or the source itself, where it changes as it is read, and where anything fails: cp then writes fd anew, and says what is wrong."""
 	with contextlib.suppress(OSError, AttributeError):  # (AttributeError: a Python without the xattr calls)
 		import fcntl
 		st, whole = os.fstat(src_fd), command[1] != '-f'
 		if st.st_size > _PLAIN_BYTES or whole and st.st_mode & 0o7000:
+			return False
+		if not new and (os.path.samestat(st, fst) or whole and (st.st_uid, st.st_gid) != (fst.st_uid, fst.st_gid)):
 			return False
 		holes = '--sparse=always' in command  # (read without a trace then, or not at all: what cp has to copy keeps its read time)
 		with open(os.open(_HELD_NAME % src_fd, os.O_RDONLY | (os.O_NOATIME if holes else 0)), 'rb', 0) as src:
@@ -6651,6 +6653,8 @@ def _copied_here(command, src_fd, fd, fst, base):
 			data = src.read(st.st_size + 1) if holes else None
 			if data and (bytes(512) in data or data.endswith(b'\0')):  # (no filesystem has smaller holes, but at the end)
 				return False
+			if not new:
+				os.ftruncate(fd, 0)
 			try:
 				fcntl.ioctl(fd, _FAT_IOCTL_SET_ATTRIBUTES & ~0xffff | 0x9409, src.fileno())  # (FICLONE, _IOW(0x94, 9, int), in this machine's form)
 			except OSError:

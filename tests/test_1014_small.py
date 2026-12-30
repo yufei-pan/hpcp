@@ -1,13 +1,15 @@
 '''hpcp 10.14: every small plain file is copied without a cp, and comes out as cp makes it. (What such a file is, and what falls back to cp: test_1013.py, with -lt and without.)'''
+import errno
 import os
 import stat
 import subprocess
 import sys
+import types
 
 import pytest
 
 import hpcp
-from test_1013 import _cps, _some, _told
+from test_1013 import NOBODY, _acl, _cps, _some, _told
 from test_landings import HPCP
 
 pytestmark = pytest.mark.skipif(not hpcp._PATH_FDS, reason='where cp writes a file that hpcp holds')
@@ -105,3 +107,60 @@ os.write = half'''
 	p = subprocess.run([sys.executable, HPCP, 'src', '-d', 'out/', '-s'], cwd=str(tmp_path), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
 	assert p.returncode == 0, p.stdout[-2000:]
 	assert all((tmp_path / 'out/src' / str(n)).read_bytes() == (tmp_path / 'src' / str(n)).read_bytes() and os.stat(str(tmp_path / 'out/src' / str(n))).st_mtime_ns == WHEN[1] for n in range(4))
+
+
+
+# ---- over an old copy
+
+@pytest.mark.parametrize('old', ['longer', 'shorter', 'empty', 'mode', 'xattr', 'acl', 'read-only'])
+@pytest.mark.parametrize('new', ['plain', 'nothing', 'xattr'])
+def test_a_small_file_is_written_over_an_old_copy_as_by_cp(tmp_path, copied, old, new):
+	source, places = tmp_path / 's', [tmp_path / 'out/f', tmp_path / 'by-cp']
+	_some(str(source), 0 if new == 'nothing' else 5000)
+	try:
+		if new == 'xattr':
+			os.setxattr(str(source), 'user.x', b'1')
+		for place in places:
+			_some(str(place), {'longer': 9000, 'empty': 0}.get(old, 300))
+			if old == 'xattr':
+				os.setxattr(str(place), 'user.old', b'1')
+			elif old == 'acl':
+				os.setxattr(str(place), 'system.posix_acl_access', _acl((1, 6, NOBODY), (2, 4, 12345), (4, 4, NOBODY), (16, 4, NOBODY), (32, 0, NOBODY)))
+			elif old in ('mode', 'read-only'):
+				os.chmod(str(place), 0o777 if old == 'mode' else 0o444)
+	except OSError as e:
+		pytest.skip('no such file here: %s' % e)
+	os.chmod(str(source), 0o640)
+	os.utime(str(source), ns=WHEN)
+	inode = os.stat(str(places[0])).st_ino
+	subprocess.check_call(['cp', '-af', str(source), str(places[1])])
+	for name in set(os.listxattr(str(places[1]))) - set(os.listxattr(str(source))):
+		os.removexattr(str(places[1]), name)  # (hpcp takes away what the source does not have)
+	os.utime(str(source), ns=WHEN)
+	assert copied(source, places[0]) == [] and bool(copied.cps) is (new == 'xattr'), copied.cps
+	assert _told(places[0]) == _told(places[1]) and (os.stat(str(places[0])).st_ino == inode) is (old != 'read-only')
+
+
+@pytest.mark.parametrize('why', ['itself', 'another-s', 'full'])
+def test_an_old_copy_that_is_cp_s_to_write(tmp_path, monkeypatch, copied, why):
+	# (The source itself, by a way that the checks before the copy do not see (a bind mount): cp says so, and it stays as it is. One of another owner: cp narrows its mode first.)
+	source, place = tmp_path / 's', tmp_path / 'out/f'
+	_some(str(source), 5000)
+	_some(str(place), 6000)
+	command = ['cp', '-afL', '/proc/self/fd/9']
+	fd, src_fd = os.open(str(source if why == 'itself' else place), os.O_WRONLY), os.open(str(source), os.O_PATH)
+	try:
+		fst = os.fstat(fd)
+		if why == 'another-s':
+			fst = types.SimpleNamespace(**{name: getattr(fst, name) for name in ('st_dev', 'st_ino', 'st_size', 'st_gid')}, st_uid=fst.st_uid + 1)
+		elif why == 'full':
+			import fcntl
+			def full(*a):
+				raise OSError(errno.ENOSPC, 'No space left on device')
+			monkeypatch.setattr(os, 'write', full)
+			monkeypatch.setattr(fcntl, 'ioctl', full)
+		assert hpcp._copied_here(command, src_fd, fd, fst, str(tmp_path / 'out'), False) is False
+	finally:
+		os.close(fd)
+		os.close(src_fd)
+	assert source.stat().st_size == 5000 and place.stat().st_size == (0 if why == 'full' else 6000)

@@ -108,7 +108,8 @@ def test_an_identical_file_costs_few_calls(copied, monkeypatch):
 def test_a_rewrite_in_place_costs_few_calls(copied, monkeypatch, kernel):
 	# 9.86: 25.6 a file. 10.05 12.5, 10.06 14.5 (15.5 as root, which asks the source for its capability): the source is held
 	# and passed to cp, as in a first copy (below). 3.10, whose tmpfs does not name access lists: where the copy lies is asked,
-	# by the device that hpcp has from its look (no stat), and where the source lies is not, as nothing is to be removed.
+	# by the device that hpcp has from its look (no stat), and where the source lies is not, as nothing is to be removed. 10.14: 16.5,
+	# and none of cp's own, nor its start (hpcp writes a small file itself, and asks where the source lies too).
 	asked = []
 	if kernel == '3.10':
 		monkeypatch.setattr(hpcp, '_ACLS_UNLISTED', True)
@@ -119,7 +120,7 @@ def test_a_rewrite_in_place_costs_few_calls(copied, monkeypatch, kernel):
 			handle.write('y')
 	with _counting(monkeypatch) as counts:
 		_copy_each(files, src, out, 'rewrite')
-	assert sum(counts.values()) / len(files) <= 15 + (os.geteuid() == 0) and len(asked) == (len(files) if kernel == '3.10' else 0), (counts, asked)
+	assert sum(counts.values()) / len(files) <= 17 + (os.geteuid() == 0) and len(asked) == (2 * len(files) if kernel == '3.10' else 0), (counts, asked)
 	assert all(open(path).read() == open(os.path.join(out, os.path.relpath(path, src))).read() for path in files)
 
 
