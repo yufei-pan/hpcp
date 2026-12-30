@@ -792,3 +792,9 @@ entries go last, in the same commit as the change:
 - Why we had to change: `hpcp app/ app -d out/ -d out/app/` ended with 0 and lacked `out/app/l`. Each source made the link in its turn, and the second one, whose other place that is, took it away as an old copy.
 - Original design was wrong because: a link goes where its target is by now, so its copies from earlier runs are removed first. Which run a copy came from was not asked; with one source for each place it never mattered.
 - Lesson: a step that clears a place before it fills one asks whether this same run filled it. Where two sources can have one place, test them together, with both orders.
+
+## 2026-12-30 A second way in passes the same gate
+- Changed: a folder that a link leads to (`-lt`) goes through the check for names that the destination takes for one, as a source does: the second name is not copied, `Destination clash`, 213.
+- Why we had to change: of `Foo` and `foo` in such a folder one was left on a volume that folds case, whole, with exit code 0 and no word.
+- Original design was wrong because: the check stands before the copy of the sources, and what links lead to is known only after it. It came to the copy loop by its own way, and nobody asked what the first way had asked.
+- Lesson: where a second step feeds a loop, list what the first step asks before it does, and ask the same by the same function.

@@ -3842,14 +3842,19 @@ def _copy_linked(source, places, exclude, max_workers):
 	listing's copy begins and ends with. All of it is there when this returns: a copy that waited for others would have to be asked for by each later step of the loop."""
 	if not os.path.isdir(source):
 		return copy_file(source, places)[2]
-	files, _, size, _ = ((), (), 0, ()) if os.path.islink(source) else get_file_list(source, exclude=exclude, parallel_file_listing=False)
+	listed = ((), (), 0, ()) if os.path.islink(source) else get_file_list(source, exclude=exclude, parallel_file_listing=False)
+	files, size, dropped = listed[0], listed[2], {}
+	if _names_may_fold([(source, places, True, None, None)], lambda _: listed):  # (Foo and foo, where the destination takes the two for one name: a clash, as of sources)
+		with contextlib.suppress(RuntimeError):  # (A folder that lands in itself, which only a link that leads back brings: copied as it is.)
+			lost = _settle_destinations([os.path.join(source, '')], [os.path.join(place, '') for place in places], exclude=exclude)[0]
+			dropped[source, tuple(places)] = set().union(*lost.values())
 	# (No pool where a new file is made at its name, _cp_new: a destination that takes two names for one, as macOS's does Foo and foo, would have two workers write one file at once.)
 	if max_workers < 2 or hasattr(os, 'chflags') or not _held_route() or len(files) <= _POOL_FROM and (len(files) < 2 or size <= _POOL_BYTES):
-		return copy_files_serial_batch([(source, places)], exclude=exclude)[2]
+		return copy_files_serial_batch([(source, places)], exclude=exclude, dropped=dropped)[2]
 	# (A worker takes some ms to start, and a small folder is copied before many of them have: with -j 128, 60 folders of 66 files took 5.3 s with a worker
 	# for each file and 1.9 s with 8. So small files get a worker for every 16 of them, and 8 at least; large ones one each.)
 	workers = len(files) if size > _POOL_BYTES else min(len(files), max(8, len(files) // 16))
-	return copy_files_parallel_batch([(source, places)], min(max_workers, workers), exclude=exclude)[2]
+	return copy_files_parallel_batch([(source, places)], min(max_workers, workers), exclude=exclude, dropped=dropped)[2]
 
 def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_tracked=None,dir_records=None,_placed=None,also=(),_asked=None,
 					 max_workers=1):

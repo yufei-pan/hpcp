@@ -20,6 +20,7 @@ hpcp.bat available on github: simple old tk based GUI intended for basic windows
 ## Upgrading to 10.14 from 10.13
 
 - **Several `-d`, one in another, with sources that lie in one another** (`hpcp app/ app -d out/ -d out/app/`): a link that both sources hold is there for both. The second one took it away from the first one's place, with exit code 0.
+- **`-lt` of a folder that holds `Foo` and `foo`, onto a volume that takes both for one name** (a Mac's, vfat): 213 and `Destination clash`, as with the same two as sources; the first one stays. One was written over the other, with exit code 0.
 
 ## Upgrading to 10.13 from 10.12
 
