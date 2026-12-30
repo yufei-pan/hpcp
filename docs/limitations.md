@@ -472,6 +472,13 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Approved:** 2026-12-28, chief's decision C1756 (not the user's words; it rests on theirs of 2026-12-08). The user did not ask for it. To undo: "another try at -lt in 10.12", or "a dead link left says 0 again".
 
 
+### Links that lead back can make a run with `-lt` go on and on
+- **Kind:** deferred.
+- **What the operator sees:** Links that lead back can make a run go on and on, as in 10.12 and before: a link into the folder that holds the destination, where another leads back to that folder (`app/l -> ../out/t` and `out/t/up -> ../../out`, copied to `out/new/`), or two that go through links to their own folder (`x -> .`). Each turn brings the same folders again, one folder deeper. The first kind ends by itself with 190 or 162 (seconds to minutes with small files; on Python 3.6 `Aborted`), with some 490 copies of what lies beside the destination, or a full disk. The second can double at every other turn (215,000 files and folders after two minutes) and ends only when you stop it, on a full disk too. Stop it with Ctrl-C, delete what was made (the folder in itself, `out/out`), and leave one of the links out by its name (`-e up`), or copy without `-lt`. A chain of more than some 970 links, each found behind the one before, ends as the first kind does.
+- **Why:** a folder that a link brought whole counts as half for the rest of the run, so it is copied again inside itself; a stop for it was built in several forms for 10.13, and each left out a part of some tree that comes whole without it, and the next run then ended with 0.
+- **Revisit when:** 10.14, which is to count such a folder as whole.
+
+
 ### A mirror by a stored list removes in the folder that a link leads to
 - **Kind:** known limitation.
 - **What the operator sees:** `hpcp current/ -fl LIST -rme` removes what LIST does not name from the folder that `current` leads to when the run begins, whoever made that link; so in every version. Way out: name the folder by its own name (`hpcp app/releases/5/ -fl LIST -rme`).

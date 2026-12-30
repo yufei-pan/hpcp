@@ -24,7 +24,6 @@ Check your scripts. Two moves now remove sources that stayed before:
 - **A source behind a link of another one** (`hpcp -rm src/lb/x src -d out/`, `src/lb` a link to a folder): what `src/lb/x` holds goes too. It stayed, mostly with exit code 0; look for such files where you moved so before.
 - **Refused now, a link copied to several destinations that are links to folders** (`hpcp current -d a -d b`): 162 (a move 212), nothing changed. It took the place of `a` and removed `b`, with 0. Use `current/`, or one `-d` a run.
 - **Refused now, a move of `current/.`**, as one of `current/` is (212): the link took the place of a destination that was a link to a folder.
-- **`-lt` stops links that lead into one another** by ever longer paths, after 40 rounds, with 162 (a move 212). A chain that stays at one depth is brought whole. Ones that multiply still run long.
 - **A patch made and applied by root (`-siff`)** gives new and changed links their source's owner, group and time, not root's; 10.13 has to make the patch too.
 - **Two sources of one name in a list or a comparison** (`hpcp run1/output run2/output -fl L`, or with `-cfl`) end with 213 and `Destination clash`, as in the copy, and the first one counts. It was 0 and the last one, unsaid. Folders that merge are no clash.
 - **A clean by a stored list (`-fl LIST -rme`) on vfat, or ext4 with `casefold`,** keeps a file that lies there in another case than in the list. It removed it, with exit code 0, in every version (on a Mac up to 10.11).
