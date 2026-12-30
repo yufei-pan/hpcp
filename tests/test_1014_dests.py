@@ -7,7 +7,7 @@ from conftest import skip_unless_apart
 from test_1006_names import names
 from test_1010x import _linked
 from test_1013 import _pooled
-from test_landings import run
+from test_landings import run, write
 
 pytestmark = pytest.mark.skipif(os.name != 'posix', reason='POSIX')
 
@@ -61,3 +61,45 @@ def test_a_source_that_an_exclude_names_stays_behind_the_link_of_another_one(tmp
 	rc, output = run(['s/', 's/a/lb/q', '-d', 'out/', '-e', 'q', '-rm', '-rf'] + how, tmp_path)
 	assert rc == 0 and b'Removing the 2 files and links' in output, output[-2000:]
 	assert not (tmp_path / 's').exists() and names(tmp_path / 'far/q') == names(tmp_path / 'out/q') == ['g', 'h']
+
+
+# ---- A clean by a stored list takes the extra folders too
+
+def _a_tree_and_its_list(top, source, more=()):
+	for name in ('s/f', 's/d/g', 's/kept/h'):
+		write(top / name, name)
+	(top / 's/empty').mkdir()
+	assert run([source, '-fl', 'L'] + list(more), top)[0] == 0
+	for name in ('s/new/deep/x', 's/half/x', 's/d/more/y'):
+		write(top / name, name)
+	(top / 's/bare/in').mkdir(parents=True)
+	os.unlink(str(top / 's/kept/h'))
+
+
+@pytest.mark.parametrize('more', [[], ['-nhfl']], ids=['hashes', 'names'])
+@pytest.mark.parametrize('source', ['s', 's/', './s/', '{}/s/'])
+def test_a_clean_by_a_list_removes_the_folders_that_it_does_not_name(tmp_path, source, more):
+	# (Their files went, and the empty folders stayed, though --help says files and folders.)
+	source = source.format(tmp_path)
+	_a_tree_and_its_list(tmp_path, source, more)
+	rc, output = run([source, '-fl', 'L', '-rme'], tmp_path)
+	assert rc == 147 and b'Directories in dest but not in src' in output and (tmp_path / 's/bare/in').is_dir(), output[-2000:]  # (named before the question; nobody answers it here)
+	rc, output = run([source, '-fl', 'L', '-rme', '-rf'], tmp_path)
+	assert rc == 0 and names(tmp_path / 's') == ['d/g', 'empty/', 'f', 'kept/'], output[-2000:]
+
+
+def test_a_clean_by_a_list_keeps_a_folder_with_something_in_it_that_stays(tmp_path):
+	_a_tree_and_its_list(tmp_path, 's/')
+	write(tmp_path / 's/new/deep/keep', 'k')
+	os.mkfifo(str(tmp_path / 's/half/fifo'))
+	rc, output = run(['s/', '-fl', 'L', '-rme', '-rf', '-e', 'keep', '-e', 'bare/'], tmp_path)
+	assert rc == 0 and [name for name in names(tmp_path / 's') if name.startswith(('new', 'half', 'bare'))] == ['bare/in/', 'half/fifo', 'new/deep/keep'], output[-2000:]
+
+
+@pytest.mark.parametrize('listed', ['', 's/f\n', 'other/\nother/f\n', 'f\n'], ids=['nothing', 'the-other-way', 'another-tree', 'no-folder'])
+def test_a_clean_by_a_list_that_says_nothing_of_the_folders_leaves_them(tmp_path, listed):
+	write(tmp_path / 's/f', 'f')
+	(tmp_path / 's/empty').mkdir()
+	(tmp_path / 'L').write_text(listed)
+	rc, output = run(['s/', '-fl', 'L', '-rme', '-rf'], tmp_path)
+	assert rc == (0 if listed == 'f\n' else 212) and names(tmp_path / 's') == ['empty/', 'f'], output[-2000:]

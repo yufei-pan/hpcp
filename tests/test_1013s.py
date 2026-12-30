@@ -423,7 +423,7 @@ def test_a_clean_reads_no_folder_but_once_each_where_a_listed_name_may_be_an_ext
 	(here / 'copy/d/DATA').mkdir()
 	real, read = hpcp._names_in, []
 	monkeypatch.setattr(hpcp, '_names_in', lambda folder: read.append(folder) or real(folder))
-	assert _cleaned('copy') == 0 and names(here / 'copy') == ['d/1', 'd/DATA/', 'd/README/', 'plain'], hpcp.ERRORS
+	assert _cleaned('copy') == 0 and names(here / 'copy') == ['d/1', 'plain'], hpcp.ERRORS  # (the two folders go too, from 10.14 on: extra, and empty)
 	assert read == [os.path.join('copy', 'd')], read
 
 

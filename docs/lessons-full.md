@@ -812,3 +812,10 @@ entries go last, in the same commit as the change:
 - Original design was wrong because: it asked whether the entry lands on itself. That is so for a list made in the destination alone, the case that was reported; the others land elsewhere and are passed over for where they lie.
 - What it costs: `find . -type f | hpcp -d out/ -cfl` names the copies in `out` too, so an old copy there whose source is gone is no longer shown. The list says it is there on purpose.
 - Lesson: when a report follows an action, ask the same question as the action, by its own function if it can be, and try each spelling of one path in the test.
+
+## 2026-12-30 Two removals under one flag take the same
+- Changed: a clean by a stored list removes the folders that the list does not name and that hold nothing that stays, by the function that a mirror uses, and names them before it asks.
+- Why we had to change: `--help` says of `-rme` "the files and folders", and by a list the files of an extra folder went while the folder stayed, empty.
+- Original design was wrong because: the clean by a list took the first of the two steps of a mirror. Nobody missed the second, as every test looked for files.
+- What stays: a list that names no folder that is there says nothing of folders, so none goes; nor does one whose names do not fit the tree.
+- Lesson: when one flag has two routes, test its help text on each, and give both the same function for the same step.

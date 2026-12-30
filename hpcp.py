@@ -14592,7 +14592,7 @@ def remove_extra_files(total_file_list, dests,max_workers,verbose,files_per_job,
 				print(f"No extra files found in {dests}")
 		else:
 			print(f"Files in dest but not in src count: {len(inDestNotInSrc)}")
-		extra_dirs = find_dirs(going=inDestNotInSrc) if find_dirs else {}
+		extra_dirs = find_dirs(going=inDestNotInSrc) if find_dirs and not unknown_lists else {}
 		_ask_for_extras(inDestNotInSrc, extra_dirs, remove_force)
 		if inDestNotInSrc:
 			start_time = time.monotonic()
@@ -15441,8 +15441,14 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 			# file_list_file already holds trimmed (relative) paths, so we don't
 			# pass src_paths -- entries are used as-is for the comparison.
 			# (Only a list of hashes and targets has a line that 10.10 and older made of a link that climbs: one of names alone holds no link by its target.)
-			remove_extra_files(file_list_file, [top], max_workers, verbose, files_per_job, single_thread, exclude=exclude, parallel_file_listing=parallel_file_listing,
-				remove_force=remove_force, list_lines=frozenset(lines) if append_hash or any(':' in line for line in lines) else frozenset())
+			dest_roots = _destination_roots([top])
+			folders = {os.path.abspath(os.path.join(os.path.dirname(top), name)) for name in file_list_file if name.endswith('/')}
+			def find_dirs(going):
+				# (None by a list that names no folder that is there: it says nothing of them.)
+				return _extra_directories([top], [top], exclude, dest_roots=dest_roots, named=(), covered=folders, going=set(map(os.path.abspath, going))) if any(map(os.path.isdir, folders)) else {}
+			extra_dirs = remove_extra_files(file_list_file, [top], max_workers, verbose, files_per_job, single_thread, exclude=exclude, parallel_file_listing=parallel_file_listing, dest_roots=dest_roots,
+				remove_force=remove_force, find_dirs=find_dirs, list_lines=frozenset(lines) if append_hash or any(':' in line for line in lines) else frozenset())
+			remove_extra_dirs([top], [top], dest_roots=dest_roots, found=extra_dirs)
 			print('-' * 80)
 		else:
 			print("Currently only supports removing extra files for a single src_path, given as an argument, when using file_list")
