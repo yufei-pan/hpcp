@@ -158,6 +158,7 @@ def _cp_failing(real_run, times):
 	return fake_run, calls
 
 
+@pytest.mark.usefixtures('by_cp')
 def test_copy_file_tries_a_failed_cp_once_more_and_reports_the_size(tmp_tree, hpcp_mod, reset_hpcp_globals, require_linux, monkeypatch):
 	src = tmp_tree.add_file('a.bin', os.urandom(300000))
 	dst = str(tmp_tree.dst / 'a.bin')
@@ -173,6 +174,7 @@ def test_copy_file_tries_a_failed_cp_once_more_and_reports_the_size(tmp_tree, hp
 	assert all(given in (path, held % given.rpartition('/')[2]) for given, path in zip(calls[-1][-2:], (src, dst))), calls[-1]
 
 
+@pytest.mark.usefixtures('by_cp')
 def test_copy_file_with_two_destinations_writes_only_one(tmp_tree, hpcp_mod, reset_hpcp_globals, require_linux, monkeypatch):
 	src = tmp_tree.add_file('a.bin', os.urandom(4096))
 	alt = tmp_tree.root / 'dst2'
@@ -188,6 +190,7 @@ def test_copy_file_with_two_destinations_writes_only_one(tmp_tree, hpcp_mod, res
 	assert not os.path.exists(d2)
 
 
+@pytest.mark.usefixtures('by_cp')
 def test_copy_file_gives_up_after_two_attempts(tmp_tree, hpcp_mod, reset_hpcp_globals, require_linux, monkeypatch, capsys):
 	src = tmp_tree.add_file('a.bin', os.urandom(4096))
 	fake_run, calls = _cp_failing(hpcp_mod.run_command_in_multicmd_with_path_check, 9)

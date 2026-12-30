@@ -389,7 +389,7 @@ MAKE_HOLES = False  # -S: cp makes a hole of every long run of zeros in every fi
 # True in a move (-rm with a destination): a copy is on disk before it is reported copied (_sync_landing), so no source goes
 # while its copy may be only in memory.
 SYNC_COPIES = False
-NEW_BESIDE = False  # -lt's copies: a new file takes its name once it is whole, as a later run takes what is there as it is (_cp_new); a small plain one is copied without a cp (_copied_here)
+NEW_BESIDE = False  # -lt's copies: a new file takes its name once it is whole, as a later run takes what is there as it is (_cp_new)
 MIRROR_FS_PARAMS = True
 ERRORS = []
 
@@ -6525,7 +6525,7 @@ def _cp_held(command, src_path, target, fd, fst, space, through_link, new=False,
 	file is one hpcp just made (_cp_made): no -rbw read, no old copy, and a failure takes the name while it leads to
 	it. Errors name target, not the descriptor's name. base: the door's result for target's directory (None: its path), where
 	the name is looked at and taken, and cp with no route gets the landing below it (_io). src_fd: the source as copy_file
-	holds it (_cp_source), which every read here is of. Under -co on macOS (_mac_co) cp gets -X, and the names that belong to
+	holds it (_cp_source), which every read here is of. A small plain file is copied into a new one without a cp (_copied_here). Under -co on macOS (_mac_co) cp gets -X, and the names that belong to
 	the content are given through fd (_mac_content_xattrs), as part of the copy: the file's other names, and its ACL, stay as
 	they are."""
 	base = os.path.dirname(target) if base is None else base
@@ -6549,8 +6549,10 @@ def _cp_held(command, src_path, target, fd, fst, space, through_link, new=False,
 		command = [command[0], command[1] + 'X'] + command[2:]
 	command, src_fds = _cp_source(command, src_path, src_fd)
 	try:
-		run_command_in_multicmd_with_path_check(command + [given], quiet=True, strict=True,
-			pass_fds=((fd,) if held else _io_fds(base, given, target)) + src_fds)
+		# (Not where room is short, which is cp's to try; and only where cp empties fd before it writes, should it have to do it after all.)
+		if not (new and src_fds and space is None and route == 'c' and _copied_here(command, src_fd, fd, fst, base)):
+			run_command_in_multicmd_with_path_check(command + [given], quiet=True, strict=True,
+				pass_fds=((fd,) if held else _io_fds(base, given, target)) + src_fds)
 		if content_names:
 			# part of the copy: a name that cannot be given (an SMB share without named streams takes no resource fork) fails
 			# it, as cp -f's own copy of the xattrs failed it in 9.97, with the same cleanup below
@@ -6619,47 +6621,56 @@ def _drop_inherited_acl(fd):
 	with contextlib.suppress(OSError, AttributeError):
 		os.removexattr(fd, 'system.posix_acl_access')
 
-# -lt: up to this size hpcp copies a plain file itself (_copied_here), with one read and one write. A copy by cp took 0.86 ms there (0.53 of 4 KiB), by hpcp 0.22 (0.03), from
+# Up to this size hpcp copies a plain file itself (_copied_here), with one read and one write. A copy by cp took 0.86 ms there (0.53 of 4 KiB), by hpcp 0.22 (0.03), from
 # memory to memory; at 16 MiB cp takes a quarter longer.
 _PLAIN_BYTES = 1 << 20
 
-def _copied_here(src_fd, fd, made, base):
-	"""-lt: copy the regular file that src_fd holds into fd, the empty file in base that hpcp just made for it (made: its fstat), as cp -a does and without the start of one, which
-	takes longer than all the rest: a clone where the filesystem makes one, else the data; owner, times and mode. Returns the room it takes. None where the file is large or has
-	more to it (an xattr, an ACL, a set-ID or sticky bit), where it changes as it is read, and where anything fails: cp then writes fd anew, and says what is wrong."""
-	with contextlib.suppress(OSError, AttributeError), open(_HELD_NAME % src_fd, 'rb', 0) as src:  # (AttributeError: a Python without the xattr calls)
+def _copied_here(command, src_fd, fd, fst, base):
+	"""Copy the regular file that src_fd holds into fd, the empty file in base that hpcp just made for it (fst: its fstat), as command, a cp, does and without the start of one,
+	which takes longer than all the rest: a clone where the filesystem makes one, else the data; for cp -a then owner, times and mode. The times come after the data: a copy that is
+	cut off never has its source's. False where the file is large or has more to it (an xattr, an ACL, a set-ID or sticky bit, zeros where cp is to make holes), where it changes as
+	it is read, and where anything fails: cp then writes fd anew, and says what is wrong."""
+	with contextlib.suppress(OSError, AttributeError):  # (AttributeError: a Python without the xattr calls)
 		import fcntl
-		st = os.fstat(src_fd)
-		try:
-			names = _with_acls(os.listxattr(src.fileno()), src.fileno(), st.st_dev)
-		except OSError as e:
-			if e.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
-				raise
-			names = ()
-		if st.st_size > _PLAIN_BYTES or st.st_mode & 0o7000 or set(names) - {'security.selinux'}:
-			return None
-		if names:
-			os.getxattr(fd, 'security.selinux')  # (_cp_made has given it; ENODATA where no SELinux runs: a label is an xattr like others there, cp's to copy)
-		try:
-			fcntl.ioctl(fd, _FAT_IOCTL_SET_ATTRIBUTES & ~0xffff | 0x9409, src.fileno())  # (FICLONE, _IOW(0x94, 9, int), in this machine's form)
-		except OSError:
-			data = src.read(st.st_size + 1)
-			if len(data) != st.st_size or os.write(fd, data) != len(data):
-				return None
+		st, whole = os.fstat(src_fd), command[1] != '-f'
+		if st.st_size > _PLAIN_BYTES or whole and st.st_mode & 0o7000:
+			return False
+		holes = '--sparse=always' in command  # (read without a trace then, or not at all: what cp has to copy keeps its read time)
+		with open(os.open(_HELD_NAME % src_fd, os.O_RDONLY | (os.O_NOATIME if holes else 0)), 'rb', 0) as src:
+			if whole:
+				try:
+					names = _with_acls(os.listxattr(src.fileno()), src.fileno(), st.st_dev)
+				except OSError as e:
+					if e.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
+						raise
+					names = ()
+				if set(names) - {'security.selinux'}:
+					return False
+				if names:
+					os.getxattr(fd, 'security.selinux')  # (_cp_made has given it; ENODATA where no SELinux runs: a label is an xattr like others there, cp's to copy)
+			data = src.read(st.st_size + 1) if holes else None
+			if data and (bytes(512) in data or data.endswith(b'\0')):  # (no filesystem has smaller holes, but at the end)
+				return False
+			try:
+				fcntl.ioctl(fd, _FAT_IOCTL_SET_ATTRIBUTES & ~0xffff | 0x9409, src.fileno())  # (FICLONE, _IOW(0x94, 9, int), in this machine's form)
+			except OSError:
+				data = data or src.read(st.st_size + 1)
+				if len(data) != st.st_size or os.write(fd, data) != len(data):
+					return False
 		os.close(os.dup(fd))  # (a network filesystem says at a close what it could not write)
-		if (made.st_uid, made.st_gid) != (st.st_uid, st.st_gid):
-			_chown_like_cp(fd, st, base)
-		os.utime(fd, ns=(st.st_atime_ns, st.st_mtime_ns))
-		os.fchmod(fd, stat.S_IMODE(st.st_mode))  # (last: cp could not write a read-only one)
-		return os.fstat(fd).st_blocks * 512
-	return None
+		if whole:
+			if (fst.st_uid, fst.st_gid) != (st.st_uid, st.st_gid):
+				_chown_like_cp(fd, st, base)
+			os.utime(fd, ns=(st.st_atime_ns, st.st_mtime_ns))
+			os.fchmod(fd, stat.S_IMODE(st.st_mode))  # (last: cp could not write a read-only one)
+		return True
+	return False
 
 def _cp_made(command, src_path, target, src_st, space, base=None, src_fd=None, private=False):
 	"""cp src_path, a regular file, into target, a new file hpcp makes for it (O_EXCL: never through a link put at the name;
 	FileExistsError when a name is there) and cp writes through its own descriptor (_cp_held): (that descriptor, still open
 	for the caller to close, the made file's fstat, the size). A failure removes the made file while its name still leads to
 	it.
-	(-lt: hpcp copies a small plain file itself, _copied_here.)
 	A plain run gives the new file the source's SELinux label (_label_like) before cp writes it, and takes off the ACL entries
 	its directory gave it (_drop_inherited_acl); cp -a gives it the owner once it has written: given first, the data would be
 	charged to the owner while it is written (XFS enforces an owner's or a group's quota on a root write, not on root's
@@ -6682,11 +6693,7 @@ def _cp_made(command, src_path, target, src_st, space, base=None, src_fd=None, p
 		narrow = not made.st_mode & stat.S_IWUSR
 		if narrow:
 			os.fchmod(fd, stat.S_IMODE(made.st_mode) | stat.S_IWUSR)
-		size = None
-		if NEW_BESIDE and command == ['cp', '-af'] and space is None and src_fd is not None and _held_route() == 'c':  # ('c': cp empties fd first)
-			size = _copied_here(src_fd, fd, made, base)
-		if size is None:
-			size = _cp_held(command, src_path, target, fd, made, space, False, new=True, base=base, src_fd=src_fd)
+		size = _cp_held(command, src_path, target, fd, made, space, False, new=True, base=base, src_fd=src_fd)
 		if narrow and CONTENT_ONLY:
 			os.fchmod(fd, stat.S_IMODE(made.st_mode))
 		return fd, made, size

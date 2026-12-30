@@ -159,7 +159,7 @@ def test_a_killed_copy_of_what_a_link_leads_to_leaves_no_half_file(tmp_path, by)
 		hpcp.os.kill(hpcp.os.getpid(), 9)
 if BY == "hpcp":
 	here = hpcp._copied_here
-	hpcp._copied_here = lambda src_fd, fd, *a: killed(hpcp.os.readlink("/proc/self/fd/%d" % src_fd), fd) or here(src_fd, fd, *a)
+	hpcp._copied_here = lambda command, src_fd, fd, *a: killed(hpcp.os.readlink("/proc/self/fd/%d" % src_fd), fd) or here(command, src_fd, fd, *a)
 else:
 	hpcp._PLAIN_BYTES, held = -1, hpcp._cp_held
 	hpcp._cp_held = lambda command, source, target, fd, *a, **k: killed(source, fd) or held(command, source, target, fd, *a, **k)'''
@@ -287,12 +287,12 @@ def _cps(monkeypatch):
 	return started
 
 
-@pytest.fixture
-def brought(tmp_path, monkeypatch, reset_hpcp_globals):
-	'''Copies a file as -lt does what a link leads to: brought(source, place) says its errors.'''
+@pytest.fixture(params=[True, False], ids=['-lt', 'source'])
+def brought(request, tmp_path, monkeypatch, reset_hpcp_globals):
+	'''Copies a file as -lt does what a link leads to, or as an ordinary source: brought(source, place) says its errors.'''
 	if not hpcp._PATH_FDS or hpcp._held_route() != 'c':
 		pytest.skip('where cp writes a file that hpcp holds, and empties it first')
-	monkeypatch.setattr(hpcp, 'NEW_BESIDE', True)
+	monkeypatch.setattr(hpcp, 'NEW_BESIDE', request.param)
 	(tmp_path / 'out').mkdir()
 	return lambda source, place: hpcp.copy_file(str(source), [str(place)]) and list(hpcp.ERRORS)
 
@@ -348,7 +348,7 @@ def test_a_plain_file_that_hpcp_cannot_copy_itself_is_copied_by_cp(tmp_path, mon
 	else:
 		monkeypatch.setattr(hpcp, '_chown_like_cp', fails(errno.EIO))
 		here = hpcp._copied_here
-		monkeypatch.setattr(hpcp, '_copied_here', lambda src_fd, fd, made, base: once.append(1) or here(src_fd, fd, types.SimpleNamespace(st_uid=made.st_uid + 1, st_gid=made.st_gid), base))
+		monkeypatch.setattr(hpcp, '_copied_here', lambda command, src_fd, fd, made, *a: once.append(1) or here(command, src_fd, fd, types.SimpleNamespace(st_uid=made.st_uid + 1, st_gid=made.st_gid, st_size=0), *a))
 	started = _cps(monkeypatch)
 	assert brought(source, tmp_path / 'out/f') == [] and once and len(started) == 1, started
 	assert (tmp_path / 'out/f').read_bytes() == source.read_bytes() and os.stat(str(tmp_path / 'out/f')).st_mtime_ns == os.stat(str(source)).st_mtime_ns
@@ -393,17 +393,11 @@ def test_a_clone_is_asked_for_by_the_kernel_s_number(tmp_path, monkeypatch, brou
 	assert asked == [getattr(fcntl, 'FICLONE', 0x40049409)]  # (Python names it from 3.12 on; x86's and ARM's below)
 
 
-def test_what_a_source_holds_and_co_and_a_full_disk_go_by_cp(tmp_path, monkeypatch, brought):
+def test_a_copy_that_may_find_no_room_goes_by_cp(tmp_path, monkeypatch, brought):
 	_some(str(tmp_path / 's'))
 	started = _cps(monkeypatch)
-	monkeypatch.setattr(hpcp, 'NEW_BESIDE', False)
-	assert brought(tmp_path / 's', tmp_path / 'out/f') == [] and len(started) == 1
-	monkeypatch.setattr(hpcp, 'NEW_BESIDE', True)
-	monkeypatch.setattr(hpcp, 'CONTENT_ONLY', True)
-	assert brought(tmp_path / 's', tmp_path / 'out/g') == [] and len(started) == 2
-	monkeypatch.setattr(hpcp, 'CONTENT_ONLY', False)
 	monkeypatch.setattr(hpcp, 'get_free_space_bytes', lambda path: 100)
-	assert [error for error in brought(tmp_path / 's', tmp_path / 'out/h') if not error.startswith('Space warning:')] == [] and len(started) == 3  # (short of room: warned of first, then cp's to try)
+	assert [error for error in brought(tmp_path / 's', tmp_path / 'out/h') if not error.startswith('Space warning:')] == [] and len(started) == 1  # (warned of first, then cp's to try)
 
 
 def test_only_a_temporary_file_that_is_there_is_warned_of(tmp_path, monkeypatch, capsys):

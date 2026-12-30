@@ -20,6 +20,7 @@ import time
 import pytest
 
 import hpcp
+from conftest import BY_CP
 from test_1000 import HPCP, _five_sources, _stderr_that_cannot_be_written, _stdout_file
 
 posix_only = pytest.mark.skipif(os.name != 'posix', reason='POSIX: pipes, descriptor limits, signals')
@@ -683,7 +684,7 @@ def test_1001_a_stop_s_line_lands_in_no_file_with_standard_descriptors_closed(tm
 	env = {k: v for k, v in os.environ.items() if k not in ('PYTHONUNBUFFERED', 'CP_PATH')}
 	env['CP_PATH'] = root + '/slow-cp'
 	closed = {'out+err': (1, 2), 'in+err': (0, 2), 'stderr-open': ()}[shape]
-	proc = subprocess.Popen([sys.executable, HPCP, 'src/', '-d', 'dst/', '-s'], cwd=root, env=env, stdin=subprocess.DEVNULL,
+	proc = subprocess.Popen([sys.executable, BY_CP, 'src/', '-d', 'dst/', '-s'], cwd=root, env=env, stdin=subprocess.DEVNULL,
 		**_where(closed, stoppable=True))
 	try:
 		_wait_for(root + '/started', proc)

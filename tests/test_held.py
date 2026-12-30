@@ -55,6 +55,7 @@ def fresh(monkeypatch, reset_hpcp_globals):
 	monkeypatch.setattr(hpcp, '_SPARSE', [None, False])
 	monkeypatch.setattr(hpcp, '_HELD', [None, None])
 	monkeypatch.setattr(hpcp, '_HELD_GIVEN', None)
+	monkeypatch.setattr(hpcp, '_PLAIN_BYTES', -1)  # (these are of what cp does, with small files)
 	hpcp.check_path.cache_clear()
 	yield hpcp
 	hpcp.check_path.cache_clear()

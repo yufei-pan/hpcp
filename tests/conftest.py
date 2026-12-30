@@ -242,6 +242,16 @@ def hpcp_mod():
 	return hpcp
 
 
+# hpcp's command line with every file copied by cp, a small one too: for a test that puts a cp of its own in CP_PATH.
+BY_CP = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'by_cp.py')
+
+
+@pytest.fixture
+def by_cp(monkeypatch):
+	"""The same in this process: for a test that puts something in the place of the call that starts cp."""
+	monkeypatch.setattr(hpcp, '_PLAIN_BYTES', -1)
+
+
 @pytest.fixture
 def restore_argv():
 	old = sys.argv[:]
