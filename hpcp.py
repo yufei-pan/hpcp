@@ -6625,11 +6625,25 @@ def _drop_inherited_acl(fd):
 # memory to memory; at 16 MiB cp takes a quarter longer.
 _PLAIN_BYTES = 1 << 20
 
+# What an NFSv4 server makes of a mode, as its xattr: the ACL that allows OWNER@, GROUP@ and EVERYONE@ something, in this order, and says nothing else.
+_ACL_OF_A_MODE = re.compile(rb'\0{7}[\0@].{4}\0{3}'.join((rb'\0{3}\x03', rb'\x06OWNER@\0\0', rb'\x06GROUP@\0\0', rb'\x09EVERYONE@\0{3}')), re.DOTALL)
+
+def _not_copied(name, src_fd, fd):
+	"""Whether cp -a would give the copy fd nothing for the xattr name of its source (src_fd), and say nothing: its label, which hpcp gives (_label_like; ENODATA where no SELinux runs: an
+	xattr like others there), and a name that the copy's filesystem has no place for (ENOTSUP), such as the one that Lustre (lustre.lov) and NFSv4 (system.nfs4_acl) give each of their
+	files. (Run with cp 8.22 to 9.12.) But a POSIX ACL is cp's to copy, and an NFSv4 ACL that says more than a mode: cp 9.7 and later fail there."""
+	try:
+		os.getxattr(fd, name)
+		return name == 'security.selinux'
+	except OSError as e:
+		return e.errno in (errno.ENOTSUP, errno.EOPNOTSUPP) and name not in _ACL_XATTRS and (name != 'system.nfs4_acl' or bool(_ACL_OF_A_MODE.fullmatch(os.getxattr(src_fd, name))))
+
 def _copied_here(command, src_fd, fd, fst, base, new=True):
-	"""Copy the regular file that src_fd holds into fd, the empty file in base that hpcp just made for it (fst: its fstat; new False: an old copy, written in place), as
-	command, a cp, does and without the start of one, which takes longer than all the rest: a clone where the filesystem makes one, else the data; for cp -a then owner, times and mode. The times come after the data: a copy that is
-	cut off never has its source's. False where the file is large or has more to it (an xattr, an ACL, a set-ID or sticky bit, zeros where cp is to make holes), where an old
-	copy is another owner's (whose mode cp narrows first) or the source itself, where it changes as it is read, and where anything fails: cp then writes fd anew, and says what is wrong."""
+	"""Copy the regular file that src_fd holds into fd (fst: its fstat), the empty file in base that hpcp just made for it or, with new False, an old copy that is written in place, as
+	command, a cp, does and without the start of one, which takes longer than all the rest: a clone where the filesystem makes one, else the data; for cp -a then owner, times and
+	mode. The times come after the data: a copy that is cut off never has its source's. False where the file is large or has more to it (an xattr that the copy can have, an ACL, a
+	set-ID or sticky bit, zeros where cp is to make holes), where an old copy is another owner's (whose mode cp narrows first) or the source itself, where it changes as it is read,
+	and where anything fails: cp then writes fd anew, and says what is wrong."""
 	with contextlib.suppress(OSError, AttributeError):  # (AttributeError: a Python without the xattr calls)
 		import fcntl
 		st, whole = os.fstat(src_fd), command[1] != '-f'
@@ -6646,10 +6660,8 @@ def _copied_here(command, src_fd, fd, fst, base, new=True):
 					if e.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
 						raise
 					names = ()
-				if set(names) - {'security.selinux'}:
+				if not all(_not_copied(name, src.fileno(), fd) for name in names):
 					return False
-				if names:
-					os.getxattr(fd, 'security.selinux')  # (_cp_made has given it; ENODATA where no SELinux runs: a label is an xattr like others there, cp's to copy)
 			data = src.read(st.st_size + 1) if holes else None
 			if data and (bytes(512) in data or data.endswith(b'\0')):  # (no filesystem has smaller holes, but at the end)
 				return False

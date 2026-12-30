@@ -2,6 +2,7 @@
 import errno
 import os
 import stat
+import struct
 import subprocess
 import sys
 import types
@@ -164,3 +165,35 @@ def test_an_old_copy_that_is_cp_s_to_write(tmp_path, monkeypatch, copied, why):
 		os.close(fd)
 		os.close(src_fd)
 	assert source.stat().st_size == 5000 and place.stat().st_size == (0 if why == 'full' else 6000)
+
+
+# ---- the xattr that a network filesystem gives each of its files
+
+def _nfs4_acl(*entries):
+	return struct.pack('>I', len(entries)) + b''.join(struct.pack('>IIII', 0, flag, mask, len(who)) + who + bytes(-len(who) % 4) for flag, mask, who in entries)
+
+
+OWNER, GROUP, EVERYONE = (0, 0x16018f, b'OWNER@'), (0x40, 0x120089, b'GROUP@'), (0, 0x120089, b'EVERYONE@')
+
+
+@pytest.mark.parametrize('name, value, there, by_cp', [
+	('lustre.lov', b'layout', errno.ENOTSUP, False), ('lustre.lov', b'layout', errno.ENODATA, True),
+	('system.nfs4_acl', _nfs4_acl(OWNER, GROUP, EVERYONE), errno.ENOTSUP, False), ('system.nfs4_acl', _nfs4_acl(OWNER, GROUP, EVERYONE), errno.ENODATA, True),
+	('system.nfs4_acl', _nfs4_acl(OWNER, (0, 0x120089, b'bob@example.org'), GROUP, EVERYONE), errno.ENOTSUP, True), ('system.nfs4_acl', _nfs4_acl(OWNER, OWNER, EVERYONE), errno.ENOTSUP, True),
+	('system.posix_acl_access', b'acl', errno.ENOTSUP, True), ('user.x', b'1', errno.ENOTSUP, False)],
+	ids=['lustre-elsewhere', 'lustre-to-lustre', 'nfs4-elsewhere', 'nfs4-to-nfs4', 'a-user', 'odd', 'posix-acl', 'user'])
+def test_what_the_copy_s_filesystem_has_no_place_for_needs_no_cp(tmp_path, monkeypatch, copied, name, value, there, by_cp):
+	# (cp -a leaves it out without a word, 8.22 to 9.12, run with a source that lists it. But cp 9.7 and later fail where an NFSv4 ACL says more than a mode.)
+	listed, get, source = os.listxattr, os.getxattr, tmp_path / 's'
+	of_source = lambda path: os.path.realpath('/proc/self/fd/%d' % path if path.__class__ is int else path) == str(source)
+	def got(path, asked, **how):
+		if asked != name:
+			return get(path, asked, **how)
+		if of_source(path):
+			return value
+		raise OSError(there, os.strerror(there))
+	_some(str(source))
+	monkeypatch.setattr(os, 'listxattr', lambda path, **how: listed(path, **how) + [name] * of_source(path))
+	monkeypatch.setattr(os, 'getxattr', got)
+	assert copied(source, tmp_path / 'out/f') == [] and bool(copied.cps) is by_cp
+	assert (tmp_path / 'out/f').read_bytes() == source.read_bytes()
