@@ -805,3 +805,10 @@ entries go last, in the same commit as the change:
 - Original design was wrong because: a folder made on the way to one file has to be told from one that is whole, and only the first kind was asked for. That a whole folder can lie in a half one was not seen.
 - What we did not do: a stop after so many turns. It was built in several forms for 10.13, and each cut a tree that ends by itself.
 - Lesson: a mark for what is not done yet needs an end: the step that does it, or the question whether it has been done. And look for the state that makes a loop go on before you count its turns.
+
+## 2026-12-30 One thing, asked by its place and not by its spelling
+- Changed: what a list names in the destination of a comparison gets the name that it has there, so it is not shown as deleted, whether the list says `./f` from within, `out/f` from above or the full path.
+- Why we had to change: the copy passes over all of these alike, and the comparison said `D` for two of the three.
+- Original design was wrong because: it asked whether the entry lands on itself. That is so for a list made in the destination alone, the case that was reported; the others land elsewhere and are passed over for where they lie.
+- What it costs: `find . -type f | hpcp -d out/ -cfl` names the copies in `out` too, so an old copy there whose source is gone is no longer shown. The list says it is there on purpose.
+- Lesson: when a report follows an action, ask the same question as the action, by its own function if it can be, and try each spelling of one path in the test.

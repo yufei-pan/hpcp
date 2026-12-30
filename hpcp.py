@@ -17382,8 +17382,14 @@ def process_compare_file_list(src_paths: list, dests, max_workers = multiprocess
 			# (What a list names in the destination, 'find . -type f | hpcp -d out/', the copy passes over.)
 			outside, skipped = _inside_destinations([src for src in src_paths if isinstance(src, _ListedSource)], dests, _AsSpelled())[:2]
 			outside = set(outside)
-			# (What it names where it is, 'hpcp -sfl list -d .', stays there, and is not deleted.)
-			stays = [src for src in src_paths if isinstance(src, _ListedSource) and src not in outside and _lands_on_itself(src, dests)]
+			# (What it names where it is, 'hpcp -sfl list -d .' or 'find out | hpcp -d out/', stays there under the name that it has there, and is not deleted.)
+			def names_there(path):
+				return {_list_landing(os.path.relpath(path, there)) for _, there in places if _lies_in(there, path)}
+			for src in (src for src in src_paths if isinstance(src, _ListedSource) and src not in outside):
+				path = os.path.abspath(src)
+				for name in names_there(os.path.join(_real_folder(os.path.dirname(path)), os.path.basename(path))) or names_there(path):
+					stays.append(_ListedSource(src))
+					stays[-1].landing = name
 			src_paths = [src for src in src_paths if not isinstance(src, _ListedSource) or src in outside]
 			if skipped:
 				print(f"Skipped {skipped} list entries inside the destination {', '.join(dests)}: a copy leaves them where they are")
