@@ -393,7 +393,8 @@ def _ascii(name):
 
 @pytest.mark.parametrize('platform', ['linux', 'darwin'])
 @pytest.mark.parametrize('listed, held, alike', [('d/README', 'd/readme', hpcp._folded), ('D/f', 'd/f', hpcp._folded), ('caf\u00c9', 'caf\u00e9', hpcp._folded), ('\u0416', '\u0436', hpcp._folded),
-	('\u0416/\u0416.TXT', '\u0416/\u0416.txt', _ascii)], ids=['file', 'folder', 'letter', 'no-ascii', 'ascii-alone'])
+	('\u0416/\u0416.TXT', '\u0416/\u0416.txt', _ascii),
+	('d/A:1', 'd/a:1', hpcp._folded), ('A\tb', 'a\tb', hpcp._folded)], ids=['file', 'folder', 'letter', 'no-ascii', 'ascii-alone', 'a-colon', 'a-tab'])
 def test_a_clean_keeps_a_file_that_the_volume_names_in_another_case(here, monkeypatch, platform, listed, held, alike):
 	# (vfat, and ext4 with casefold: a file that was there keeps its case, and the clean by the source's list took it for extra, with exit code 0.)
 	skip_unless_apart(here, ('A', 'a'))
@@ -446,6 +447,16 @@ def test_a_clean_takes_no_name_that_lies_beside_another_in_other_letters(here, l
 	before = names(here / 'copy')
 	rc = hpcp.hpcp(['copy/'], target_file_list='L', remove_extra=True, remove_force=True, exclude=excluded or None, single_thread=True)
 	assert rc == (0 if gone else 212) and sorted(set(before) - set(names(here / 'copy'))) == gone, (rc, hpcp.ERRORS)
+
+
+def test_a_clean_folds_no_line_of_the_list_that_is_no_file_s_name(here, monkeypatch):
+	# (Of a million listed files it folded two and more strings each, the second lines and `name:hash`, and took seconds longer than 10.12.)
+	listed = ['d/{}'.format(number) for number in range(30)]
+	_list_and_copy(here, here / 'copy', listed + ['gone'], listed)
+	real, folded = hpcp._folded, []
+	monkeypatch.setattr(hpcp, '_folded', lambda path: folded.append(path) or real(path))
+	assert _cleaned('copy') == 0 and 'extra' not in names(here / 'copy'), hpcp.ERRORS
+	assert len(folded) <= 8, folded
 
 
 def test_a_listed_name_is_another_spelling_where_no_folder_holds_both(here):

@@ -14538,7 +14538,10 @@ def remove_extra_files(total_file_list, dests,max_workers,verbose,files_per_job,
 					for file in other:
 						missing.setdefault(_folded(file), []).append(file)
 					names_in = functools.lru_cache(maxsize=None)(_names_in)
-					for name in src_entries - dest_trimmed:
+					# Folding keeps a ':' and a tab, so a name that has one can be no extra's where no extra has it. By these most of a list's strings are left out unfolded, its
+					# second lines and 'name:hash' among them: two and more for each file, which took seconds. One pass, no set of the differences: a million files have 3 million.
+					colon, tab = (any(mark in file for file in other) for mark in ':\t')
+					for name in (name for name in src_entries if (colon or ':' not in name) and (tab or '\t' not in name) and name not in dest_trimmed):
 						files = not name.endswith('/') and missing.get(_folded(name))
 						if files and os.path.lexists(os.path.join(dest_base, name)):
 							known.update(file for file in files if _another_spelling(name, file, dest_base, names_in))
