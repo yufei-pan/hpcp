@@ -86,6 +86,13 @@ def test_an_exclude_that_fits_the_source_says_of_an_image_what_it_says_of_the_co
 	assert [(op, path[len(below):]) for op, path in _told() if path.startswith(below) and not path.endswith('/')] == rows
 
 
+def test_a_source_that_is_a_link_is_listed_by_its_folder_for_an_image(here):
+	# (A FAT that is mounted below it is known by its real path: a guard.)
+	write(here / 'real/f')
+	os.symlink('real', 'link')
+	assert hpcp.build_store_maps(str(here / 'link'), str(here / 'store'), max_workers=1)[0][str(here / 'link/f')[1:]] == os.path.realpath(str(here / 'real/f'))
+
+
 # ---- the sources of a list, beside the destination
 
 @pytest.mark.parametrize('dest', ['out/', '{top}/out/', 'link/'], ids=['relative', 'absolute', 'by-a-link'])
