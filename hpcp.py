@@ -15449,10 +15449,9 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 	# One map for both, so that a list holds what a comparison with it looks for.
 	workers = 1 if single_thread else max_workers
 	error_start = len(ERRORS)
-	# (A link typed with a slash that an exclude names, the copy takes for the link and leaves out: nothing of it is listed.)
-	parts = [(not isinstance(src, _ListedSource) and _linked_folder(src) or src,
-		_source_entry_map(src, exclude=exclude, max_workers=workers, parallel_file_listing=parallel_file_listing, partial=not comparing)) for src in src_paths
-		if isinstance(src, _ListedSource) or not is_excluded(os.path.abspath(src), exclude) or not _linked_folder(src)]
+	# (A link typed with a slash that an exclude names is no folder to the look for a clash, as to the copy's, which leaves it out; the list holds what it leads to, as ever.)
+	parts = [(not isinstance(src, _ListedSource) and not is_excluded(os.path.abspath(src), exclude) and _linked_folder(src) or src,
+		_source_entry_map(src, exclude=exclude, max_workers=workers, parallel_file_listing=parallel_file_listing, partial=not comparing)) for src in src_paths]
 	hidden = unread + sum(map(_is_failure, ERRORS[error_start:]))
 	new_map = _merged_entries(parts, [os.path.join(file_list, '')], exclude, max_workers=workers, parallel_file_listing=parallel_file_listing, lists=True)
 	del parts

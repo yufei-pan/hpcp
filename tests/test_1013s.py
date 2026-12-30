@@ -198,12 +198,12 @@ def test_two_sources_that_the_copy_merges_are_no_clash(tmp_path, sources, holds)
 		assert run(sources + words + ['-dfl', 'rows'], tmp_path)[0] == 0 and _told(tmp_path / 'rows') == [('M', 'f')]
 
 
-@pytest.mark.parametrize('sources, pattern, holds', [(['current/', 'run2/output'], 'current', ['output']), (['current/'], 'current', []), (['current/.'], 'current', []),
-	(['apps/current/', 'apps/v1/'], 'current', ['./', 'app', 'lib']), (['t/x.tmp/', 't/b'], '*.tmp', ['b/', 'b/x'])],
+@pytest.mark.parametrize('sources, pattern, holds', [(['current/', 'run2/output'], 'current', ['./', 'output']), (['current/'], 'current', ['./', 'output']), (['current/.'], 'current', ['./', 'output']),
+	(['apps/current/', 'apps/v1/'], 'current', ['./', 'app', 'lib', 'lib/', 'lib/y']), (['t/x.tmp/', 't/b'], '*.tmp', ['./', 'b/', 'b/x', 'x'])],
 	ids=['with-a-file-of-its-name', 'alone', 'a-dot', 'beside-a-folder', 'by-a-pattern'])
-def test_a_list_holds_nothing_of_a_linked_source_that_an_exclude_leaves_out(tmp_path, sources, pattern, holds):
-	# (The copy takes such a source for the link and leaves it out. The list held what it leads to, so a file of the same name was a clash, 213, and the list held the
-	# one that was not copied: a clean by it then removed the copied one.)
+def test_a_linked_source_that_an_exclude_names_makes_no_clash_in_a_list(tmp_path, sources, pattern, holds):
+	# (The copy takes such a source for the link and leaves it out. The list took it for its folder in the look for a clash: 213 where the copy ends 0, and a file that
+	# the copy takes missing from the list, which a clean by it then removed. The list holds what 10.12's held.)
 	for name in ('v2/output', 'run2/output', 'apps/v1/app', 'apps/v1/lib', 'staging/lib/y', 'real/x', 't/b/x'):
 		write(tmp_path / name, name)
 	for link, target in (('current', 'v2'), ('apps/current', '../staging'), ('t/x.tmp', '../real')):
@@ -211,11 +211,15 @@ def test_a_list_holds_nothing_of_a_linked_source_that_an_exclude_leaves_out(tmp_
 	words = sources + ['-e', pattern]
 	rc, output = run(words + ['-d', 'out/'], tmp_path)
 	assert rc == 0, output[-2000:]
+	copied = names(tmp_path / 'out') if (tmp_path / 'out').is_dir() else []
 	rc, output = run(words + ['-fl', 'L'], tmp_path)
 	lines = (tmp_path / 'L').read_text().splitlines()
 	assert rc == 0 and sorted(line.partition(':')[0] for line in lines if '\t' not in line) == holds, (rc, lines, output[-2000:])
 	rc, output = run(words + ['-fl', 'L', '-dfl', 'rows'], tmp_path)
 	assert rc == 0 and _told(tmp_path / 'rows') == [], output[-2000:]
+	if copied:
+		rc, output = run(['out/', '-fl', 'L', '-rme', '-rf'], tmp_path)
+		assert rc == 0 and names(tmp_path / 'out') == copied, (rc, output[-2000:])
 
 
 @pytest.mark.parametrize('sources', [['a.txt', 'd/', 'bk/'], ['a.txt', 'd/', 'link/'], ['bk/.', 'a.txt', 'd/']], ids=['last', 'by-a-link', 'first'])
