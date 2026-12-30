@@ -38,6 +38,15 @@ def test_a_link_to_the_folder_that_holds_the_destination_brings_it_once(tmp_path
 	assert not [name for name in names(tmp_path / 'out') if name.startswith('out/out/out/')]
 
 
+@pytest.mark.parametrize('how', [['-s'], ['-j', '4']], ids=['serial', 'pool'])
+def test_a_folder_behind_a_link_that_came_as_a_link_is_brought_whole(tmp_path, how):
+	# (`sh/cur` was brought for `app/b`, as the link that it is, and `sh/cur/v1`, there with one file for `app/a`, taken for whole with it: `g` was missing, and the next run ended with 0.)
+	_linked(tmp_path, [('sh/cur', 'rel'), ('app/a', '../sh/cur/v1/f'), ('app/b', '../sh/cur'), ('app/c', '../sh/cur/v1')], ['app/own', 'sh/rel/v1/f', 'sh/rel/v1/g'])
+	rc, output = run(['app', '-d', 'out/', '-lt'] + how, tmp_path)
+	assert rc == 162 and b'cur' in output, output[-2000:]  # (a folder stands where the link sh/cur would go, as before)
+	assert names(tmp_path / 'out/sh') == ['cur/v1/f', 'cur/v1/g'], output[-2000:]
+
+
 # ---- -lt: Foo and foo of a linked folder, where the destination takes the two for one name
 
 @pytest.mark.parametrize('one_name, code', [(True, 213), (False, 0)], ids=['folds', 'apart'])
