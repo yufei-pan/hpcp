@@ -7849,7 +7849,8 @@ def _copy_file(src_path, dest_paths, full_hash, verbose, concurrent_processes, b
 			ERRORS[copy_error_start:] = [error for error in ERRORS[copy_error_start:] if error.startswith('Space warning:')]
 			for dest in failures.keys() - refused.keys() - {dest_path}:
 				# (Not one that had no room and was passed over: spilling over is what several -d are for. An error there, a read-only folder say, was not said at all.)
-				_line(f"Note: a file that could not be written to {_named_root(dest) or dest} went to another destination: -v names each, and why\n", sys.stdout, note=True)
+				# (With one -d in another the longest of them that holds the place need not be the one that did not take it: the place itself is named.)
+				_line(f"Note: a file that could not be written to {dest if _nested_named() else _named_root(dest) or dest} went to another destination: -v names each, and why\n", sys.stdout, note=True)
 			if verbose:
 				print(f'Copied {src_path} to {dest_path}')
 				print(f'Estimated remaining size: {format_bytes(dest_free_space - copiedSize)}B')

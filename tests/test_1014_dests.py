@@ -129,6 +129,19 @@ def test_a_file_that_a_destination_does_not_take_is_said_to_be_elsewhere(tmp_pat
 	assert rc == 0 and b'Note: a file' not in output, output[-2000:]
 
 
+@pytest.mark.skipif(hasattr(os, 'geteuid') and os.geteuid() == 0, reason='root writes there')
+def test_with_one_destination_in_another_the_note_names_the_place_that_was_not_taken(tmp_path):
+	# (It named `a/foo` for a file that `a/` did not take at `a/foo/f`, while `a/foo` had taken it, at `a/foo/foo/f`.)
+	_linked(tmp_path, [], ['src/foo/f', 'a/foo/foo/old'])
+	os.chmod(str(tmp_path / 'a/foo'), 0o555)
+	try:
+		rc, output = run(['src/', '-nds', '-s', '-d', 'a/', '-d', 'a/foo/'], tmp_path)
+	finally:
+		os.chmod(str(tmp_path / 'a/foo'), 0o755)
+	assert rc == 0 and (tmp_path / 'a/foo/foo/f').read_text() == 'src/foo/f', output[-2000:]
+	assert b'Note: a file that could not be written to %s went to another destination' % os.fsencode(str(tmp_path / 'a/foo/f')) in output, output[-2000:]
+
+
 @pytest.mark.parametrize('misses, lies', [(1, 'one'), (2, 'two')], ids=['once', 'twice'])
 @pytest.mark.parametrize('there', [False, True], ids=['new', 'rewritten'])
 @pytest.mark.usefixtures('by_cp')
