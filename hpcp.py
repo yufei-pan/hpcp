@@ -3762,7 +3762,7 @@ def _sync_tracked(source, landings, exclude):
 			missing.append((above, below))
 			above, below = os.path.dirname(above), os.path.dirname(below)
 		for above, below in reversed(missing):
-			records += _sync_directory(_real_folder(above) if os.path.islink(above) else above, [below])[3]
+			records += _sync_directory(os.path.realpath(above) if os.path.islink(above) else above, [below])[3]
 	if os.path.isdir(source) and not os.path.islink(source):
 		records += sync_directories_serial_batch([(source, landings)], exclude=exclude)[1]
 	return records
@@ -4013,7 +4013,7 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 						# Said always: an earlier copy at the spelled path is not kept for this link.
 						_line(f"{pformat(src)} -> {pformat(linkedTargetFile)} goes through a symlinked directory: its target is not tracked\n")
 						if os.path.exists(linked):
-							real = _real_folder(linked)
+							real = os.path.realpath(linked)
 							_asked.append((src, None if exclude and _excluded_or_below(real, exclude, stop=os.path.commonpath([real, above]), directory=os.path.isdir(real)) else real, None, tuple(dests)))
 					elif keep_target:
 						note = f"{pformat(sourceLinkedFile)}, linked by {pformat(src)}, is excluded: not copying it"
@@ -9438,7 +9438,7 @@ def build_entry_map(root, prefix='', parents=None, exclude=None, logical_root=No
 	elif os.path.islink(root) and os.path.isdir(root):
 		if logical_root is None:
 			logical_root = root
-		root = _real_folder(root)
+		root = os.path.realpath(root)
 	if not os.path.isdir(root) or os.path.islink(root):
 		return entries
 	post_filter = bool(exclude) and logical_root is not None and not taken
@@ -9453,7 +9453,7 @@ def build_entry_map(root, prefix='', parents=None, exclude=None, logical_root=No
 		failures = [error for error in failures if not _listing_error_excluded(error, root, logical_root, exclude)]
 	if failures:
 		raise _partial_listing(root, len(failures))
-	entries[prefix or './'] = _real_folder(root) if taken and os.path.islink(logical_root) else os.path.abspath(root)
+	entries[prefix or './'] = os.path.realpath(root) if taken and os.path.islink(logical_root) else os.path.abspath(root)
 	below = len(root.rstrip(os.sep)) + 1
 	for paths, is_dir in ((files, False), (links, False), (folders, True)):
 		for path in paths:
@@ -9475,7 +9475,7 @@ def _source_entry_map(src, exclude=None, max_workers=multiprocessing.cpu_count()
 		landing = src.landing.replace(os.sep, '/')
 		for source, parent in _implied_parents(src):
 			if os.path.isdir(source):  # (a link on the way too: the copy makes a directory of its name)
-				entries[parent.replace(os.sep, '/') + '/'] = _real_folder(source)
+				entries[parent.replace(os.sep, '/') + '/'] = os.path.realpath(source)
 	else:
 		landing = _trim_prefix(src)[:-1]
 	error_start = len(ERRORS)
@@ -9488,7 +9488,7 @@ def _source_entry_map(src, exclude=None, max_workers=multiprocessing.cpu_count()
 	for paths, end in ((files, ''), (links, ''), (folders, '/')):
 		for path in paths:
 			name = '/'.join(filter(None, (landing, path[below:].replace(os.sep, '/'))))
-			entries[(name or '.') + end] = path if path[below:] or not end else _real_folder(path)  # (a link typed with a slash is its folder)
+			entries[(name or '.') + end] = path if path[below:] or not end else os.path.realpath(path)  # (a link typed with a slash is its folder)
 	return entries
 
 def _lands_on_itself(src, dests):
@@ -10244,7 +10244,7 @@ def _build_payload(rows, new_base, volume_roots, max_workers=1, verbose=False, e
 		source = _key_path(new_base, key)
 		if os.path.islink(source) and os.path.isdir(source):
 			# A symlinked root is listed from its target (build_entry_map); take its metadata there too.
-			source = _real_folder(source)
+			source = os.path.realpath(source)
 		sync_directory_metadata(source, [_key_path(volume_root, key) for volume_root in volume_roots])
 	_check_payload(payload, volume_roots, full_hash, max_workers, new_base, scan)
 
@@ -17511,7 +17511,7 @@ def _sync_implied_parents(src, dests, synced):
 		missing = [path for path in missing if not (os.path.lexists(path) and stat.S_ISREG(os.lstat(path).st_mode))]
 		if missing:
 			# A link to a directory (lnk/f) is made from the directory it leads to: the link itself has no mode to keep.
-			records += _sync_directory(_real_folder(source) if os.path.islink(source) and os.path.isdir(source) else source, missing)[3]
+			records += _sync_directory(os.path.realpath(source) if os.path.islink(source) and os.path.isdir(source) else source, missing)[3]
 	return records
 
 def _copy_job(source, dests, dest_image=None):

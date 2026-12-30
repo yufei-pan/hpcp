@@ -624,6 +624,25 @@ def test_a_move_into_another_process_s_root_is_no_move_onto_itself(far):
 	assert names(far / 'other/src') == ['f'] and not (far / 'src/f').exists()
 
 
+def test_a_comparison_with_a_folder_of_another_process_s_root_leaves_nothing_of_the_source_out(far):
+	# (By its text the destination lay in the source, so `sub` was left out of the comparison, and the copy brings it.)
+	_linked(far, [], ['s/f', 's/sub/g'])
+	(far / 'other/s/sub').mkdir(parents=True)
+	assert _hpcp(str(far / 's') + os.sep, dest_paths=[str(far / 'root/s/sub') + os.sep], diff_file_list=str(far / 'rows')) == 0, hpcp.ERRORS
+	assert sorted((row.op, row.path) for row in hpcp.read_changes(str(far / 'rows'))) == [('A', 'f'), ('A', 'sub/'), ('A', 'sub/g')]
+
+
+def test_a_move_into_another_process_s_root_writes_that_folder_to_disk(far, monkeypatch):
+	# (Before the sources went, this host's folder of the same path was written to disk, and the one moved into was not.)
+	_linked(far, [], ['src/f'])
+	(far / 'dst').mkdir()
+	(far / 'other/dst').mkdir()
+	synced, real = set(), os.fsync
+	monkeypatch.setattr(os, 'fsync', lambda fd: synced.add(os.fstat(fd).st_ino) or real(fd))
+	assert _hpcp(str(far / 'src') + os.sep, dest_paths=[str(far / 'root/dst') + os.sep], remove=True, remove_force=True) == 0, hpcp.ERRORS
+	assert os.stat(str(far / 'other/dst')).st_ino in synced and os.stat(str(far / 'dst')).st_ino not in synced
+
+
 def test_a_source_with_two_dots_after_a_link_in_another_process_s_root_is_read_there(far):
 	# (`-rm root/current/../f` copied and removed this host's f.)
 	_linked(far, [('other/current', 'real/sub')], ['other/real/sub/x', 'other/real/f', 'f'])
