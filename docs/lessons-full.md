@@ -819,3 +819,9 @@ entries go last, in the same commit as the change:
 - Original design was wrong because: the clean by a list took the first of the two steps of a mirror. Nobody missed the second, as every test looked for files.
 - What stays: a list that names no folder that is there says nothing of folders, so none goes; nor does one whose names do not fit the tree.
 - Lesson: when one flag has two routes, test its help text on each, and give both the same function for the same step.
+
+## 2026-12-30 What a retry mends is still worth a word
+- Changed: a file that could not be written to one of several destinations and went to another one gives a `Note:`, once a run for each destination that did not take it. The exit code stays 0.
+- Why we had to change: such a file lay in the later destination though the first had room, and nothing said why but `-v`. On one test machine it happened a few times in a hundred runs, with 10.12 and 10.13, and the output held no cause.
+- Original design was wrong because: a retry that succeeds resolved the failed attempts, and its errors were dropped with them. That is right for the exit code. For the operator a disk that cannot be written is news, also when another one took the file.
+- Lesson: when a second way succeeds, count it as a success and say what the first way met, once.

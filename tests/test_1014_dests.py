@@ -103,3 +103,21 @@ def test_a_clean_by_a_list_that_says_nothing_of_the_folders_leaves_them(tmp_path
 	(tmp_path / 'L').write_text(listed)
 	rc, output = run(['s/', '-fl', 'L', '-rme', '-rf'], tmp_path)
 	assert rc == (0 if listed == 'f\n' else 212) and names(tmp_path / 's') == ['empty/', 'f'], output[-2000:]
+
+
+# ---- Several destinations: a file that cannot be written to the first goes to the next, and it is said
+
+@pytest.mark.skipif(hasattr(os, 'geteuid') and os.geteuid() == 0, reason='root writes there')
+@pytest.mark.parametrize('how', [['-s'], ['-j', '4']], ids=['serial', 'pool'])
+def test_a_file_that_a_destination_does_not_take_is_said_to_be_elsewhere(tmp_path, how):
+	# (Exit code 0, and no word but with -v: a disk that fails looked as one that is in use.)
+	_linked(tmp_path, [], ['app/f', 'app/g', 'app/d/h', 'one/d/old', 'two/old'])
+	os.chmod(str(tmp_path / 'one'), 0o555)
+	try:
+		rc, output = run(['app/', '-nds', '-d', 'one/', '-d', 'two/'] + how, tmp_path)
+	finally:
+		os.chmod(str(tmp_path / 'one'), 0o755)
+	assert rc == 0 and names(tmp_path / 'one') == ['d/h', 'd/old'] and names(tmp_path / 'two') == ['f', 'g', 'old'], output[-2000:]
+	assert output.count(b'Note: a file that could not be written to %s went to another destination' % os.fsencode(str(tmp_path / 'one'))) == 1, output[-2000:]
+	rc, output = run(['app/', '-nds', '-d', 'one/', '-d', 'two/'] + how, tmp_path)
+	assert rc == 0 and b'Note: a file' not in output, output[-2000:]

@@ -7803,6 +7803,9 @@ def _copy_file(src_path, dest_paths, full_hash, verbose, concurrent_processes, b
 			# A successful retry resolves this file's failed attempts; a space warning stays (it is repeated at the run's end).
 			# Preserve errors from earlier files and from path validation above.
 			ERRORS[copy_error_start:] = [error for error in ERRORS[copy_error_start:] if error.startswith('Space warning:')]
+			for dest in failures.keys() - refused.keys() - {dest_path}:
+				# (Not one that had no room and was passed over: spilling over is what several -d are for. An error there, a read-only folder say, was not said at all.)
+				_line(f"Note: a file that could not be written to {_named_root(dest) or dest} went to another destination: -v names each, and why\n", sys.stdout, note=True)
 			if verbose:
 				print(f'Copied {src_path} to {dest_path}')
 				print(f'Estimated remaining size: {format_bytes(dest_free_space - copiedSize)}B')
