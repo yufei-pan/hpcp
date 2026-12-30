@@ -369,7 +369,7 @@ finally:
 	if _IMPORT_MASK is not None and _signal.SIGINT not in _IMPORT_MASK:
 		_signal.pthread_sigmask(_signal.SIG_UNBLOCK, (_signal.SIGINT,))
 
-version = '10.13'
+version = '10.14'
 __version__ = version
 COMMIT_DATE = '2026-12-30'
 
@@ -4007,7 +4007,7 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 							key = (sourceLinkedFile, tuple(destLinkedFiles))
 							# (Nor what came whole with a folder above it: a copy of the folder that holds the destination would be brought into itself at each turn. But what lies
 							# behind a link of it did not come with it.)
-							way = list(_path_and_parents(sourceLinkedFile))
+							way = list(_path_and_parents(sourceLinkedFile)) if dest else ()
 							link = next((n for n, part in enumerate(way) if os.path.islink(part)), len(way))
 							if _tracked.isdisjoint(zip(way[:link or 1], zip(*map(_path_and_parents, destLinkedFiles))) if dest else [key]):
 								_tracked.update([key], filter(None, (_first_missing(os.path.dirname(destLinkedFile)) for destLinkedFile in destLinkedFiles)))
@@ -18676,7 +18676,7 @@ def get_args(args = None):
 	parser.add_argument('-nhfl', '--no_hash_file_list', action='store_true', help='Do not append hash to file list')
 	parser.add_argument('-rm', '--remove', action='store_true', help='Remove all files and folders specified in src_path (after the copy, with a destination, where .. is refused, as by mv; without one, . and .. are refused, as by rm)')
 	parser.add_argument('-rf', '--remove_force', action='store_true', help='Remove without asking: as -rm, without its question. With -rme only its question is skipped and the sources stay; add -rm to remove them too')
-	parser.add_argument('-rme', '--remove_extra', action='store_true', help='Remove the files and folders the sources do not copy, below where each directory source lands (all of out/ for src/, out/b for b with -d out/; one directory b with -d out, no slash, is copied as b/ into out/, so all of out); never a source, or what lies in or holds one. They are named first and you are asked (with no terminal nothing is removed, exit code 147; -rf skips the question). / is refused as a destination. By a stored list (-fl) it removes files and links, and the folders that they leave empty stay')
+	parser.add_argument('-rme', '--remove_extra', action='store_true', help='Remove the files and folders the sources do not copy, below where each directory source lands (all of out/ for src/, out/b for b with -d out/; one directory b with -d out, no slash, is copied as b/ into out/, so all of out); never a source, or what lies in or holds one. They are named first and you are asked (with no terminal nothing is removed, exit code 147; -rf skips the question). / is refused as a destination. By a stored list (-fl) it removes files and links alone: every folder stays')
 	parser.add_argument('-rwloff','--do_not_remove_files_while_listing', action='store_true', help='With -rm and no destination: list the trees first, then remove the listed files in parallel jobs (default: remove while walking the trees).')
 	parser.add_argument('-e', '--exclude', action='append', default=[], help='Leave out of the copy, and keep in a removal, what matches the pattern: a name anywhere in the tree (cache, "*.tmp"), directories only with a slash at its end (cache/), a path from / or, with a . or .. in it (./run/cache), from the working directory; one with no *, ? or [...] by any name that links give it')
 	parser.add_argument('-x', '--exclude_file', type=str, help='A file with one pattern for -e on each line. A run that removes does not start without it')
