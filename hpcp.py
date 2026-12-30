@@ -9858,8 +9858,8 @@ def _said_entries(lines, said, targets, live_keys):
 def _told_by_size_and_time(new_states, new_entries, base_entries, said, paths, full_hash):
 	"""What the second lines of a stored list (said) add to its hashes: (the names in both that differ by their kind, size or time, or whose times are one only as a coarse
 	filesystem keeps them while the hash is not of the whole file: a comparison of two trees reads both to the end then, and the list has an end alone; how many files agree
-	by the hash of their end alone, as an older list has no more). paths: {name: path} of the live entries."""
-	other, by_end = set(), 0
+	by the hash of their end alone, as an older list has no more; the files that have a hash here and none of this kind in the list). paths: {name: path} of the live entries."""
+	other, by_end, unhashed = set(), 0, set()
 	for name in new_entries.keys() & base_entries.keys():
 		live, now, value, then = decode_state(new_states[name]), new_entries[name], base_entries[name], said.get(name)
 		if live is None or live['type'] not in 'fl':
@@ -9873,6 +9873,8 @@ def _told_by_size_and_time(new_states, new_entries, base_entries, said, paths, f
 			continue
 		by_hash = value is not None and now is not None
 		whole = by_hash and (full_hash or live['size'] <= HASH_SIZE)
+		if value is None and now is not None:
+			unhashed.add(name)
 		if then:
 			size, mtime_ns = then
 			if size != live['size'] or not _mtimes_agree(mtime_ns, live['mtime_ns']):
@@ -9883,7 +9885,7 @@ def _told_by_size_and_time(new_states, new_entries, base_entries, said, paths, f
 						other.add(name)
 		elif by_hash and not whole and value == now:
 			by_end += 1
-	return other, by_end
+	return other, by_end, unhashed
 
 def _rows_from_list_entries(new_entries, base_entries, new_states=None, other=()):
 	"""Rows from -fl style entries; base states are unknown ('?'). other: names that differ though their values do not say so."""
@@ -15442,7 +15444,14 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 	base_entries.pop('./', None)
 	print(f"Number of entries in src: {len(new_entries)}")
 	print(f"Number of entries in {file_list}: {len(base_entries)}")
-	other, by_end = _told_by_size_and_time(new_states, new_entries, base_entries, said, new_map, full_hash)
+	other, by_end, unhashed = _told_by_size_and_time(new_states, new_entries, base_entries, said, new_map, full_hash)
+	if unhashed:
+		# (xxhash there and none here, or the reverse. A list made with -hs 0 has no hash at all, as its maker wanted.)
+		first = {_first_line_name(name) for name in unhashed}
+		of_other_kind = sum(name in first for name, _, digest in (line.rpartition(':') for line in lines) if _LIST_DIGEST_RE.fullmatch(digest))
+		if of_other_kind:
+			print(f"{of_other_kind} file(s) compared by {'size and time' if said else 'their names'} alone: the hashes that {file_list} has for them are of {'blake2b' if xxhash_available else 'xxhash'}, "
+				f"and this hpcp makes those of {'xxhash' if xxhash_available else 'blake2b'}; write it again here with -fl")
 	del states, lines, said, targets  # (each holds every name again, and the run holds the most in what follows: 1.4 GB for a million files, 1.5 with these)
 	if by_end:
 		print(f'{by_end} file(s) above {HASH_SIZE} bytes compared by their last {HASH_SIZE} bytes alone: {file_list} has no size and time for them '

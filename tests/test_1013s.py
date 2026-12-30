@@ -244,3 +244,35 @@ def test_a_comparison_of_a_link_with_a_folder_stays_one_of_two_folders(tmp_path)
 	os.symlink('v2', str(tmp_path / 'current'))
 	rc, output = run(['current', '-d', 'v1', '-dfl', 'rows'], tmp_path)
 	assert rc == 0 and _told(tmp_path / 'rows') == [('A', 'b'), ('M', 'a')], output[-2000:]
+
+
+# ---- a list with hashes of another kind (xxhash on the machine that wrote it and none here, or the reverse)
+
+@pytest.mark.parametrize('older', [False, True], ids=['new', 'without-size-and-time'])
+@pytest.mark.parametrize('how', [{}, {'full_hash': True}], ids=['end', 'full-hash'])
+def test_a_list_with_another_kind_of_hash_says_how_many_files_go_without_it(here, capfd, how, older):
+	for name in ('s/f', 's/g', 's/a\nb'):
+		write(here / name, name)
+	os.symlink('f', 's/link')
+	assert hpcp.hpcp(['s/'], target_file_list='L', single_thread=True, **how) == 0
+	assert _compared(['s/'], target_file_list='L', **how) == [] and 'alone: the hashes' not in capfd.readouterr().out
+	digest = '0' * (128 if hpcp.xxhash_available else 16)
+	first, said, _ = hpcp._split_list(hpcp._read_list_entries('L', stored=True)[0])
+	assert len(said) == 4
+	with open('L') as f:
+		rest = [line for line in f.read().splitlines() if line not in first]
+	lines = [line.rpartition(':')[0] + ':' + digest if hpcp._LIST_DIGEST_RE.fullmatch(line.rpartition(':')[2]) else line for line in first]
+	write(here / 'L', '\n'.join(lines + ([] if older else rest)) + '\n')
+	was = os.stat('s/f').st_mtime_ns
+	write(here / 's/f', 'S/F')
+	os.utime('s/f', ns=(was, was))
+	assert ('M', 'f') not in _compared(['s/'], target_file_list='L', **how)
+	output = capfd.readouterr().out
+	# (An older list knows the name with a line break by no line of its own.)
+	assert output.count('{} alone: the hashes that L has for them are of '.format('2 file(s) compared by their names' if older else '3 file(s) compared by size and time')) == 1, output
+
+
+def test_a_list_without_hashes_says_nothing_of_their_kind(here, capfd):
+	write(here / 's/f')
+	assert hpcp.hpcp(['s/'], target_file_list='L', single_thread=True, hash_size=0) == 0
+	assert _compared(['s/'], target_file_list='L') == [] and 'alone: the hashes' not in capfd.readouterr().out
