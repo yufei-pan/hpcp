@@ -603,6 +603,14 @@ def test_what_a_link_leads_to_above_a_destination_in_another_process_s_root_is_b
 	assert (far / 'other/lt/lib/f').is_file() and not (far / 'lt').exists()
 
 
+def test_a_file_of_another_process_s_root_that_waits_is_read_there(far):
+	# (-lt copies it later, by the real name of its folder: by realpath's that was this host's file of the same path.)
+	_linked(far, [('other/src/a', '../lib/x')], ['other/lib/x', 'lib/x'])
+	(far / 'out/lib').mkdir(parents=True)
+	assert hpcp.hpcp([str(far / 'root/src') + os.sep], dest_paths=[str(far / 'out/s') + os.sep], link_tracking=True, max_workers=4) == 0, hpcp.ERRORS
+	assert (far / 'out/lib/x').read_text() == 'other/lib/x'
+
+
 def test_a_folder_of_another_process_s_root_is_a_destination_of_its_own(far):
 	# (It was taken for the same folder as this host's by that path, and dropped: nothing spilled over to it.)
 	_linked(far, [], ['src/f'])
@@ -664,12 +672,13 @@ def test_the_real_folder_of_any_other_path_is_what_realpath_says(tmp_path, monke
 
 # ---- -lt: what may wait for the links made after it
 
-def test_a_file_whose_source_lies_in_the_destination_does_not_wait(tmp_path):
-	# (It was read after the links made later, here one in the place of `sh/b2`, through which its source is reached: 190, and the file not copied.)
-	_linked(tmp_path, [('s/b2', 'app/c'), ('s/app/a3', '../../sh/b2/x'), ('sh/b2', '../out')], ['out/x'])
-	(tmp_path / 's/app/c').mkdir()
-	rc, output = _pooled(['s', 's/', '-d', 'sh/', '-lt', '-j', '4'], tmp_path)
-	assert rc == 0 and (tmp_path / 'sh/sh/b2/x').read_text() == 'out/x', (rc, output[-3000:])
+@pytest.mark.parametrize('link,dest,more', [('../../sh/b2/x', 'sh/', []), ('../../sh/b2/x', 'shl/', [('shl', 'sh')]), ('../../alias/x', 'sh/', [('alias', 'sh/b2')])],
+	ids=['in-the-destination', 'destination-typed-through-a-link', 'source-link-that-leads-in'])
+def test_a_file_that_waits_is_read_where_its_source_was_when_it_was_found(tmp_path, link, dest, more):
+	# (It was read by its name after the links made later, here one in the place of `sh/b2`, through which its source is reached: another file's content, with exit code 0.)
+	_linked(tmp_path, [('s/b2', 'app/c'), ('s/app/a3', link), ('sh/b2', '../out')] + more, ['out/x', 's/app/c/x'])
+	rc, output = _pooled(['s', 's/', '-d', dest, '-lt', '-j', '4'], tmp_path)
+	assert rc == 0 and (tmp_path / 'sh' / link[6:]).read_text() == 'out/x', (rc, output[-3000:])
 
 
 def test_two_links_that_spell_one_folder_two_ways_both_get_their_file(tmp_path):
