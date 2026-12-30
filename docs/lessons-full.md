@@ -786,3 +786,9 @@ entries go last, in the same commit as the change:
 - Why we had to change: while a file waits, the loop goes on. It makes links, puts folders in the place of links and copies other files, and what it does can lead the waiting file's source or place elsewhere. So each step had to ask first whether it meets one that waits. Five readings in a row each found a step that did not ask: a file with another file's content, a good file written over in an ordinary release tree, each with exit code 0. Each cure was one more question, and the next reading found the next step.
 - Original design was wrong because: it took "one after the other" for the cause of the slowness. The cause was the start of a `cp` for each file, some 0.7 ms of the 0.85 that a file took. Without it each file in its turn is faster than the pool was.
 - Lesson: before work is put off to be done together, measure what one turn costs and take that away first. Where work has to wait, let nothing that it reads or writes change until it is done, or do it at once: a list of what has to be asked meanwhile is never whole.
+
+## 2026-12-30 What this run has made is not what was there
+- Changed: with several `-d` of which one lies in another, a link that one source of the run has put at a place stays there when another source that holds the same link comes to it.
+- Why we had to change: `hpcp app/ app -d out/ -d out/app/` ended with 0 and lacked `out/app/l`. Each source made the link in its turn, and the second one, whose other place that is, took it away as an old copy.
+- Original design was wrong because: a link goes where its target is by now, so its copies from earlier runs are removed first. Which run a copy came from was not asked; with one source for each place it never mattered.
+- Lesson: a step that clears a place before it fills one asks whether this same run filled it. Where two sources can have one place, test them together, with both orders.

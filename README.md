@@ -17,6 +17,10 @@ Block-image functionality is in **beta**. Only available on Linux. Possible use 
 
 hpcp.bat available on github: simple old tk based GUI intended for basic windows functionality.
 
+## Upgrading to 10.14 from 10.13
+
+- **Several `-d`, one in another, with sources that lie in one another** (`hpcp app/ app -d out/ -d out/app/`): a link that both sources hold is there for both. The second one took it away from the first one's place, with exit code 0.
+
 ## Upgrading to 10.13 from 10.12
 
 **If you ran a mirror (`-rme`), a clean by a list or a patch (`-siff`) into another process's root (`/proc/PID/root/...`, `/proc/PID/cwd/...`, a container's files; typed so, or through a link that leads there), check the host:** up to 10.12 each removed or changed what lies at the same path of the host that ran it, not in the container, with exit code 0; so did a move or a removal of such a path with `..` after a link. 10.13 refuses all of these (241, nothing is copied or removed): run hpcp in the container, or name the folder by its path on the host. A mirror or a clean listed what it took under `Files in dest but not in src`: look for those paths on the host, without `/proc/PID/root` in front, and restore what is missing from a backup. Copies and moves work there; one of a folder between a path of the host and the same path of a container (`hpcp /srv/app/ -d /proc/PID/root/srv/app/`) copied nothing until now: exit code 0 where every file was there already, else 213.
@@ -747,7 +751,7 @@ Limitations:
 
 ## Several Destinations
 
-Several `-d` are spill-over, not copies: each file goes to one destination, the first with room (`-rds`: a random one), and an identical file at any destination is skipped. Where a source lands in each is what that `-d` alone would give: with one directory as the source, `hpcp src -d a -d b/` puts what `src` holds into `a`, and what spills over to `b/` into `b/src`. A folder given twice, by a link to it too, is one destination, by the first of its `-d`. A file there that differs, even only in its mtime after a plain `cp`, is not skipped, and a different file at a later destination stays as a second version.
+Several `-d` are spill-over, not copies: each file goes to one destination, the first with room (`-rds`: a random one), and an identical file at any destination is skipped. Where a source lands in each is what that `-d` alone would give: with one directory as the source, `hpcp src -d a -d b/` puts what `src` holds into `a`, and what spills over to `b/` into `b/src`. A folder given twice, by a link to it too, is one destination, by the first of its `-d`. A file there that differs, even only in its mtime after a plain `cp`, is not skipped, and a different file at a later destination stays as a second version. Where one `-d` lies in another, one place can belong to two sources that lie in one another: what is there counts for both, so a file is then there once or twice, as the workers meet it.
 
 ## Remove Extra Feature Note
 

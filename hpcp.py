@@ -3862,13 +3862,13 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 	to what the door holds. _tracked: the (target, its destinations) pairs link tracking already copied, or tried to, in this
 	call and the nested ones it makes: each is copied once, so a target whose copy fails and that holds a link to itself
 	(src/k/a/a -> ../a) is not tried again for each link the attempt finds in it, until Python's recursion limit. And the
-	topmost folder that each made on its way: a link to one, or to a folder in it, finds it there, but not whole. _placed: the places of the links they made.
+	topmost folder that each made on its way: a link to one, or to a folder in it, finds it there, but not whole. _placed: {the place of a link they made: all of its places}.
 	dir_records (a list, the run's directory records): each tracked target's directories are synced first (_sync_tracked), and
 	their records added for the run's finish; None: not synced. max_workers: for a linked folder (_copy_linked)."""
 	global RANDOM_DESTINATION_SELECTION, _BAR_DRAWN
 	tracked_targets = set()
 	_tracked = set() if _tracked is None else _tracked
-	_placed = set() if _placed is None else _placed
+	_placed = {} if _placed is None else _placed
 	last, _asked = _asked is None, [] if _asked is None else _asked
 	if not symLinks and not also:
 		return tracked_targets
@@ -3922,15 +3922,18 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 			# one directory, is one landing under two entries: the second meets what the first left): the link already there is its
 			# own copy; one that leads there too stays (same: with one destination, as among several a link goes where its target is by
 			# now; Windows tells links to a directory apart); another link there goes.
-			kept, same = [], False
+			kept, same, places = [], False, dests
 			for d in dests:
 				st = look(d)
 				if st is not None and stat.S_ISLNK(st.st_mode):
 					if os.path.samestat(source_stat, st):
-						_placed.add(d)
+						_placed[d] = places
 						continue
 					at, how = _at(where(d), os.path.basename(d)), _fd_of(where(d))
-					same = len(dests) == 1 and not _LINKS_HAVE_KINDS and os.readlink(*at, **how) == linkedTargetFile
+					there = os.readlink(*at, **how) == linkedTargetFile
+					if last and there and _placed.get(d, places) != places:
+						break  # (another source of this run holds this link too, and has put it here: it stays, as an identical file does)
+					same = len(dests) == 1 and not _LINKS_HAVE_KINDS and there
 					if not same:
 						os.remove(*at, **how)
 				kept.append(d)
@@ -4031,7 +4034,7 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 						os.symlink(linkedTargetFile, *_at(base, os.path.basename(dest)), target_is_directory=_LINKS_HAVE_KINDS and
 							os.path.isdir(os.path.join(os.path.dirname(src), linkedTargetFile)), **_fd_of(base))
 					_settle_link(base, os.path.basename(dest), src, source_stat, linkedTargetFile if same else None)
-					_placed.add(dest)
+					_placed[dest] = places
 					if link_dirs is not None:
 						link_dirs.add(os.path.dirname(os.path.abspath(dest)))
 					if keep_target:
