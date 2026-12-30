@@ -4034,15 +4034,16 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 								if waiting and os.path.isdir(sourceLinkedFile):
 									bring()
 								_tracked.update([key], filter(None, (_first_missing(os.path.dirname(destLinkedFile)) for destLinkedFile in destLinkedFiles)))
-								new = can_wait and not (os.path.islink(sourceLinkedFile) or os.path.isdir(sourceLinkedFile) or os.path.lexists(destLinkedFiles[0]))
+								# (One that waits is read later, by the real name of its folder as it is now: by the name it was found by, a link made since could lead to another file. Not
+								# realpath: of /proc/PID/root that names a place of this host, _real_folder does not. One in a destination does not wait: a later copy can go over it.)
+								source = os.path.join(_real_folder(os.path.dirname(sourceLinkedFile)), os.path.basename(sourceLinkedFile))
+								new = can_wait and not (os.path.islink(sourceLinkedFile) or os.path.isdir(sourceLinkedFile) or os.path.lexists(destLinkedFiles[0])
+									or _named_root(sourceLinkedFile) or _named_root(source))
 								if dir_records is not None:
 									dir_records += _sync_tracked(sourceLinkedFile, destLinkedFiles, exclude)
 								elif not NO_CREATE_DIR and os.path.isdir(sourceLinkedFile) and not os.path.islink(sourceLinkedFile):
 									_make_bare_directories(sourceLinkedFile, destLinkedFiles, exclude)
 								if new and waits(destLinkedFiles[0]):
-									# (Read later, by the real name of its folder as it is now: by the name it was found by, a link made since could lead to another
-									# file. Not realpath: of /proc/PID/root that names a place of this host, _real_folder does not.)
-									source = os.path.join(_real_folder(os.path.dirname(sourceLinkedFile)), os.path.basename(sourceLinkedFile))
 									waiting[_folded(os.path.realpath(destLinkedFiles[0]))] = source, destLinkedFiles
 								else:
 									nestedSymLinks.update(((link, tuple(at)), (link, at)) for link, at in copy(sourceLinkedFile, destLinkedFiles).items())

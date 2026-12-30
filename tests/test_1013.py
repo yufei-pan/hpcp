@@ -681,6 +681,14 @@ def test_a_file_that_waits_is_read_where_its_source_was_when_it_was_found(tmp_pa
 	assert rc == 0 and (tmp_path / 'sh' / link[6:]).read_text() == 'out/x', (rc, output[-3000:])
 
 
+def test_a_file_in_the_destination_is_copied_before_a_later_one_goes_over_it(tmp_path):
+	# (Had it waited, the copy would hold the later file's content, with exit code 0.)
+	_linked(tmp_path, [('s/0', '../new/x'), ('s/a', '../d/new/x'), ('u/t/b', '../new/x')], ['new/x', 'u/new/x'])
+	(tmp_path / 'd/d/new').mkdir(parents=True)
+	rc, output = _pooled(['s', 'u/t', '-d', 'd/', '-lt', '-j', '4'], tmp_path)
+	assert (tmp_path / 'd/d/new/x').read_text() == 'new/x', (rc, output[-3000:])
+
+
 def test_two_links_that_spell_one_folder_two_ways_both_get_their_file(tmp_path):
 	# (`LIB` -> `lib` beside `lib`: while the file of the first link waited, the second was taken to be as good as there: out/LIB/x was never copied, 162.)
 	skip_unless_apart(tmp_path, ('lib', 'LIB'))
