@@ -430,6 +430,17 @@ def test_what_a_move_leaves_behind_a_link_is_named_where_it_is(tmp_path):
 	assert rc == 0 and ('left in place: ' + str(tmp_path / 'far/x/pipe')).encode() in output.replace(b"'", b''), output[-2000:]
 
 
+def test_a_move_keeps_a_file_whose_place_an_excluded_source_took(tmp_path, reset_hpcp_globals):
+	# (Beside several destinations a source that an exclude names is still copied and stays; a file that would go, and whose place it took, stays too.)
+	for name, text in (('a/r/g', '1'), ('c/x/g', '2'), ('out/r/g', '1')):
+		_linked(tmp_path, [], [name])
+		(tmp_path / name).write_text(text)
+		os.utime(str(tmp_path / name), (1000000000, 1000000000))
+	hpcp.remove_moved_sources([str(tmp_path / 'c/x') + '/', str(tmp_path / 'a/r')], [str(tmp_path / 'c/x/g'), str(tmp_path / 'a/r/g')], {}, single_thread=True, remove_force=True,
+		exclude=['*/r'], dests=[str(tmp_path / 'out/r') + '/', str(tmp_path / 'out') + '/'])
+	assert (tmp_path / 'c/x/g').exists() and [line for line in hpcp.ERRORS if 'c/x/g' in line], hpcp.ERRORS
+
+
 def test_a_move_asks_of_no_folder_whether_it_is_a_link(tmp_path, monkeypatch, reset_hpcp_globals):
 	# (A look at each folder of the source, one after the other: a round trip each on a file server. Only what stands above a source can lead to one.)
 	files = ['src/%d/%d/f' % (n, k) for n in range(10) for k in range(10)]

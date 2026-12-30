@@ -16973,14 +16973,18 @@ def remove_moved_sources(src_paths, file_list, sym_links, single_thread=False, m
 			candidate = parent
 			if candidate in holders:
 				found = candidate
-	pairs = []
+	pairs, beside = [], []  # (beside: copied too, of a source that an exclude names, which stays: it can have taken the place of a file that would go)
 	for path in set(file_list) | set(sym_links or ()):
 		if not os.path.isabs(path):
 			path = os.path.abspath(path)
 		root = outermost_root(path)
 		if root is not None:
 			pairs.append((path, root))
-	kept = _not_held([path for path, _ in pairs], src_paths, dests, dest_image, 1 if single_thread else max_workers, began_ns=began_ns, dropped=dropped) if dests else {}
+		else:
+			beside.append(path)
+	kept = _not_held([path for path, _ in pairs] + beside, src_paths, dests, dest_image, 1 if single_thread else max_workers, began_ns=began_ns, dropped=dropped) if dests else {}
+	for path in beside:
+		kept.pop(path, None)
 	for path in sorted(kept):
 		eprint(f'Destination clash: not removing {path}: {kept[path]}')
 	# Each source is taken from by the folder where it really is, asked before anything goes: a link that its path goes through can be one that this very move
