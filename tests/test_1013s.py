@@ -1,6 +1,5 @@
 '''hpcp 10.13: a list, a comparison and a clean by a list say what the copy of the same words does.'''
 import os
-import re
 import shlex
 import shutil
 import subprocess
@@ -444,10 +443,10 @@ def test_a_clean_keeps_what_the_list_spells_as_the_volume_where_the_destination_
 
 
 def test_a_plain_name_is_folded_as_by_the_whole_way(monkeypatch):
-	# (A name in ASCII that no dot ends is lowered alone: of a million listed files a clean folds two million such names.)
+	# (A name in ASCII that no dot ends is lowered alone: of a million listed files a clean folds two million names, nearly all such.)
 	names = [form.format(chr(code)) for code in range(1, 128) if chr(code) != os.sep for form in ('{}', 'A{}b', '{}.', 'a.{}', 'd/{}./F', 'D{}/x')]
 	short = [hpcp._folded(name) for name in names]
-	monkeypatch.setattr(hpcp, '_NOT_PLAIN', re.compile(''))  # (found in every name: the whole way for each)
+	monkeypatch.setattr(hpcp, '_is_ascii', lambda name: False)  # (the whole way for each)
 	assert short == [hpcp._folded(name) for name in names]
 
 

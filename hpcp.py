@@ -17689,8 +17689,8 @@ _IGNORABLE = re.compile('[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180
 
 # vfat and exFAT drop the dots that end a name: 'a.' is 'a'.
 _TRAILING_DOTS = re.compile(r'\.+(?=%s|$)' % re.escape(os.sep))
-# What _folded does more to than lower: a character past ASCII, or a dot that ends a name.
-_NOT_PLAIN = re.compile(r'[^\x00-\x7f]|\.(?=%s|$)' % re.escape(os.sep))
+# str.isascii, which 3.6 lacks.
+_is_ascii = getattr(str, 'isascii', lambda name: not re.search(r'[^\x00-\x7f]', name))
 
 def _folded(path):
 	"""What two paths have in common when some filesystem could read them as one: a wide net, as the filesystem itself is asked
@@ -17699,7 +17699,8 @@ def _folded(path):
 	that charset folds by its own table: there any letter, ASCII too ('i' and iso8859-9 'İ'), any byte past ASCII, and the
 	punctuation that ends a double-byte character (cp932 'а' is 84 70, 'А' 84 40), may be another's case, so each is one mark,
 	even where a few of them happen to make a UTF-8 character ('Пё' in cp1251), which its other case does not. Dotless 'ı' is 'i': a vfat with codepage 850 or 857 gives 'kız.txt' the short name 'KIZ.TXT'."""
-	if not _NOT_PLAIN.search(path):  # (almost every name: the steps below give it the same, at ten times the time)
+	# (Almost every name, in ASCII and with no dot at the end of a part: the steps below give it the same, at ten times the time.)
+	if _is_ascii(path) and not (path.endswith('.') or '.' + os.sep in path):
 		return path.lower()
 	raw = os.fsencode(path)
 	try:
