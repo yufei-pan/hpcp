@@ -183,6 +183,36 @@ def test_an_old_copy_that_is_cp_s_to_write(tmp_path, monkeypatch, copied, why):
 	assert source.stat().st_size == 5000 and place.stat().st_size == (0 if why == 'full' else 6000)
 
 
+@pytest.mark.parametrize('kind', ['small', 'large', 'xattr', 'no-cp'])
+@pytest.mark.parametrize('mode', [0o4755, 0o2755, 0o1755])
+def test_an_old_copy_loses_its_set_id_and_sticky_bits_before_it_is_written(tmp_path, monkeypatch, copied, kind, mode):
+	# (Its source has none, and the copy has none from before anything is written there. Looked at as the file is emptied, here or by cp.)
+	source, place, seen, empty, run_command = tmp_path / 's', tmp_path / 'out/f', [], os.ftruncate, hpcp.run_command_in_multicmd_with_path_check
+	_some(str(source), 5000 if kind in ('small', 'xattr') else (1 << 20) + 1)
+	_some(str(place), 300)
+	if kind == 'xattr':
+		try:
+			os.setxattr(str(source), 'user.x', b'1')
+		except OSError as e:
+			pytest.skip('no xattrs here: %s' % e)
+	os.chmod(str(source), 0o755)
+	os.chmod(str(place), mode)
+	if stat.S_IMODE(os.stat(str(place)).st_mode) != mode:
+		pytest.skip('the bit does not stay here')
+	def looked(call):
+		def first(*a, **k):
+			seen.append(stat.S_IMODE(os.stat(str(place)).st_mode))
+			if kind == 'no-cp':
+				raise RuntimeError('cp cannot be started')
+			return call(*a, **k)
+		return first
+	monkeypatch.setattr(os, 'ftruncate', looked(empty))
+	monkeypatch.setattr(hpcp, 'run_command_in_multicmd_with_path_check', looked(run_command))
+	assert bool(copied(source, place)) is (kind == 'no-cp') and set(seen) == {0o755}, seen
+	# (One that nothing was written over stays, as ever.)
+	assert stat.S_IMODE(os.stat(str(place)).st_mode) == 0o755 and place.stat().st_size == (300 if kind == 'no-cp' else source.stat().st_size)
+
+
 # ---- the xattr that a network filesystem gives each of its files
 
 def _nfs4_acl(*entries):

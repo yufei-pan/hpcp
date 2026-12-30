@@ -6552,6 +6552,12 @@ def _cp_held(command, src_path, target, fd, fst, space, through_link, new=False,
 			raise _KeptOld(f'{src_path} failed on read ({_why(failed)})')
 	if space is not None:
 		_space_warning(target, src_path, space[0], space[1], 0 if new else fst.st_blocks * 512)
+	if not (new or CONTENT_ONLY) and fst.st_mode & 0o7000:
+		# (An old copy's set-ID and sticky bits go before anything is written over it: what is written there then has those that its source has, also where a run is killed.
+		# fst anew, by which a cp that has changed nothing is told.)
+		with contextlib.suppress(OSError):
+			os.fchmod(fd, stat.S_IMODE(fst.st_mode) & 0o777)
+			fst = os.fstat(fd)
 	route = _held_route()
 	held = _HELD_NAME % fd if route else None
 	given = held or _cp_io(base, name, target)

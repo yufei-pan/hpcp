@@ -19,6 +19,8 @@ hpcp.bat available on github: simple old tk based GUI intended for basic windows
 
 ## Upgrading to 10.14 from 10.13
 
+**A file written over an older copy no longer keeps that copy's set-user-ID, set-group-ID or sticky bit** where its source has none. With the `cp` of CentOS 7, EL8 and EL9 it did, with exit code 0: until the next run, and for good after a move. To look for such files: `find DIR -xdev -type f -perm /7000`.
+
 **Small files are copied several times faster, on Linux with GNU `cp`:** hpcp writes a plain file of up to 1 MiB on its own, from every kind of source and over an older copy too, without starting a `cp` for it, as 10.13 did only for what `-lt` brings. The copy is what `cp -a` makes, and what a killed run leaves cut, the next run writes again. `cp` still copies a larger file, and one with an xattr, an ACL, a set-ID or sticky bit, or holes.
 
 | In memory, 32 cores under load | 10.13 | 10.14 |
