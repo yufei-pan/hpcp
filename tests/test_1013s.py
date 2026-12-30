@@ -1,5 +1,6 @@
 '''hpcp 10.13: a list, a comparison and a clean by a list say what the copy of the same words does.'''
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -106,21 +107,22 @@ def test_what_a_list_names_in_the_destination_is_no_part_of_a_comparison(tmp_pat
 	assert run(words, top, b'./a\n./d/g\n./out/old\n')[0] == 0 and names(top / 'out') == ['a', 'd/g', 'old']
 	found = b'./a\n./d/g\n./out/a\n./out/d/g\n./out/old\n'
 	rc, output = run(words + ['-dfl', str(tmp_path / 'rows')], top, found)
-	assert rc == 0 and _told(tmp_path / 'rows') == [('D', 'old')], output[-2000:]
+	assert rc == 0 and _told(tmp_path / 'rows') == [], output[-2000:]  # (10.13: ('D', 'old'), which the list names and the copy leaves)
 	write(top / 'a', 'other')
 	write(top / 'd/new', 'n')
 	rc, output = run(words + ['-dfl', str(tmp_path / 'rows')], top, found + b'./d/new\n')
-	assert rc == 0 and _told(tmp_path / 'rows') == [('A', 'd/new'), ('D', 'old'), ('M', 'a')], output[-2000:]
+	assert rc == 0 and _told(tmp_path / 'rows') == [('A', 'd/new'), ('M', 'a')], output[-2000:]
 
 
-@pytest.mark.parametrize('typed', ['.', '{}/link/'], ids=['here', 'by-a-link'])
-def test_what_a_list_names_where_it_is_stays_and_is_no_deletion(tmp_path, typed):
+@pytest.mark.parametrize('typed, above', [('.', './'), ('{}/link/', './'), ('.', '{}/dest/'), ('.', '../dest/'), ('{}/dest', '{}/link/')], ids=['here', 'by-a-link', 'full-paths', 'from-above', 'full-paths-by-a-link'])
+def test_what_a_list_names_where_it_is_stays_and_is_no_deletion(tmp_path, typed, above):
 	# (`-d .` with the destination's own files beside one from elsewhere in the list: the copy leaves them, and the comparison showed them as deleted.)
 	for name in ('dest/app', 'dest/local/keep', 'dest/local/more', 'dest/old', 'src/new'):
 		write(tmp_path / name, name)
 	os.symlink('dest', str(tmp_path / 'link'))  # (`-d "$PWD/"` in a folder that was entered by a link)
 	for found in (b'./app\n./local/keep\n../src/new\n', b'./app\n./local\n../src/new\n'):
-		rc, output = run(['-d', typed.format(tmp_path), '-dfl', str(tmp_path / 'rows')], tmp_path / 'dest', found)
+		lines = re.sub(rb'(?m)^\./', os.fsencode(above.format(tmp_path)), found)
+		rc, output = run(['-d', typed.format(tmp_path), '-dfl', str(tmp_path / 'rows')], tmp_path / 'dest', lines)
 		unnamed = [] if b'./local\n' in found else [('D', 'local/more')]  # (a folder named holds all below it)
 		assert rc == 0 and _told(tmp_path / 'rows') == sorted(unnamed + [('A', 'src/'), ('A', 'src/new'), ('D', 'old')]), (rc, _told(tmp_path / 'rows'), output[-2000:])
 
@@ -421,7 +423,7 @@ def test_a_clean_reads_no_folder_but_once_each_where_a_listed_name_may_be_an_ext
 	(here / 'copy/d/DATA').mkdir()
 	real, read = hpcp._names_in, []
 	monkeypatch.setattr(hpcp, '_names_in', lambda folder: read.append(folder) or real(folder))
-	assert _cleaned('copy') == 0 and names(here / 'copy') == ['d/1', 'd/DATA/', 'd/README/', 'plain'], hpcp.ERRORS
+	assert _cleaned('copy') == 0 and names(here / 'copy') == ['d/1', 'plain'], hpcp.ERRORS  # (the two folders go too, from 10.14 on: extra, and empty)
 	assert read == [os.path.join('copy', 'd')], read
 
 

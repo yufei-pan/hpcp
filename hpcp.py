@@ -3842,14 +3842,19 @@ def _copy_linked(source, places, exclude, max_workers):
 	listing's copy begins and ends with. All of it is there when this returns: a copy that waited for others would have to be asked for by each later step of the loop."""
 	if not os.path.isdir(source):
 		return copy_file(source, places)[2]
-	files, _, size, _ = ((), (), 0, ()) if os.path.islink(source) else get_file_list(source, exclude=exclude, parallel_file_listing=False)
+	listed = ((), (), 0, ()) if os.path.islink(source) else get_file_list(source, exclude=exclude, parallel_file_listing=False)
+	files, size, dropped = listed[0], listed[2], {}
+	if _names_may_fold([(source, places, True, None, None)], lambda _: listed):  # (Foo and foo, where the destination takes the two for one name: a clash, as of sources)
+		with contextlib.suppress(RuntimeError):  # (A folder that lands in itself, which only a link that leads back brings: copied as it is.)
+			lost = _settle_destinations([os.path.join(source, '')], [os.path.join(place, '') for place in places], exclude=exclude)[0]
+			dropped[source, tuple(places)] = set().union(*lost.values())
 	# (No pool where a new file is made at its name, _cp_new: a destination that takes two names for one, as macOS's does Foo and foo, would have two workers write one file at once.)
 	if max_workers < 2 or hasattr(os, 'chflags') or not _held_route() or len(files) <= _POOL_FROM and (len(files) < 2 or size <= _POOL_BYTES):
-		return copy_files_serial_batch([(source, places)], exclude=exclude)[2]
+		return copy_files_serial_batch([(source, places)], exclude=exclude, dropped=dropped)[2]
 	# (A worker takes some ms to start, and a small folder is copied before many of them have: with -j 128, 60 folders of 66 files took 5.3 s with a worker
 	# for each file and 1.9 s with 8. So small files get a worker for every 16 of them, and 8 at least; large ones one each.)
 	workers = len(files) if size > _POOL_BYTES else min(len(files), max(8, len(files) // 16))
-	return copy_files_parallel_batch([(source, places)], min(max_workers, workers), exclude=exclude)[2]
+	return copy_files_parallel_batch([(source, places)], min(max_workers, workers), exclude=exclude, dropped=dropped)[2]
 
 def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_tracked=None,dir_records=None,_placed=None,also=(),_asked=None,
 					 max_workers=1):
@@ -3862,13 +3867,13 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 	to what the door holds. _tracked: the (target, its destinations) pairs link tracking already copied, or tried to, in this
 	call and the nested ones it makes: each is copied once, so a target whose copy fails and that holds a link to itself
 	(src/k/a/a -> ../a) is not tried again for each link the attempt finds in it, until Python's recursion limit. And the
-	topmost folder that each made on its way: a link to one, or to a folder in it, finds it there, but not whole. _placed: the places of the links they made.
+	topmost folder that each made on its way: a link to one, or to a folder in it, finds it there, but not whole. _placed: {the place of a link they made: all of its places}.
 	dir_records (a list, the run's directory records): each tracked target's directories are synced first (_sync_tracked), and
 	their records added for the run's finish; None: not synced. max_workers: for a linked folder (_copy_linked)."""
 	global RANDOM_DESTINATION_SELECTION, _BAR_DRAWN
 	tracked_targets = set()
 	_tracked = set() if _tracked is None else _tracked
-	_placed = set() if _placed is None else _placed
+	_placed = {} if _placed is None else _placed
 	last, _asked = _asked is None, [] if _asked is None else _asked
 	if not symLinks and not also:
 		return tracked_targets
@@ -3922,15 +3927,18 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 			# one directory, is one landing under two entries: the second meets what the first left): the link already there is its
 			# own copy; one that leads there too stays (same: with one destination, as among several a link goes where its target is by
 			# now; Windows tells links to a directory apart); another link there goes.
-			kept, same = [], False
+			kept, same, places = [], False, dests
 			for d in dests:
 				st = look(d)
 				if st is not None and stat.S_ISLNK(st.st_mode):
 					if os.path.samestat(source_stat, st):
-						_placed.add(d)
+						_placed[d] = places
 						continue
 					at, how = _at(where(d), os.path.basename(d)), _fd_of(where(d))
-					same = len(dests) == 1 and not _LINKS_HAVE_KINDS and os.readlink(*at, **how) == linkedTargetFile
+					there = os.readlink(*at, **how) == linkedTargetFile
+					if last and there and _placed.get(d, places) != places:
+						break  # (another source of this run holds this link too, and has put it here: it stays, as an identical file does)
+					same = len(dests) == 1 and not _LINKS_HAVE_KINDS and there
 					if not same:
 						os.remove(*at, **how)
 				kept.append(d)
@@ -3997,7 +4005,8 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 						if not behind and (not dest or not _tracked.isdisjoint(_path_and_parents(destLinkedFiles[dests.index(dest)]))):
 							# we also copy the pointed file if the file doesn't exist; once (_tracked)
 							key = (sourceLinkedFile, tuple(destLinkedFiles))
-							if key not in _tracked:
+							# (Nor what came whole with a folder above it: a copy of the folder that holds the destination would be brought into itself at each turn.)
+							if _tracked.isdisjoint(zip(_path_and_parents(sourceLinkedFile), zip(*map(_path_and_parents, destLinkedFiles))) if dest else [key]):
 								_tracked.update([key], filter(None, (_first_missing(os.path.dirname(destLinkedFile)) for destLinkedFile in destLinkedFiles)))
 								if dir_records is not None:
 									dir_records += _sync_tracked(sourceLinkedFile, destLinkedFiles, exclude)
@@ -4031,7 +4040,7 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 						os.symlink(linkedTargetFile, *_at(base, os.path.basename(dest)), target_is_directory=_LINKS_HAVE_KINDS and
 							os.path.isdir(os.path.join(os.path.dirname(src), linkedTargetFile)), **_fd_of(base))
 					_settle_link(base, os.path.basename(dest), src, source_stat, linkedTargetFile if same else None)
-					_placed.add(dest)
+					_placed[dest] = places
 					if link_dirs is not None:
 						link_dirs.add(os.path.dirname(os.path.abspath(dest)))
 					if keep_target:
@@ -6505,6 +6514,9 @@ def _held_route():
 
 # macOS's cp cuts off what it writes over only behind bytes that it has copied: from an empty source the old content stayed, with the source's time, exit code 0.
 _CP_LEAVES_OLD_OF_EMPTY = sys.platform == 'darwin'
+# Where several processes open one /dev/fd/N at once, each its own, a Mac says now and then "Bad file descriptor" of one that is open: 127 of 99,637 cps that four processes ran
+# side by side with one number for all, none of 93,744 with a number each (macOS 26, no hpcp). The numbers of a pool's workers are alike.
+_CP_LOSES_HELD = sys.platform == 'darwin'
 
 def _is_empty_source(src):
 	"""Whether src, a source's path or descriptor (_source_io), holds no byte, read where its size says so (a file of some FUSE mounts, or of /proc, says 0
@@ -6550,9 +6562,18 @@ def _cp_held(command, src_path, target, fd, fst, space, through_link, new=False,
 	command, src_fds = _cp_source(command, src_path, src_fd)
 	try:
 		# (Not where room is short, which is cp's to try; and only where cp empties fd before it writes, should it have to do it after all.)
-		if not (src_fds and space is None and route == 'c' and _copied_here(command, src_fd, fd, fst, base, new)):
-			run_command_in_multicmd_with_path_check(command + [given], quiet=True, strict=True,
-				pass_fds=((fd,) if held else _io_fds(base, given, target)) + src_fds)
+		copied = src_fds and space is None and route == 'c' and _copied_here(command, src_fd, fd, fst, base, new)
+		for again in () if copied else (_CP_LOSES_HELD and held is not None, False):
+			try:
+				run_command_in_multicmd_with_path_check(command + [given], quiet=True, strict=True,
+					pass_fds=((fd,) if held else _io_fds(base, given, target)) + src_fds)
+				break
+			except RuntimeError as e:
+				# (Asked once more, before the file goes to another destination.)
+				if not (again and str(e).endswith(os.strerror(errno.EBADF))):
+					raise
+				ERRORS.pop()
+				os.lseek(fd, 0, os.SEEK_SET)  # (which cp shares, _held_route)
 		if content_names:
 			# part of the copy: a name that cannot be given (an SMB share without named streams takes no resource fork) fails
 			# it, as cp -f's own copy of the xattrs failed it in 9.97, with the same cleanup below
@@ -7817,6 +7838,9 @@ def _copy_file(src_path, dest_paths, full_hash, verbose, concurrent_processes, b
 			# A successful retry resolves this file's failed attempts; a space warning stays (it is repeated at the run's end).
 			# Preserve errors from earlier files and from path validation above.
 			ERRORS[copy_error_start:] = [error for error in ERRORS[copy_error_start:] if error.startswith('Space warning:')]
+			for dest in failures.keys() - refused.keys() - {dest_path}:
+				# (Not one that had no room and was passed over: spilling over is what several -d are for. An error there, a read-only folder say, was not said at all.)
+				_line(f"Note: a file that could not be written to {_named_root(dest) or dest} went to another destination: -v names each, and why\n", sys.stdout, note=True)
 			if verbose:
 				print(f'Copied {src_path} to {dest_path}')
 				print(f'Estimated remaining size: {format_bytes(dest_free_space - copiedSize)}B')
@@ -14610,7 +14634,7 @@ def remove_extra_files(total_file_list, dests,max_workers,verbose,files_per_job,
 				print(f"No extra files found in {dests}")
 		else:
 			print(f"Files in dest but not in src count: {len(inDestNotInSrc)}")
-		extra_dirs = find_dirs(going=inDestNotInSrc) if find_dirs else {}
+		extra_dirs = find_dirs(going=inDestNotInSrc) if find_dirs and not unknown_lists else {}
 		_ask_for_extras(inDestNotInSrc, extra_dirs, remove_force)
 		if inDestNotInSrc:
 			start_time = time.monotonic()
@@ -15459,8 +15483,14 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 			# file_list_file already holds trimmed (relative) paths, so we don't
 			# pass src_paths -- entries are used as-is for the comparison.
 			# (Only a list of hashes and targets has a line that 10.10 and older made of a link that climbs: one of names alone holds no link by its target.)
-			remove_extra_files(file_list_file, [top], max_workers, verbose, files_per_job, single_thread, exclude=exclude, parallel_file_listing=parallel_file_listing,
-				remove_force=remove_force, list_lines=frozenset(lines) if append_hash or any(':' in line for line in lines) else frozenset())
+			dest_roots = _destination_roots([top])
+			folders = {os.path.abspath(os.path.join(os.path.dirname(top), name)) for name in file_list_file if name.endswith('/')}
+			def find_dirs(going):
+				# (None by a list that names no folder that is there: it says nothing of them.)
+				return _extra_directories([top], [top], exclude, dest_roots=dest_roots, named=(), covered=folders, going=set(map(os.path.abspath, going))) if any(map(os.path.isdir, folders)) else {}
+			extra_dirs = remove_extra_files(file_list_file, [top], max_workers, verbose, files_per_job, single_thread, exclude=exclude, parallel_file_listing=parallel_file_listing, dest_roots=dest_roots,
+				remove_force=remove_force, find_dirs=find_dirs, list_lines=frozenset(lines) if append_hash or any(':' in line for line in lines) else frozenset())
+			remove_extra_dirs([top], [top], dest_roots=dest_roots, found=extra_dirs)
 			print('-' * 80)
 		else:
 			print("Currently only supports removing extra files for a single src_path, given as an argument, when using file_list")
@@ -17078,11 +17108,12 @@ def remove_moved_sources(src_paths, file_list, sym_links, single_thread=False, m
 	_directory_identity when the copy started}; a root no longer that one removes nothing (taken now when not given).
 	dests, dest_image, began_ns, dropped: where the copy went, when it began, and what a later source replaced there (_not_held); given, each file and link whose landing does not hold it
 	stays, as a 'Destination clash' (_not_held)."""
-	roots = []
+	roots, named = [], set()  # (named: those that an exclude names too, which stay)
 	for src in src_paths:
 		path = os.path.abspath(src)
 		if not os.path.lexists(path):
 			continue
+		named.add(path)
 		if exclude and is_excluded(path, exclude, os.path.isdir(path) and not os.path.islink(path)):
 			print(f'Skipping excluded path: {path}')
 			continue
@@ -17095,13 +17126,14 @@ def remove_moved_sources(src_paths, file_list, sym_links, single_thread=False, m
 	holders = {root for root in roots if os.path.isdir(root) and not os.path.islink(root)}
 	is_link = functools.lru_cache(maxsize=1 << 16)(os.path.islink)
 	def outermost_root(path):
-		found, candidate = (path if path in root_set else None), path
+		found, below, candidate = (path if path in root_set else None), False, path
 		while True:
 			parent = os.path.dirname(candidate)
 			# (A link ends the way up only above a root, which it is the way to. Below one, the removal's own walk meets it and says so: a folder that a link took
 			# the place of during the run. And nothing is asked of the folders of a source, one look each.)
-			if parent == candidate or holders and found and candidate != path and is_link(candidate):
+			if parent == candidate or holders and below and is_link(candidate):
 				return found
+			below = below or candidate in named
 			candidate = parent
 			if candidate in holders:
 				found = candidate
@@ -17398,8 +17430,14 @@ def process_compare_file_list(src_paths: list, dests, max_workers = multiprocess
 			# (What a list names in the destination, 'find . -type f | hpcp -d out/', the copy passes over.)
 			outside, skipped = _inside_destinations([src for src in src_paths if isinstance(src, _ListedSource)], dests, _AsSpelled())[:2]
 			outside = set(outside)
-			# (What it names where it is, 'hpcp -sfl list -d .', stays there, and is not deleted.)
-			stays = [src for src in src_paths if isinstance(src, _ListedSource) and src not in outside and _lands_on_itself(src, dests)]
+			# (What it names where it is, 'hpcp -sfl list -d .' or 'find out | hpcp -d out/', stays there under the name that it has there, and is not deleted.)
+			def names_there(path):
+				return {_list_landing(os.path.relpath(path, there)) for _, there in places if _lies_in(there, path)}
+			for src in (src for src in src_paths if isinstance(src, _ListedSource) and src not in outside):
+				path = os.path.abspath(src)
+				for name in names_there(os.path.join(_real_folder(os.path.dirname(path)), os.path.basename(path))) or names_there(path):
+					stays.append(_ListedSource(src))
+					stays[-1].landing = name
 			src_paths = [src for src in src_paths if not isinstance(src, _ListedSource) or src in outside]
 			if skipped:
 				print(f"Skipped {skipped} list entries inside the destination {', '.join(dests)}: a copy leaves them where they are")
