@@ -9486,18 +9486,26 @@ def _source_entry_map(src, exclude=None, max_workers=multiprocessing.cpu_count()
 			entries[(name or '.') + end] = path if path[below:] or not end else _real_folder(path)  # (a link typed with a slash is its folder)
 	return entries
 
+def _lands_on_itself(src, dests):
+	# (A listed source that does is taken out of the sources before.)
+	if isinstance(src, _ListedSource):
+		return False
+	return any(os.path.exists(landing) and os.path.samefile(src, landing) for landing in (_source_dest(src, dest) for dest in dests))
+
 def _merged_entries(parts, dests, exclude, **listing):
 	"""{name: path} of parts, [(source, {name: path} of what it holds)], as the copy of these sources puts them into one tree: a later folder's file takes the place of an
 	earlier one's. Where a source that is a file or a link itself meets another one's name, or a file a folder's, the copy's code says which stays, and says the clash (213)."""
+	# (What a source holds where it lands, the destination itself named beside others, stays only where no other source brings the name: it is merged first.)
+	in_turn = sorted(parts, key=lambda part: not _lands_on_itself(part[0], dests)) if len(parts) > 1 else parts
 	merged = {}
-	for _, entries in parts:
+	for _, entries in in_turn:
 		merged.update(entries)
 	files = [name for name in merged if not name.endswith('/')] if len(parts) > 1 else ()
 	if any(name + '/' in merged for name in files) or files and not all(_is_folder(src) for src, _ in parts) and (
 			len(files) < sum(not name.endswith('/') for _, entries in parts for name in entries)):
 		dropped = _settle_destinations([src for src, _ in parts], dests, exclude=exclude, places=_AsSpelled(), **listing)[0]
 		merged = {}
-		for src, entries in parts:
+		for src, entries in in_turn:
 			job, places, _ = _copy_job(src, dests)
 			left_out = dropped.get((job, tuple(places)), ())
 			if job not in left_out:

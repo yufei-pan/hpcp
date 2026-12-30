@@ -216,6 +216,17 @@ def test_a_list_holds_nothing_of_a_linked_source_that_an_exclude_leaves_out(tmp_
 	assert rc == 0 and _told(tmp_path / 'rows') == [], output[-2000:]
 
 
+@pytest.mark.parametrize('sources', [['a.txt', 'd/', 'bk/'], ['a.txt', 'd/', 'link/'], ['bk/.', 'a.txt', 'd/']], ids=['last', 'by-a-link', 'first'])
+def test_the_destination_named_among_the_sources_hides_nothing_that_another_brings(tmp_path, sources):
+	# (`hpcp *.txt */ -d bk/` with bk among the folders: its own files were merged last, and the comparison said nothing, though the copy overwrites them.)
+	for name in ('a.txt', 'd/f', 'bk/a.txt', 'bk/f', 'bk/own'):
+		write(tmp_path / name, name)
+	os.symlink('bk', str(tmp_path / 'link'))
+	rc, output = run(sources + ['-d', 'bk/', '-dfl', 'rows'], tmp_path)
+	assert rc == 0 and _told(tmp_path / 'rows') == [('M', 'a.txt'), ('M', 'f')], output[-2000:]
+	assert run(sources + ['-d', 'bk/'], tmp_path)[0] == 0 and [(tmp_path / 'bk' / name).read_text() for name in ('a.txt', 'f', 'own')] == ['a.txt', 'd/f', 'bk/own']
+
+
 def test_sources_that_share_no_file_are_not_gone_through_for_a_clash(here, monkeypatch):
 	# (That lists each of them again, and takes as long as the list.)
 	for name in ('a/f', 'a/d/g', 'b/f', 'b/d/g', 'c/x/f', 'e'):
