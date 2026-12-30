@@ -430,6 +430,30 @@ def test_what_a_move_leaves_behind_a_link_is_named_where_it_is(tmp_path):
 	assert rc == 0 and ('left in place: ' + str(tmp_path / 'far/x/pipe')).encode() in output.replace(b"'", b''), output[-2000:]
 
 
+@pytest.mark.parametrize('how', [['-s'], ['-j', '8']], ids=['serial', 'pool'])
+def test_a_move_takes_an_empty_folder_behind_a_link_of_a_source(tmp_path, how):
+	# (Whether src/lb is a link was asked once it had gone, where no file had asked it before: the folder stayed, with exit code 0.)
+	_linked(tmp_path, [('src/lb', '../far')], ['src/own', 'far/stays'])
+	os.makedirs(str(tmp_path / 'far/x/y'))
+	rc, output = run(['src/lb/x', 'src', '-d', 'out/', '-rm', '-rf'] + how, tmp_path)
+	assert rc == 0 and os.listdir(str(tmp_path / 'far')) == ['stays'], output[-2000:]
+
+
+@pytest.mark.skipif(hasattr(os, 'geteuid') and os.geteuid() == 0, reason='root may write in any folder')
+def test_what_a_move_leaves_is_named_once_and_where_it_is(tmp_path):
+	# (A folder that cannot go was named by the link src/lb, gone by then; what two names of one folder leave was named, and counted, twice.)
+	_linked(tmp_path, [('src/lb', '../far'), ('two', 'one')], ['src/own', 'far/x/d/f', 'one/x/f'])
+	os.mkfifo(str(tmp_path / 'one/x/pipe'))
+	os.chmod(str(tmp_path / 'far/x'), 0o555)
+	try:
+		rc, output = run(['src/lb/x', 'src', '-d', 'out/', '-rm', '-rf'], tmp_path)
+	finally:
+		os.chmod(str(tmp_path / 'far/x'), 0o755)
+	assert rc == 211 and ('Remove directory failed: ' + str(tmp_path / 'far/x/d')).encode() in output, output[-2000:]
+	rc, output = run(['two/x', 'one', '-d', 'out2/', '-rm', '-rf'], tmp_path)
+	assert rc == 0 and b'Move left entries: 1 source entries' in output, output[-2000:]
+
+
 def test_a_move_keeps_a_file_whose_place_an_excluded_source_took(tmp_path, reset_hpcp_globals):
 	# (Beside several destinations a source that an exclude names is still copied and stays; a file that would go, and whose place it took, stays too.)
 	for name, text in (('a/r/g', '1'), ('c/x/g', '2'), ('out/r/g', '1')):

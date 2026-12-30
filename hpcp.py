@@ -16991,44 +16991,41 @@ def remove_moved_sources(src_paths, file_list, sym_links, single_thread=False, m
 	# removes (src/lb/x beside src, by that name or another one). (The folders of a source are not asked: a listing goes through no link.)
 	real_folder = functools.lru_cache(maxsize=1 << 16)(os.path.realpath)
 	places = {root: os.path.join(real_folder(os.path.dirname(root)), os.path.basename(root)) for root in roots}
-	# What the listed removal tries: one it could not unlink is reported there, once; the directory pass does not name it again as
-	# an entry the copy did not list (nor one kept, reported above).
-	reported = {places[root] + path[len(root):] for path, root in pairs}
-	pairs = [(path, root) for path, root in pairs if path not in kept]
 	listed = [(places.get(root, root) if rel == '.' else root, identity, rel) for root, identity, rel in
-		_items_below(pairs, {root: (places[root], root_ids[root], root_ids[root]) for root in roots})]
+		_items_below([pair for pair in pairs if pair[0] not in kept] if kept else pairs, {root: (places[root], root_ids[root], root_ids[root]) for root in roots})]
 	print(f"Removing the {len(listed)} files and links copied from {_sources_text(roots)} with {max_workers if not single_thread else '1'} workers")
 	if not remove_force:
 		_confirm("Do you want to continue? (y/n)", "Not removing files")
 	# Nothing is removed for a run that was stopped.
 	_check_stop()
 	start_time = time.monotonic()
-	# A named link goes last, after the trees too.
-	holding = {places[root] for root in holders}
-	last = [item for item in listed if item[2] == '.' and item[0] not in holding and os.path.islink(item[0])]
-	listed = [item for item in listed if item not in last]
 	# The removal's line, as plain -rm's: drawn by the serial removal of the listed files and by the pass over the source
 	# directories (in every mode); the pool's jobs show the "Deleted" bar.
 	progress = _RemoveProgress()
 	left = []
+	tops = [root for root in roots if root in holders and outermost_root(root) == root]  # (a root inside another one is walked with it; asked while the links on the way are there)
 	_remove_items(listed, single_thread, max_workers, verbose, files_per_job, progress=progress)
 	# The pool's jobs drew the "Deleted" bar, not this line, whose first frame has been due since it began: drawn at once, the
 	# pass over the directories would show an empty one (no count yet) after the bar's summary. Its first is half a second in.
 	progress.due = time.monotonic() + _LINE_INTERVAL
-	for root in roots:  # (a root inside another one is walked with it)
-		if root not in holders or outermost_root(root) != root or not os.path.isdir(places[root]) or os.path.islink(places[root]):
+	for root in tops:
+		if not os.path.isdir(places[root]) or os.path.islink(places[root]):
 			continue
 		# (Excludes are held against the names that the copy's listing had, spelled, and not against those of the folder where it is.)
 		_, root_left, errors = _remove_tree_fd(places[root], root_ids[root], exclude, progress=progress, spelled=root)
-		left.extend(path for path in (places[root] + found[len(root):] for found in root_left) if os.path.abspath(path) not in reported)
+		place_of = lambda path: path if path == places[root] else places[root] + path[len(root):]
+		left.extend(map(place_of, root_left))
 		for directory, e in errors:
+			directory = place_of(directory)
 			if e.errno in (errno.ELOOP, errno.ENOTDIR, errno.ESTALE):
 				eprint(f'Remove directory failed: not removing {directory}: it, or a directory on its path, is no longer what the copy listed ({e.strerror})')
 			else:
 				eprint(f'Remove directory failed: {directory}: {e}')
-	if last:
-		_remove_items(last, single_thread, max_workers, verbose, files_per_job, progress=progress)
 	_end_line()
+	if left:
+		# (What the listed removal tried and could not unlink is reported there, once, and what was kept above: neither is named as an entry the copy did not list.)
+		reported = {places[root] + path[len(root):] for path, root in pairs}
+		left = [path for path in dict.fromkeys(left) if path not in reported]
 	if left:
 		shown = ', '.join(pformat(path) for path in left[:10]) + (f' and {len(left) - 10} more' if len(left) > 10 else '')
 		eprint(f'Move left entries: {len(left)} source entries the copy did not list (written during the move, or special '
