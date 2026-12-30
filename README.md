@@ -21,7 +21,13 @@ hpcp.bat available on github: simple old tk based GUI intended for basic windows
 
 **A file written over an older copy no longer keeps that copy's set-user-ID, set-group-ID or sticky bit** where its source has none. With the `cp` of CentOS 7, EL8 and EL9 it did, with exit code 0: until the next run, and for good after a move. To look for such files: `find DIR -xdev -type f -perm /7000`.
 
-**Small files are copied several times faster, on Linux with GNU `cp`:** hpcp writes a plain file of up to 1 MiB on its own, from every kind of source and over an older copy too, without starting a `cp` for it, as 10.13 did only for what `-lt` brings. The copy is what `cp -a` makes, and what a killed run leaves cut, the next run writes again. `cp` still copies a larger file, and one with an xattr, an ACL, a set-ID or sticky bit, or holes.
+Check your scripts:
+- **`-lt` of a folder that holds `Foo` and `foo`, onto a volume that takes both for one name** (a Mac's, vfat), ends with 213 and `Destination clash`, as with the same two as sources. One was written over the other, with exit code 0.
+- **Several `-d`: a file that cannot be written to one of them** (a read-only folder, a disk that fails) goes to the next, with exit code 0 as ever, and a `Note:` on stdout now says so, once a run for each destination (with one `-d` in another, once for each such file, naming its place). `-v` names each file.
+- **A comparison of a list** (`-sfl`, or `find ... |`, with `-cfl` or `-dfl`) no longer shows as deleted what the list names in the destination by a full path or from a folder above (`find src out | hpcp -d out/ -cfl`): the copy leaves it there. To see a copy whose source is gone, leave the destination out of the list (`find . -path ./out -prune -o -type f -print`).
+- **No `cp` is started for a small file** (below), so a `cp` of your own (`CP_PATH`) and `-ctl`, a limit for commands, do not count for it. Within one XFS or btrfs it shares its source's blocks, as with `cp` 9; an older `cp` wrote it anew. With `-S`, or from a source stored in less room than its size (a compressing filesystem), copying one of your own (as root, any) no longer moves its access time.
+
+**Small files are copied several times faster, on Linux with GNU `cp`:** hpcp writes a plain file of up to 1 MiB on its own, from every kind of source and over an older copy too, as 10.13 did only for what `-lt` brings. The copy is what `cp -a` makes, and what a killed run leaves cut, the next run writes again. `cp` still copies a larger file, and one with an xattr, an ACL, a set-ID or sticky bit, or holes. From NFSv4 or Lustre onto another filesystem small files gain too (the xattr that each file has there is one that `cp` leaves out as well); between two NFSv4 or Lustre folders, and where an NFSv4 ACL says more than a mode, `cp` copies as before.
 
 | In memory, 32 cores under load | 10.13 | 10.14 |
 |---|---|---|
@@ -30,21 +36,13 @@ hpcp.bat available on github: simple old tk based GUI intended for basic windows
 | the same over older copies | 1.3 s | 0.4 s |
 | 200,000 files of 1 KiB | 15 s | 2.9 s |
 
-What a script can notice:
-- **A `cp` of your own (`CP_PATH`)** is not started for these files, and `-ctl`, a limit for commands, does not count for them.
-- **Within one XFS or btrfs** a small file shares its source's blocks, as with `cp` 9; an older `cp` wrote it anew.
-- **With `-S`, or from a source stored in less room than its size** (a compressing filesystem), copying a small file of your own (as root, any file) no longer moves its access time, which `cp` did.
-- **From NFSv4 or Lustre onto another filesystem** small files gain too: the xattr that each file has there (`system.nfs4_acl`, `lustre.lov`) is one that `cp` leaves out as well. From one NFSv4 or Lustre folder to another, and where an NFSv4 ACL says more than a mode, `cp` copies as before.
-- **Where each file takes long** (a network, a slow disk) the workers end closer together: 20,000 files of 10 ms each take 7.1 s, before 9.2.
+Where each file takes long (a network, a slow disk) the workers end closer together: 20,000 files of 10 ms each take 7.1 s, before 9.2.
 
-Other things that a run does otherwise, the one that removes more first:
+Also mended:
 - **Several `-d`, one in another, with sources that lie in one another** (`hpcp app/ app -d out/ -d out/app/`): a link that both sources hold is there for both. The second one took it away from the first one's place, with exit code 0.
-- **`-lt` of a folder that holds `Foo` and `foo`, onto a volume that takes both for one name** (a Mac's, vfat): 213 and `Destination clash`, as with the same two as sources; the first one stays. One was written over the other, with exit code 0.
-- **`-lt` ends where links lead back,** in most of the trees where it went on and on (a link into the folder that holds the destination, and one there that leads back): a folder that came whole is not brought again inside its own copy. What is left: [limitations](docs/limitations.md#links-that-lead-back-can-make-a-run-with--lt-go-on-and-on).
-- **A move of a source behind a link of another one, that an exclude names** (`hpcp -rm s/ s/a/lb/q -d out/ -e q`, `s/a/lb` a link to a folder), always ends with 0, and `q` stays where it is. It ended with 192 now and then, the trees the same.
-- **A comparison of a list (`-sfl`, or `find ... |`, with `-cfl` or `-dfl`)** no longer shows as deleted what the list names in the destination by a full path or from a folder above (`find src out | hpcp -d out/ -cfl`): the copy leaves it there. A copy whose source is gone is not named either when the list names that copy: leave the destination out of the list (`find . -path ./out -prune -o -type f -print`) to see it.
-- **Several `-d`: a file that cannot be written to one of them** (a read-only folder, a disk that fails) goes to the next, as ever, and a `Note:` on stdout now says so, once a run for each destination (with one `-d` in another, once for each such file, naming its place); `-v` names each file. The exit code stays 0.
-- **On a Mac: several `-d` and more than one worker:** about one file in a thousand went to a later destination though the first had room, with exit code 0 (seen with 10.12 and 10.13). Its `cp` says "Bad file descriptor" now and then of an open one when several run at once; hpcp asks it once more now.
+- **`-lt` ends where links lead back,** in most of the trees where it went on and on: a folder that came whole is not brought again inside its own copy. What is left: [limitations](docs/limitations.md#links-that-lead-back-can-make-a-run-with--lt-go-on-and-on).
+- **A move of a source behind a link of another one, that an exclude names** (`hpcp -rm s/ s/a/lb/q -d out/ -e q`, `s/a/lb` a link to a folder), ends with 0, and `q` stays. It ended with 192 now and then.
+- **On a Mac, with several `-d` and more than one worker,** about one file in a thousand went to a later destination though the first had room, with exit code 0 (10.12 and 10.13): its `cp` says "Bad file descriptor" now and then of an open one, and hpcp asks it once more now.
 
 ## Upgrading to 10.13 from 10.12
 
