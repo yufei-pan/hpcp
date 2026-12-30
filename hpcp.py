@@ -369,9 +369,9 @@ finally:
 	if _IMPORT_MASK is not None and _signal.SIGINT not in _IMPORT_MASK:
 		_signal.pthread_sigmask(_signal.SIG_UNBLOCK, (_signal.SIGINT,))
 
-version = '10.12'
+version = '10.13'
 __version__ = version
-COMMIT_DATE = '2026-12-29'
+COMMIT_DATE = '2026-12-30'
 
 MAGIC_NUMBER = 1.61803398875
 RANDOM_DESTINATION_SELECTION = False
