@@ -9491,6 +9491,24 @@ def _source_entry_map(src, exclude=None, max_workers=multiprocessing.cpu_count()
 			entries[(name or '.') + end] = path if path[below:] or not end else os.path.realpath(path)  # (a link typed with a slash is its folder)
 	return entries
 
+def _merged_entries(parts, dests, exclude, **listing):
+	"""{name: path} of parts, [(source, {name: path} of what it holds)], as the copy of these sources puts them into one tree: a later folder's file takes the place of an
+	earlier one's. Where a source that is a file or a link itself meets another one's name, or a file a folder's, the copy's code says which stays, and says the clash (213)."""
+	merged = {}
+	for _, entries in parts:
+		merged.update(entries)
+	files = [name for name in merged if not name.endswith('/')] if len(parts) > 1 else ()
+	if any(name + '/' in merged for name in files) or files and not all(_is_folder(src) for src, _ in parts) and (
+			len(files) < sum(not name.endswith('/') for _, entries in parts for name in entries)):
+		dropped = _settle_destinations([src for src, _ in parts], dests, exclude=exclude, places=_AsSpelled(), **listing)[0]
+		merged = {}
+		for src, entries in parts:
+			job, places, _ = _copy_job(src, dests)
+			left_out = dropped.get((job, tuple(places)), ())
+			if job not in left_out:
+				merged.update((name, path) for name, path in entries.items() if os.path.abspath(path) not in left_out)
+	return merged
+
 def _store_layout_parents(new_dir, store_root):
 	"""Ancestors of new_dir except '/', as ({key: live directory}, {key: directory inside the store})."""
 	new_parents, base_parents = {}, {}
@@ -15371,12 +15389,13 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 	# One map for both, so that a list holds what a comparison with it looks for.
 	workers = 1 if single_thread else max_workers
 	error_start = len(ERRORS)
-	new_map = {}
-	for src in src_paths:
-		new_map.update(_source_entry_map(src, exclude=exclude, max_workers=workers, parallel_file_listing=parallel_file_listing, partial=not comparing))
+	parts = [(not isinstance(src, _ListedSource) and _linked_folder(src) or src,
+		_source_entry_map(src, exclude=exclude, max_workers=workers, parallel_file_listing=parallel_file_listing, partial=not comparing)) for src in src_paths]
+	hidden = unread + sum(map(_is_failure, ERRORS[error_start:]))
+	new_map = _merged_entries(parts, [os.path.join(file_list, '')], exclude, max_workers=workers, parallel_file_listing=parallel_file_listing)
+	del parts
 	if not comparing:
 		print(f"Number of files: {len(new_map)}")
-		hidden = unread + sum(map(_is_failure, ERRORS[error_start:]))
 		if hidden:
 			eprint(f'Listing error: {file_list} is not written: the {hidden} error(s) above hide a part of the tree, and a list without '
 				'it would pass for the whole (-rme); fix them, or leave those paths out (a directory by its name with -e, a source off the command line)')
@@ -17283,16 +17302,22 @@ def process_compare_file_list(src_paths: list, dests, max_workers = multiprocess
 				print('Nothing to compare: every source lies inside the destination')
 				report_changes([], diff_file_list, tar_diff_file_list)
 				return
+		parts, excludes = [], set()
 		for src in src_paths:
 			src_exclude = _rooted_excludes(exclude or (), src) if src in src_image_roots else exclude
 			# (Listed as the copy lists it, by its full path, so that an exclude says the same of a file in both; a link typed with a slash is its folder there, but for one
 			# that an exclude names, which the copy takes for the link and leaves out.)
 			linked = not isinstance(src, _ListedSource) and not is_excluded(os.path.abspath(src), src_exclude) and _linked_folder(src)
 			root = _listed_root(linked or src)
-			# (The copy takes nothing of a destination that the source holds, or that is the source itself: 'hpcp * -d bk/'.)
-			real = os.path.realpath(root)
-			own = [root + there[len(top.rstrip(os.sep)) + 1:] for dest, there in places for top in (root, real) if _lies_in(top, there) and os.path.realpath(_source_dest(src, dest)) != real]
-			new_map.update(_source_entry_map(src, exclude=_exclude_roots(src_exclude, own), max_workers=max_workers, parallel_file_listing=parallel_file_listing, root=root))
+			# (The copy takes nothing of a destination that the source holds, or that is the source itself: 'hpcp * -d bk/'. A file or a link of a list is neither, by now.)
+			if not isinstance(src, _ListedSource) or root.endswith(os.sep):
+				real = os.path.realpath(root)
+				own = [root + there[len(top.rstrip(os.sep)) + 1:] for dest, there in places for top in (root, real) if _lies_in(top, there) and os.path.realpath(_source_dest(src, dest)) != real]
+				src_exclude = _exclude_roots(src_exclude, own)
+			excludes.update(src_exclude or ())
+			parts.append((linked or src, _source_entry_map(src, exclude=src_exclude, max_workers=max_workers, parallel_file_listing=parallel_file_listing, root=root)))
+		new_map = _merged_entries(parts, dests, excludes, max_workers=max_workers, parallel_file_listing=parallel_file_listing)
+		del parts
 		for dest in dests:
 			dest_exclude = _rooted_excludes(exclude or (), dest) if rooted else exclude
 			# (Where the contents alone land, they are compared under the source's name, as where the source lands.)

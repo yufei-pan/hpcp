@@ -118,3 +118,103 @@ def test_a_comparison_of_a_list_makes_nothing_in_the_destination(here, monkeypat
 	monkeypatch.setattr(hpcp, '_ask_names', lambda *a: pytest.fail('a probe'))
 	hpcp.process_compare_file_list([source], ['S/out/'], max_workers=1, diff_file_list='rows')
 	assert ('A', 's/f') in _told()
+
+
+# ---- two sources of one name
+
+CLASHES = pytest.mark.parametrize('sources, says, kept, rest', [
+	(['run1/output', 'run2/output'], '{}/output is already copied from {top}/run1/output, not copying {top}/run2/output over it', {'output': 'run1/output'}, []),
+	(['both/', 'run2/output'], '{}/output is already copied from {top}/both/output, not copying {top}/run2/output over it', {'output': 'both/output'}, ['n/x']),
+	(['run2/output', 'both/'], '{}/output is already copied from {top}/run2/output, not copying {top}/both/output over it', {'output': 'run2/output'}, ['n/x']),
+	(['current/', 'run2/output'], '{}/output is already copied from {top}/current/output, not copying {top}/run2/output over it', {'output': 'both/output'}, ['n/x']),
+	(['both/', 'n'], '{}/n is a directory of another source, not copying {top}/n over it', {'n/x': 'both/n/x'}, ['output']),
+	(['n', 'both/'], '{}/n is a directory of another source, not copying {top}/n over it', {'n/x': 'both/n/x'}, ['output'])], ids=['files', 'a-folder-s-and-a-file', 'a-file-and-a-folder-s', 'a-linked-folder-s-and-a-file', 'a-folder-and-a-file', 'a-file-and-a-folder'])
+
+
+def _two_of_one_name(top):
+	for name in ('run1/output', 'run2/output', 'both/output', 'both/n/x', 'n'):
+		write(top / name, name)
+	os.symlink('both', str(top / 'current'))
+
+
+@CLASHES
+def test_two_sources_of_one_name_are_a_clash_in_a_list_as_in_the_copy(tmp_path, sources, says, kept, rest):
+	# (The list held the last one alone and said nothing: a change of the first was never named.)
+	_two_of_one_name(tmp_path)
+	rc, output = run(sources + ['-d', 'out/'], tmp_path)
+	assert rc == 213 and says.format('/out', top=tmp_path) in output.decode() and names(tmp_path / 'out') == sorted(list(kept) + rest)
+	rc, output = run(sources + ['-fl', 'L'], tmp_path)
+	assert rc == 213 and output.decode().count('\nDestination clash: ') == 1 and says.format('/L', top=tmp_path) in output.decode(), output[-2000:]
+	assert run(sources + ['-fl', 'L', '-dfl', 'rows'], tmp_path)[0] == 213 and _told(tmp_path / 'rows') == []
+	for name, path in kept.items():
+		write(tmp_path / path, 'other')
+		assert run(sources + ['-fl', 'L', '-dfl', 'rows'], tmp_path)[0] == 213 and _told(tmp_path / 'rows') == [('M', name)]
+
+
+@CLASHES
+def test_two_sources_of_one_name_are_a_clash_in_a_comparison_as_in_the_copy(tmp_path, sources, says, kept, rest):
+	_two_of_one_name(tmp_path)
+	assert run(sources + ['-d', 'out/'], tmp_path)[0] == 213
+	rc, output = run(sources + ['-d', 'out/', '-dfl', 'rows'], tmp_path)
+	assert rc == 213 and output.decode().count('\nDestination clash: ') == 1 and says.format('/out', top=tmp_path) in output.decode() and _told(tmp_path / 'rows') == [], output[-2000:]
+
+
+@pytest.mark.parametrize('sources, holds', [(['a/', 'b/'], 'b/f'), (['b/', 'a/'], 'a/f'), (['a/', 'a/f'], 'a/f'), (['./a/', 'a/f', 'a/'], 'a/f'), (['b/', 'current/'], 'a/f')],
+	ids=['folders', 'folders-the-other-way', 'a-file-of-a-folder', 'by-another-spelling', 'by-a-link'])
+def test_two_sources_that_the_copy_merges_are_no_clash(tmp_path, sources, holds):
+	for name in ('a/f', 'b/f', 'a/d/g', 'b/d/h'):
+		write(tmp_path / name, name)
+	os.symlink('a', str(tmp_path / 'current'))
+	assert run(sources + ['-d', 'out/'], tmp_path)[0] == 0 and (tmp_path / 'out/f').read_text() == holds
+	assert run(sources + ['-fl', 'L'], tmp_path)[0] == 0
+	for words in (['-d', 'out/'], ['-fl', 'L']):
+		rc, output = run(sources + words + ['-dfl', 'rows'], tmp_path)
+		assert rc == 0 and _told(tmp_path / 'rows') == [], output[-2000:]
+	write(tmp_path / holds, 'other')
+	for words in (['-d', 'out/'], ['-fl', 'L']):
+		assert run(sources + words + ['-dfl', 'rows'], tmp_path)[0] == 0 and _told(tmp_path / 'rows') == [('M', 'f')]
+
+
+def test_sources_that_share_no_file_are_not_gone_through_for_a_clash(here, monkeypatch):
+	# (That lists each of them again, and takes as long as the list.)
+	for name in ('a/f', 'a/d/g', 'b/f', 'b/d/g', 'c/x/f', 'e'):
+		write(here / name, name)
+	monkeypatch.setattr(hpcp, '_settle_destinations', lambda *a, **k: pytest.fail('gone through'))
+	(here / 'out').mkdir()
+	for sources in (['a/'], ['a/', 'b/'], ['a', 'b/', 'c', 'e']):
+		assert hpcp.hpcp(sources, target_file_list='L', single_thread=True) == 0, hpcp.ERRORS
+		assert 'A' in {op for op, _ in _compared(sources, ['out/'])}
+
+
+def test_a_file_named_through_a_link_that_is_a_source_too_is_a_clash_as_in_the_copy(tmp_path):
+	write(tmp_path / 'd/x')
+	os.symlink('d', str(tmp_path / 'link'))
+	(tmp_path / 'out').mkdir()
+	words = ['link', '-sfl', '-']
+	rc, output = run(words + ['-d', 'out/'], tmp_path, b'link/x\n')
+	assert rc == 213 and b'lies below' in output and names(tmp_path / 'out') == ['link'], output[-2000:]
+	for more in (['-d', 'out/'], ['-fl', 'L']):
+		assert more[0] == '-d' or run(words + more, tmp_path, b'link/x\n')[0] == 213
+		rc, output = run(words + more + ['-dfl', 'rows'], tmp_path, b'link/x\n')
+		assert rc == 213 and b'lies below' in output and _told(tmp_path / 'rows') == [], output[-2000:]
+
+
+def test_a_clash_beside_a_source_that_holds_the_destination_is_the_copy_s(tmp_path):
+	# (What the destination holds of an earlier copy is no source of this one: it would be one that the copy lands on.)
+	for name in ('f', 'x/f'):
+		write(tmp_path / name, name)
+	words = ['./', 'x/f', '-d', 'out/']
+	for more in ([], [], ['-dfl', str(tmp_path / 'out/rows')]):
+		rc, output = run(words + more, tmp_path)
+		assert rc == 213 and b'out/f is already copied from' in output and b'which is the source file' not in output, output[-2000:]
+	assert _told(tmp_path / 'out/rows') == []
+
+
+def test_a_list_with_a_clash_asks_no_folder_whether_two_spellings_are_one_name(here, monkeypatch):
+	skip_unless_apart(here, ('Readme', 'README'))
+	for name in ('x/a', 'x/Readme', 'y/a', 'y/README'):
+		write(here / name, name)
+	monkeypatch.setattr(hpcp, '_ask_names', lambda *a: pytest.fail('a probe'))
+	assert hpcp.hpcp(['x/a', 'x/Readme', 'y/a', 'y/README'], target_file_list='L', single_thread=True) == 213
+	assert [error for error in hpcp.ERRORS if 'README' in error] == []
+	assert sorted(name for name in hpcp._parse_file_list_lines(hpcp.load_file_list('L'))) == ['README', 'Readme', 'a']
