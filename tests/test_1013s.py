@@ -165,7 +165,9 @@ def test_two_sources_of_one_name_are_a_clash_in_a_list_as_in_the_copy(tmp_path, 
 	rc, output = run(sources + ['-d', 'out/'], tmp_path)
 	assert rc == 213 and says.format('/out', top=tmp_path) in output.decode() and names(tmp_path / 'out') == sorted(list(kept) + rest)
 	rc, output = run(sources + ['-fl', 'L'], tmp_path)
-	assert rc == 213 and output.decode().count('\nDestination clash: ') == 1 and says.format('/L', top=tmp_path) in output.decode(), output[-2000:]
+	# (Of a list, which is made where nothing is copied: 'listed', 'not listing'.)
+	said = says.replace('copied', 'listed').replace('copying', 'listing').format('/L', top=tmp_path)
+	assert rc == 213 and output.decode().count('\nDestination clash: ') == 1 and said in output.decode(), output[-2000:]
 	assert run(sources + ['-fl', 'L', '-dfl', 'rows'], tmp_path)[0] == 213 and _told(tmp_path / 'rows') == []
 	for name, path in kept.items():
 		write(tmp_path / path, 'other')

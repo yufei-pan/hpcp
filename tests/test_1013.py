@@ -245,7 +245,7 @@ else:
 	rename = hpcp.os.rename
 	def renamed(source, target, *a, **k):
 		if str(source).startswith(".hpcp_tmp_"):
-			raise OSError(errno.EPERM, "Operation not permitted", source, None, target)
+			raise OSError(errno.EIO, "Input/output error", source, None, target)
 		return rename(source, target, *a, **k)
 	hpcp.os.rename = renamed'''
 	rc, output = _pooled(['app', '-d', 'out/', '-lt', '-s'], tmp_path, first='exec(%r, {"hpcp": hpcp, "WHAT": %r})' % (fail, what))
@@ -267,7 +267,7 @@ def test_only_a_temporary_file_that_is_there_is_warned_of(tmp_path, monkeypatch,
 
 
 @pytest.mark.skipif(not hpcp._PATH_FDS, reason='where cp writes a file that hpcp holds')
-@pytest.mark.parametrize('flags', [0, stat.UF_IMMUTABLE], ids=['free', 'locked'])
+@pytest.mark.parametrize('flags', [0, stat.UF_IMMUTABLE, stat.SF_NOUNLINK], ids=['free', 'locked', 'sunlnk'])
 def test_a_source_with_a_flag_that_holds_a_rename_is_made_at_its_name(tmp_path, monkeypatch, reset_hpcp_globals, flags):
 	# (macOS's cp -a gives the copy the flag, and a locked file cannot be renamed.)
 	monkeypatch.setattr(hpcp, 'NEW_BESIDE', True)
@@ -277,6 +277,21 @@ def test_a_source_with_a_flag_that_holds_a_rename_is_made_at_its_name(tmp_path, 
 	st = os.lstat(str(tmp_path / 's'))
 	hpcp._cp_new(['cp', '-a'], str(tmp_path / 's'), str(tmp_path / 't'), types.SimpleNamespace(st_mode=st.st_mode, st_flags=flags), None)
 	assert (seen == ['t']) is bool(flags) and (tmp_path / 't').read_text() == 'x'
+
+
+@pytest.mark.skipif(not hpcp._PATH_FDS, reason='where cp writes a file that hpcp holds')
+def test_a_folder_that_takes_no_renames_gets_the_file_at_its_name(tmp_path, monkeypatch, reset_hpcp_globals):
+	# (chattr +a: the new file could not take its name, 190, where 10.12 wrote it at once.)
+	monkeypatch.setattr(hpcp, 'NEW_BESIDE', True)
+	real = os.rename
+	def rename(source, target, **kwargs):
+		if '.hpcp_tmp_' in str(source):
+			raise PermissionError(errno.EPERM, 'Operation not permitted', source)
+		return real(source, target, **kwargs)
+	monkeypatch.setattr(os, 'rename', rename)
+	(tmp_path / 's').write_text('x')
+	hpcp._cp_new(['cp', '-a'], str(tmp_path / 's'), str(tmp_path / 't'), os.lstat(str(tmp_path / 's')), None)
+	assert (tmp_path / 't').read_text() == 'x' and sorted(os.listdir(str(tmp_path))) == ['s', 't']
 
 
 # ---- a link copied onto links to folders

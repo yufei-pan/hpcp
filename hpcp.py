@@ -6702,8 +6702,8 @@ def _cp_made(command, src_path, target, src_st, space, base=None, src_fd=None, p
 			os.close(opened.pop())
 		raise
 
-# The flags of a file that a rename does not move (macOS's and the BSDs' uchg and the like, which cp -a gives the copy).
-_HOLDS_RENAME = stat.UF_IMMUTABLE | stat.UF_APPEND | stat.SF_IMMUTABLE | stat.SF_APPEND
+# The flags of a file that a rename does not move (macOS's and the BSDs' uchg, sunlnk and the like, which cp -a gives the copy).
+_HOLDS_RENAME = stat.UF_IMMUTABLE | stat.UF_APPEND | stat.SF_IMMUTABLE | stat.SF_APPEND | stat.SF_NOUNLINK
 
 def _cp_new(command, src_path, target, src_st, space, base=None, src_fd=None):
 	"""A first copy (nothing at target) of a regular source, where cp writes a held file (_held_route): made by hpcp in base
@@ -6718,7 +6718,12 @@ def _cp_new(command, src_path, target, src_st, space, base=None, src_fd=None):
 		fd, _, size = _cp_made(command, src_path, made_at, src_st, space, base, src_fd)
 		os.close(fd)
 		if beside:
-			os.rename(*_at(base, os.path.basename(made_at)), *_at(base, os.path.basename(target)), **({'src_dir_fd': base, 'dst_dir_fd': base} if isinstance(base, int) else {}))
+			try:
+				os.rename(*_at(base, os.path.basename(made_at)), *_at(base, os.path.basename(target)), **({'src_dir_fd': base, 'dst_dir_fd': base} if isinstance(base, int) else {}))
+			except PermissionError:  # (a folder that takes new names and no renames, chattr +a: made at its name, as 10.12 did)
+				_discard_temp(made_at, base)
+				fd, _, size = _cp_made(command, src_path, target, src_st, space, base, src_fd)
+				os.close(fd)
 	except BaseException as e:
 		if beside:
 			_discard_temp(made_at, base)
@@ -15447,7 +15452,7 @@ def store_file_list(file_list, src_paths: list, single_thread=False, max_workers
 		_source_entry_map(src, exclude=exclude, max_workers=workers, parallel_file_listing=parallel_file_listing, partial=not comparing)) for src in src_paths
 		if isinstance(src, _ListedSource) or not is_excluded(os.path.abspath(src), exclude) or not _linked_folder(src)]
 	hidden = unread + sum(map(_is_failure, ERRORS[error_start:]))
-	new_map = _merged_entries(parts, [os.path.join(file_list, '')], exclude, max_workers=workers, parallel_file_listing=parallel_file_listing)
+	new_map = _merged_entries(parts, [os.path.join(file_list, '')], exclude, max_workers=workers, parallel_file_listing=parallel_file_listing, lists=True)
 	del parts
 	if not comparing:
 		print(f"Number of files: {len(new_map)}")
@@ -17799,7 +17804,7 @@ def _would_unlink_device(src, dest):
 	return not stat.S_ISREG(src_mode) or dest_st.st_nlink > 1
 
 def _settle_destinations(src_paths, dests, dest_image=None, directory_only=False, exclude=None, max_workers=1, parallel_file_listing=False,
-		remove=False, places=None):
+		remove=False, places=None, lists=False):
 	"""Everything decided before a copy starts, so the answer is the same in every copy mode, for arguments and lists.
 
 	The rule, on real paths and on what the copy really takes: a run is refused when a file would land on a source file
@@ -17969,7 +17974,7 @@ def _settle_destinations(src_paths, dests, dest_image=None, directory_only=False
 	# only a later one may take the two for one name.
 	dirs = set()
 	def clash(path, job, why):
-		eprint(f'Destination clash: {why}, not copying {path} over it')
+		eprint(f'Destination clash: {why}, not {"listing" if lists else "copying"} {path} over it')
 		dropped.setdefault(job, set()).add(path)
 	def spelled(path, job):
 		"""Where path, a file of a directory job, lands in each destination of the job, as the source spells it."""
@@ -18041,7 +18046,7 @@ def _settle_destinations(src_paths, dests, dest_image=None, directory_only=False
 					replaced -= 1
 				holders[dest] = (path, job, directory, landings)
 			else:
-				clash(path, job, f'{dest} is already copied from {held[0]}')
+				clash(path, job, f'{dest} is already {"listed" if lists else "copied"} from {held[0]}')
 	if folds:
 		made = {}
 		for path in dirs:
