@@ -6729,7 +6729,7 @@ def _cp_new(command, src_path, target, src_st, space, base=None, src_fd=None):
 			named = lambda text: text.replace(os.path.basename(made_at), os.path.basename(target)) if isinstance(text, str) else text
 			ERRORS[said:] = map(named, ERRORS[said:])
 			e.args = tuple(map(named, e.args))
-			if isinstance(e, OSError):
+			if isinstance(e, OSError) and e.filename is not None:  # (one with no name is said without: None would be printed)
 				e.filename = named(e.filename)
 				if e.filename2 is not None:
 					del e.filename2  # (of the rename: one name says it)
@@ -10681,10 +10681,10 @@ def _discard_temp(path, base=None):
 			os.unlink(path)
 		else:
 			os.unlink(*_at(base, os.path.basename(path)), **_fd_of(base))
-	except FileNotFoundError:
-		pass
 	except OSError as e:
-		_line(f"Warning: cannot remove temporary file {path}: {e}\n")
+		# (Only where the name is there: a read-only filesystem refuses one that was never made, too.)
+		if os.path.lexists(path):
+			_line(f"Warning: cannot remove temporary file {path}: {e}\n")
 
 def _fat_ioctl_numbers(machine=None):
 	"""(FAT_IOCTL_GET_ATTRIBUTES, FAT_IOCTL_SET_ATTRIBUTES) for machine (os.uname()'s by default, read at import:

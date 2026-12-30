@@ -1,4 +1,5 @@
 '''hpcp 10.13: what -lt brings is copied by the pool, as files of a source are, and nothing else about -lt changes.'''
+import errno
 import os
 import re
 import shutil
@@ -232,7 +233,7 @@ hpcp.multiprocessing.set_start_method("fork", force=True)'''
 
 
 @pytest.mark.skipif(not hpcp._PATH_FDS or os.name != 'posix', reason='where cp writes a file that hpcp holds')
-@pytest.mark.parametrize('what', ['make', 'cp', 'rename'])
+@pytest.mark.parametrize('what', ['make', 'cp', 'rename', 'nameless'])
 def test_what_fails_for_a_link_s_file_is_said_of_its_name(tmp_path, what):
 	_linked(tmp_path, [('app/a', '../src/a')], ['src/a', 'app/own'])
 	fail = '''import errno
@@ -253,6 +254,10 @@ elif WHAT == "cp":
 			raise RuntimeError(text)
 		return run(command, *a, **k)
 	hpcp.run_command_in_multicmd_with_path_check = ran
+elif WHAT == "nameless":
+	def held(*a, **k):
+		raise OSError(errno.EDQUOT, "Disk quota exceeded")  # (as fstat, fchmod or close raise it: of no name)
+	hpcp._cp_held = held
 else:
 	rename = hpcp.os.rename
 	def renamed(source, target, *a, **k):
@@ -261,8 +266,21 @@ else:
 		return rename(source, target, *a, **k)
 	hpcp.os.rename = renamed'''
 	rc, output = _pooled(['app', '-d', 'out/', '-lt', '-s'], tmp_path, first='exec(%r, {"hpcp": hpcp, "WHAT": %r})' % (fail, what))
-	assert rc != 0 and b'.hpcp_tmp_' not in output and str(tmp_path / 'out/src/a').encode() in output, output[-3000:]
+	assert rc != 0 and b'.hpcp_tmp_' not in output and str(tmp_path / 'out/src/a').encode() in output and b': None' not in output, output[-3000:]
 	assert names(tmp_path / 'out/src') == ['src/'] or not (tmp_path / 'out/src/a').exists(), output[-2000:]
+
+
+def test_only_a_temporary_file_that_is_there_is_warned_of(tmp_path, monkeypatch, capsys):
+	# (A read-only filesystem refuses the removal of a name that is not there before it says that it is not there.)
+	def refused(path, *args, **kwargs):
+		raise OSError(errno.EROFS, 'Read-only file system', path)
+	(tmp_path / 'n2').write_text('x')
+	monkeypatch.setattr(hpcp.os, 'unlink', refused)
+	hpcp._discard_temp(str(tmp_path / 'n1'))
+	hpcp._discard_temp(str(tmp_path / 'n2'))
+	monkeypatch.undo()
+	said = capsys.readouterr().err
+	assert said.count('Warning') == 1 and str(tmp_path / 'n2') in said, said
 
 
 @pytest.mark.skipif(not hpcp._PATH_FDS, reason='where cp writes a file that hpcp holds')
