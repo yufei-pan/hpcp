@@ -12,6 +12,7 @@ import pytest
 
 import hpcp
 import links_oracle
+from conftest import skip_unless_apart
 from test_1006_names import names
 from test_1010x import _linked
 from test_diff_image import _patch_from
@@ -620,3 +621,21 @@ def test_the_real_folder_of_a_path_that_is_not_there_is_judged_by_what_is_there(
 	assert hpcp._real_folder(str(far / 'root/new/deeper')) == str(far / 'root/new/deeper')
 	os.symlink('sub', str(far / 'way'))
 	assert hpcp._real_folder(str(far / 'way/new')) == str(far / 'sub/new')
+
+
+# ---- -lt: what may wait for the links made after it
+
+def test_a_file_whose_source_lies_in_the_destination_does_not_wait(tmp_path):
+	# (It was read after the links made later, here one in the place of `sh/b2`, through which its source is reached: 190, and the file not copied.)
+	_linked(tmp_path, [('s/b2', 'app/c'), ('s/app/a3', '../../sh/b2/x'), ('sh/b2', '../out')], ['out/x'])
+	(tmp_path / 's/app/c').mkdir()
+	rc, output = _pooled(['s', 's/', '-d', 'sh/', '-lt', '-j', '4'], tmp_path)
+	assert rc == 0 and (tmp_path / 'sh/sh/b2/x').read_text() == 'out/x', (rc, output[-3000:])
+
+
+def test_two_links_that_spell_one_folder_two_ways_both_get_their_file(tmp_path):
+	# (`LIB` -> `lib` beside `lib`: while the file of the first link waited, the second was taken to be as good as there: out/LIB/x was never copied, 162.)
+	skip_unless_apart(tmp_path, ('lib', 'LIB'))
+	_linked(tmp_path, [('w/LIB', 'lib'), ('w/app/p/a', '../../lib/x'), ('w/app/q/b', '../../LIB/x')], ['w/lib/x'])
+	rc, output = _pooled(['w/app/', '-d', 'out/app/', '-lt', '-j', '4'], tmp_path)
+	assert rc == 0 and (tmp_path / 'out/app/q/b').read_text() == 'w/lib/x', (rc, output[-3000:])
