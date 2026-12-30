@@ -406,6 +406,22 @@ def test_a_move_takes_each_source_by_where_it_is_when_it_begins(tmp_path, source
 	assert {name for name in files if not (tmp_path / name).exists()} <= held, output[-2000:]
 
 
+@pytest.mark.parametrize('excludes, stays', [(['{top}/scratch/src/spool*', '{top}/scratch/src/keep*'], ['keep/f', 'spool/']), (['*/scratch/*/spool', '*/scratch/*/keep'], ['keep/f', 'spool/']), (['*/disk.tmp/*'], [])],
+	ids=['by-its-path', 'at-any-depth', 'that-fits-the-real-name-alone'])
+def test_a_move_holds_an_exclude_against_the_source_as_it_was_typed(tmp_path, excludes, stays):
+	# (The folders of a source behind a link were held against the name of the folder where it is: an excluded empty one went, or all of them stayed.)
+	_linked(tmp_path, [('scratch', 'disk.tmp')], ['disk.tmp/src/sub/a', 'disk.tmp/src/keep/f'])
+	(tmp_path / 'disk.tmp/src/spool').mkdir()
+	words = [str(tmp_path / 'scratch/src'), '-d', 'out/', '-rm', '-rf']
+	for pattern in excludes:
+		words += ['-e', pattern.format(top=tmp_path)]
+	rc, output = run(words, tmp_path)
+	left = sorted(os.path.relpath(os.path.join(path, name), str(tmp_path / 'disk.tmp/src')) + ('/' if name in folders and not os.listdir(os.path.join(path, name)) else '')
+		for path, folders, found in os.walk(str(tmp_path / 'disk.tmp/src')) for name in found + folders if name in found or not os.listdir(os.path.join(path, name)))
+	assert rc == 0 and left == stays and b'Move left entries' not in output, output[-2000:]
+	assert (tmp_path / 'disk.tmp/src').exists() is bool(stays)
+
+
 def test_what_a_move_leaves_behind_a_link_is_named_where_it_is(tmp_path):
 	# (The path by the link src/lb was named, which the move had taken away.)
 	_linked(tmp_path, [('src/lb', '../far')], ['src/own', 'far/x/f'])

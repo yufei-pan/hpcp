@@ -17014,8 +17014,9 @@ def remove_moved_sources(src_paths, file_list, sym_links, single_thread=False, m
 	for root in roots:  # (a root inside another one is walked with it)
 		if root not in holders or outermost_root(root) != root or not os.path.isdir(places[root]) or os.path.islink(places[root]):
 			continue
-		_, root_left, errors = _remove_tree_fd(places[root], root_ids[root], exclude, progress=progress)
-		left.extend(path for path in root_left if os.path.abspath(path) not in reported)
+		# (Excludes are held against the names that the copy's listing had, spelled, and not against those of the folder where it is.)
+		_, root_left, errors = _remove_tree_fd(places[root], root_ids[root], exclude, progress=progress, spelled=root)
+		left.extend(path for path in (places[root] + found[len(root):] for found in root_left) if os.path.abspath(path) not in reported)
 		for directory, e in errors:
 			if e.errno in (errno.ELOOP, errno.ENOTDIR, errno.ESTALE):
 				eprint(f'Remove directory failed: not removing {directory}: it, or a directory on its path, is no longer what the copy listed ({e.strerror})')
