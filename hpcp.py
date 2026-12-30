@@ -8873,7 +8873,8 @@ def sync_directories_serial_batch(jobs,exclude=None):
 
 #%% ---- Compare Files ----
 def _compare_file_lists(file_list, file_list2, diff_file_list=None, tar_diff_file_list = False):
-	"""Compare two -fl style entry sets (src, dest) and report the rows that turn dest into src."""
+	"""Compare two -fl style entry sets (src, dest: load_file_list's) and report the rows that turn dest into src. They hold no size and time: files of one
+	hash are the same here, whatever those say. hpcp(src_path, target_file_list=LIST, compare_file_list=True) goes by them too."""
 	new_entries = _parse_file_list_lines(file_list)
 	base_entries = _parse_file_list_lines(file_list2, live_keys=new_entries)
 	print('-'*80)
