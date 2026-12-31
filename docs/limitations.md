@@ -51,10 +51,11 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Approved:** 2026-11-06, the user chose "Known limitation (Recommended)". Widened to a file and a directory of another source: 2026-11-07, the user chose "Keep it (Recommended)".
 
 ### Sources and `-d`s that lie in one another can miss a link
-- **Kind:** known limitation (proposed, not approved yet).
+- **Kind:** known limitation.
 - **What the operator sees:** with sources that lie in one another and `-d`s that lie in one another, a link can still be missing at one of its places, or one be left that leads nowhere (`app/f`, `app/m -> f`, `hpcp app app/ -d out/ -d out/app/ -s`: `out/m` without `out/f`), with exit code 0. With `-lt` such a run can also end with 213 `at none of its landings`; it says so, and a move then removes nothing. Way out: one `-d` a run.
 - **Why:** 10.14 stops the second source from taking away a link that the first had made; in 1,200 random trees of this kind something was at none of its places 37 times with 10.13 and 5 times with 10.14, and 23 trees had a dead link that 10.13 did not leave. A cure for the rest ends one whole tree with 213 and a false message. The 213 under `-lt` is an old race that small files, copied faster, meet more often: 46 of 60 runs of one tree, 10.13 8 of 60.
 - **Revisit when:** somebody runs such a command.
+- **Approved:** chief's decision C1875, 2026-12-30 (not the user's words; the user may reverse it with "hpcp: the larger cure for links with -d in -d").
 
 ### What SIGKILL, Ctrl-\ (SIGQUIT) or a power cut leaves behind
 - **Kind:** known limitation.
@@ -143,10 +144,10 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 
 ### A stopped run waits for a worker whose file operation never returns
 - **Kind:** known limitation.
-- **What the operator sees:** after Ctrl-C, SIGTERM or SIGHUP, a worker inside a write or fsync that never returns holds the run (for example a dead hard-mounted NFS server, or a disk in an uninterruptible wait). hpcp prints `Waiting for N worker(s) still finishing a file (pids ...): Ctrl-\ ends hpcp now, which may leave a temporary file or a torn file there`. Ctrl-\ ends it at once, and can leave that worker's temporary file or a torn file. Nothing is removed from the sources.
+- **What the operator sees:** after Ctrl-C, SIGTERM or SIGHUP, a worker inside a read, a write or an fsync that never returns (from 10.14 on also those of a small file, which hpcp copies itself) holds the run (for example a dead hard-mounted NFS server, or a disk in an uninterruptible wait). hpcp prints `Waiting for N worker(s) still finishing a file (pids ...): Ctrl-\ ends hpcp now, which may leave a temporary file or a torn file there`. Ctrl-\ ends it at once, and can leave that worker's temporary file or a torn file. Nothing is removed from the sources.
 - **Why:** killing a worker in a task would leave what its cleanup removes, which the approved limitations promise a stop removes. An uninterruptible wait cannot be killed at all.
 - **Revisit when:** an operator reports one.
-- **Approved:** 2026-11-10, the user chose "Approve as KL (Recommended)". The user did not ask for it explicitly; it is what remains of the hang the 9.85 review found.
+- **Approved:** 2026-11-10, the user chose "Approve as KL (Recommended)". The user did not ask for it explicitly; it is what remains of the hang the 9.85 review found. Widened to a read, and to small files, with 10.14: chief's decision C1876, 2026-12-30 (not the user's words; the user may reverse it with "hpcp: cp for small files from a network mount").
 
 ### What a rewrite in place costs, as with plain `cp`
 - **Kind:** known limitation.
