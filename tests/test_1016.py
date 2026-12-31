@@ -327,18 +327,21 @@ def _swap(top, how):
 	(src / 'a').rename(top / 'old')
 	if how == 'away':
 		return
-	new = src / 'a' if how == 'rotated' else top / 'else'
+	new = top / 'else' if how == 'link' else src / 'a'
 	for n in range(12):
-		write(new / ('f%02d' % n), 'new%02d' % n)
+		write(new / ('f%02d' % n), ('newer%02d' if how == 'grown' else 'new%02d') % n)
 		os.utime(str(new / ('f%02d' % n)), ns=(1, 1))
 	if how == 'link':
 		os.symlink(str(new), str(src / 'a'))
 
 
 @by_descriptors
-@pytest.mark.parametrize('how', ['away', 'rotated', 'link'])
+@pytest.mark.parametrize('how', ['away', 'rotated', 'link', 'grown'])
 def test_a_folder_swapped_while_its_files_are_asked_is_judged_by_what_is_there_now(tmp_path, monkeypatch, reset_hpcp_globals, how):
-	# (A checkpoint rotation in the middle of a rerun. At the fifth file, each file after it is looked at by its path, as the full way takes it: 190 where it is not there or another's, else brought.)
+	# (A checkpoint rotation in the middle of a rerun. At the fifth file, each file after it is looked at by its path, as the full way takes it: 190 where it is not there or another's, else brought.
+	# 'grown', under -hs 0 where nothing is read: longer files, told by the size alone.)
+	if how == 'grown':
+		monkeypatch.setattr(hpcp, 'HASH_SIZE', 0)
 	for n in range(12):
 		write(tmp_path / 'src/a' / ('f%02d' % n), 'old%02d' % n)
 		os.utime(str(tmp_path / 'src/a' / ('f%02d' % n)), ns=(1, 1))
@@ -353,8 +356,8 @@ def test_a_folder_swapped_while_its_files_are_asked_is_judged_by_what_is_there_n
 	monkeypatch.setattr(hpcp._SameAlready, 'looks_same', swapping)
 	rc, said = _quiet(hpcp.hpcp, *words, single_thread=True)
 	now = [(tmp_path / 'out/a' / ('f%02d' % n)).read_text() for n in range(12)]
-	if how == 'rotated':
-		assert rc == 0 and now[4:] == ['new%02d' % n for n in range(4, 12)], (rc, now, said[-500:])
+	if how in ('rotated', 'grown'):
+		assert rc == 0 and now[4:] == [('newer%02d' if how == 'grown' else 'new%02d') % n for n in range(4, 12)], (rc, now, said[-500:])
 	else:
 		assert rc and all('Copy failed: cannot copy %s' % (tmp_path / 'src/a' / ('f%02d' % n)) in said for n in range(4, 12)), (rc, said[-500:])
 
@@ -379,21 +382,21 @@ def test_each_folder_is_asked_whether_it_is_where_it_was_listed(a_run, monkeypat
 
 @by_descriptors
 def test_a_path_over_the_limit_is_left_to_the_full_way_whichever_file_of_its_folder_it_is(a_run):
-	# (10.15 ends 213 for it: asked of a folder's first file alone, a longer one after it was taken for right.)
-	depth = 3900 - len(str(a_run / 'src/'))
+	# (10.15 ends 213 for it: asked of a folder's first file alone, a longer one after it was taken for right. The copy's path alone is over: a source's over it cannot be stat'ed at all.)
+	depth = 3400 - len(str(a_run / 'src/'))
 	deep = os.sep.join(['d' * 200] * (depth // 201) + ['d' * (depth % 201 or 1)])
-	long = 'g' * 250
-	for root in ('src', 'out'):
+	long, far = 'g' * 250, 'out/' + 'o' * 250 + os.sep + 'p' * 250
+	for root in ('src', far):
 		os.makedirs(str(a_run / root / deep))
 		folder = os.open(str(a_run / root / deep), os.O_RDONLY)
 		for name in ('f', long):
 			os.close(os.open(name, os.O_CREAT | os.O_WRONLY, 0o644, dir_fd=folder))
 			os.utime(name, ns=(1, 1), dir_fd=folder)
 		os.close(folder)
-	src, out, place = str(a_run / 'src' / deep), str(a_run / 'out' / deep), hpcp._place_of(str(a_run / 'src'))
+	src, out, place = str(a_run / 'src' / deep), str(a_run / far / deep), hpcp._place_of(str(a_run / 'src'))
 	same = hpcp._SameAlready(False, 100)
-	assert same(src + '/f', [out + '/f'], place + (deep + '/f',)) and len(src + '/f') <= 4096
-	assert len(src + '/' + long) > 4096 and not same(src + '/' + long, [out + '/' + long], place + (deep + '/' + long,))
+	assert same(src + '/f', [out + '/f'], place + (deep + '/f',)) and len(out + '/f') <= 4096
+	assert len(src + '/' + long) <= 4096 < len(out + '/' + long) and not same(src + '/' + long, [out + '/' + long], place + (deep + '/' + long,))
 
 
 @by_descriptors
