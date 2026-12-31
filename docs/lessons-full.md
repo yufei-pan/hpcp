@@ -855,13 +855,6 @@ entries go last, in the same commit as the change:
 - What we did not do: tell such a root by the number of its mount (`mnt_id` in `/proc/self/fdinfo`). It works, and takes as many lines as the reading of the links that it would replace.
 - Lesson: ask the kernel whether two paths are one place, by device and inode; a resolver in the program knows only the names that it can read.
 
-## 2026-12-31 A loop is ended where a name comes again, not after a count
-- Changed: where the way to what a link leads to goes through one link for the second time, `-lt` makes that link there and brings what lies behind it by the name that the link leads to.
-- Why we had to change: `x -> .` beside `a/l -> ../x/b` and `b/m -> ../x/a` gives each folder one more name at each turn. The kernel follows 40 links on one path, which ended the run after as many copies; with two such links each turn doubled them.
-- Original design was wrong because: a folder was known by its name, and a link on the way to it was made a folder at the destination, so its copy had room for the next turn.
-- What we did not do: know each folder by its inode and bring it once. Its copies lie at different places, and links lead to each of them.
-- Lesson: a walk through links ends by itself once a link that is met again stays a link.
-
 ## 2026-12-31 A round number says nothing of its scale
 - Changed: a folder's or link's time that differs from its source's by less than the step it seems to be kept in is set all the same, and read back: once a process for each filesystem that does keep steps, and always elsewhere. A FAT is known by its type.
 - Why we had to change: in 510 of 3,000 copies on one machine the copied folder's time was 4 to 8 ms off its source's, made a moment before. Its file times fall on a grid of 4 ms.

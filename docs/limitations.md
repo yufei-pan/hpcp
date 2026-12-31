@@ -479,11 +479,11 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Approved:** 2026-12-28, chief's decision C1756 (not the user's words; it rests on theirs of 2026-12-08). The user did not ask for it. To undo: "another try at -lt in 10.12", or "a dead link left says 0 again".
 
 
-### A chain of some 970 links with `-lt` ends in an error
+### Links that lead back can make a run with `-lt` go on and on
 - **Kind:** deferred.
-- **What the operator sees:** Links that `-lt` finds one behind the other, each in the folder that the one before leads to, more than some 970 of them, end the run with 190 or 162 (on Python 3.6 `Aborted`). What came until then is there. Copy the folders that the links lead to as sources too.
-- **Why:** each turn is a call of its own in Python, which allows some 1,000. Links that lead back came there too, or went on and on; since 10.15 they end, as what the run itself has put into a folder is no source.
-- **Revisit when:** somebody has such a chain.
+- **What the operator sees:** Two folders with links to each other that go through a link to the folder which holds them (`s/x -> .` or `s/x -> ../s`, `s/a/l -> ../x/b`, `s/b/m -> ../x/a`, `hpcp s/a -d out/ -lt`): each turn brings both again, one folder deeper, some 40 times. With a second way through such a link (`s/y -> .`, `s/b/n -> ../y/a`) the copies double at every other turn (215,000 files and folders after two minutes), and the run ends only when you stop it, on a full disk too. Stop it with Ctrl-C, delete what was made, and copy the folder that holds them all (`hpcp s -d out/ -lt`), or leave the links in them out by name (`-e l`), or copy without `-lt`. A chain of more than some 970 links, each found behind the one before, ends the run with 190 or 162 (on Python 3.6 `Aborted`); what came until then is there.
+- **Why:** hpcp knows a folder by its name, which such a link makes longer at each turn (`s/x/x/a`). To make the link where it is met again was built for 10.15 and taken out: where a folder had its place already, or a link's text went through it twice, links were left dead and the next run ended with 0; and `x -> ../../s`, which fits only where it lies, still went on. Links back into the folder that holds the destination end since 10.15.
+- **Revisit when:** 10.16, or somebody has such a tree.
 
 ### Another process's root (`/proc/PID/root`): copies and moves only
 - **Kind:** known limitation.

@@ -20,12 +20,12 @@ hpcp.bat available on github: simple old tk based GUI intended for basic windows
 ## Upgrading to 10.15 from 10.14
 
 Check your scripts:
-- **`-lt` takes nothing for a source that the run itself has made:** where a link leads to a folder that holds the destination, that folder comes without what is new in the destination since the run began (what changes inside a folder that was there before comes along). 10.14 copied all of the destination into itself once more. A link that led nowhere when the run began, and leads to a folder that the run has made by then, stays as it is, with a note.
+- **`-lt` takes nothing for a source that the run itself has made:** where a link leads to a folder that holds the destination, that folder comes without what is new in the destination since the run began (what changes inside a folder that was there before comes along). 10.14 copied all of the destination into itself once more. A link that led nowhere when the run began, and leads to a folder that the run has made by then, stays as it is, with a note and exit code 0.
 - **`-lt` of a folder that holds `Foo` and `foo`, onto a volume that takes both for one name** (a Mac's, vfat), ends each run with 213 and `Destination clash`, not only the first. For a folder that a link in a linked folder leads to, only the run that brings it says so.
 - **Several `-d`: a file whose place a folder takes in one of them** (`one/f/` for `f`) goes to the next, as ever, and the `Note:` of 10.14 now says so here too, exit code 0. `-v` names each file.
 
 Also mended:
-- **`-lt` ends where links lead back,** in every tree tried, also those where 10.14 went on until the disk was full or you stopped it.
+- **`-lt` ends where links lead back into the folder that holds the destination,** also where 10.14 went on until the disk was full or you stopped it. What is left, links that go through a link to their own folder (`x -> .`): [limitations](docs/limitations.md#links-that-lead-back-can-make-a-run-with--lt-go-on-and-on).
 - **On a Mac, with several `-d` and more than one worker,** a file no longer goes to a later destination now and then though the first has room (with Python 3.9 some two in ten thousand still did, with the `Note:`): each worker hands `cp` its open file by a number of its own.
 - **`-lt` from a release in a container's root** (`hpcp /proc/PID/root/srv/app/current/ -d out/app/ -lt`) brings what its links lead to above that folder. They were left dead, with exit code 0, or the run ended with 193.
 - **A copied folder or link has its source's time to the last digit,** on Linux too where file times fall on a grid of 4 ms: a new folder whose own time looked like a step of 10 ms could stay 4 to 8 ms off.
@@ -56,7 +56,7 @@ Where each file takes long (a network, a slow disk) the workers end closer toget
 
 Also mended:
 - **Several `-d`, one in another, with sources that lie in one another** (`hpcp app/ app -d out/ -d out/app/`): a link that both sources hold is there for both. The second one took it away from the first one's place, with exit code 0. What is left: [limitations](docs/limitations.md#sources-and--ds-that-lie-in-one-another-can-miss-a-link).
-- **`-lt` ends where links lead back,** in most of the trees where it went on and on: a folder that came whole is not brought again inside its own copy. 10.15 ends the rest.
+- **`-lt` ends where links lead back,** in most of the trees where it went on and on: a folder that came whole is not brought again inside its own copy. 10.15 ends most of the rest.
 - **A move of a source behind a link of another one, that an exclude names** (`hpcp -rm s/ s/a/lb/q -d out/ -e q`, `s/a/lb` a link to a folder), ends with 0, and `q` stays. It ended with 192 now and then.
 - **On a Mac, with several `-d` and more than one worker,** about one file in a thousand went to a later destination though the first had room, with exit code 0 (10.12 and 10.13): its `cp` says "Bad file descriptor" now and then of an open one, and hpcp asks it once more now (with Python 3.9 some two in ten thousand still go there, with the `Note:`).
 

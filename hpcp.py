@@ -3893,16 +3893,6 @@ def _takes_either_case(path):
 	other = os.path.join(folder, name.swapcase())
 	return other != path and _path_identity(other) == _path_identity(path)
 
-def _met_again(path):
-	"""The part of path at whose end it goes through a link for the second time (x/x of x/x/f, with x -> .), or None."""
-	met = set()
-	for part in [*_path_and_parents(path)][:0:-1]:
-		if os.path.islink(part):
-			if _path_identity(part) in met:
-				return part
-			met.add(_path_identity(part))
-	return None
-
 def _copy_linked(source, places, exclude, max_workers):
 	"""-lt: copy source, what a link leads to, to places, and return the links in it, as copy_file does: a folder by a pool where that pays, one file without the lines that a
 	listing's copy begins and ends with. All of it is there when this returns: a copy that waited for others would have to be asked for by each later step of the loop."""
@@ -4069,20 +4059,6 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 						dest = dest or next((d for d, destLinkedFile in zip(dests, destLinkedFiles) if os.path.exists(destLinkedFile)), '')  # (by its name: the folder of the link need not be there yet, and `..` of nothing is nothing)
 						behind = next((part for path in destLinkedFiles for part in _path_and_parents(os.path.dirname(path)) if part in _placed), None)
 						_asked.append((src, sourceLinkedFile, behind, tuple(dests)))
-						again = None if last else _met_again(sourceLinkedFile)
-						while again and all(path.endswith(sourceLinkedFile[len(os.path.dirname(again)):]) for path in destLinkedFiles):
-							# (A link to its own folder, or above it, gives what it leads to a longer name at each turn. So it comes as a link where it is met again, and what lies behind it by the
-							# name that it leads to there.)
-							tail, text = sourceLinkedFile[len(again):], os.readlink(again)
-							at = [path[:-len(tail)] for path in destLinkedFiles]
-							there, *lead = [os.path.normpath(os.path.join(os.path.dirname(path), text)) for path in [again, *at]]
-							if os.path.isabs(text) or _identity_or_none(there) != _identity_or_none(again):
-								break  # (its text, by the names, is another place: that link is left as it was)
-							nestedSymLinks[again, tuple(at)] = again, at
-							_tracked.add((there, tuple(lead)))
-							sourceLinkedFile, destLinkedFiles = there + tail, [path + tail for path in lead]
-							dest = next((d for d, destLinkedFile in zip(dests, destLinkedFiles) if os.path.exists(destLinkedFile)), '')
-							again = _met_again(sourceLinkedFile)
 						key = (sourceLinkedFile, tuple(destLinkedFiles))
 						if not behind and (not dest or not _tracked.isdisjoint(_path_and_parents(destLinkedFiles[dests.index(dest)]))):
 							# we also copy the pointed file if the file doesn't exist; once (_tracked)
