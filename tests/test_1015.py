@@ -10,7 +10,7 @@ import hpcp
 from conftest import same_name, skip_unless_apart
 from test_1006_names import names
 from test_1010x import _linked
-from test_1013 import _pooled
+from test_1013 import _pooled, far  # noqa: F401 (a fixture)
 from test_landings import run, write
 
 pytestmark = pytest.mark.skipif(os.name != 'posix', reason='POSIX')
@@ -138,3 +138,29 @@ def test_a_worker_hands_cp_its_file_by_a_number_of_its_own(tmp_path, hpcp_mod, r
 	finally:
 		resource.setrlimit(resource.RLIMIT_NOFILE, limits)
 	assert (tmp_path / 'out/f').read_text() == 'new content' and asked[-1][1] < 64
+
+
+# ---- Several destinations: a folder that stands at a file's place in one of them
+
+@pytest.mark.parametrize('how', [['-s'], ['-j', '4']], ids=['serial', 'pool'])
+def test_a_file_whose_place_a_folder_takes_is_said_to_be_elsewhere(tmp_path, how):
+	# (Exit code 0 and no word, not with -v either: 10.14 said so where the file could not be written.)
+	_linked(tmp_path, [], ['app/f', 'app/g', 'one/f/old', 'two/old'])
+	rc, output = run(['app/', '-d', 'one/', '-d', 'two/', '-v'] + how, tmp_path)
+	assert rc == 0 and names(tmp_path / 'one') == ['f/old', 'g'] and names(tmp_path / 'two') == ['f', 'old'], output[-2000:]
+	assert output.count(b'Note: a file that could not be written to %s went to another destination' % os.fsencode(str(tmp_path / 'one'))) == 1, output[-2000:]
+	assert os.fsencode(str(tmp_path / 'one/f')) + b' is a directory, not copying ' in output, output[-2000:]
+	rc, output = run(['app/', '-d', 'one/', '-d', 'two/'] + how, tmp_path)
+	assert rc == 0 and b'Note: a file' not in output, output[-2000:]
+
+
+# ---- A refused move of /proc/PID/cwd/ of a container's process: the hint names the folder there
+
+def test_a_move_of_another_process_s_working_directory_names_the_folder_there(far, capfd, monkeypatch):
+	# (It named the path that was just typed.)
+	_linked(far, [('cwd', 'other/srv/app')], ['other/srv/app/f'])
+	readlink, cwd = os.readlink, str(far / 'cwd')
+	monkeypatch.setattr(os, 'readlink', lambda path, **kwargs: '/srv/app' if str(path) == cwd else readlink(path, **kwargs))
+	monkeypatch.setattr(hpcp, '_real_folder', lambda path, refused=None, real=hpcp._real_folder: path.rstrip('/') if path.rstrip('/') == cwd else real(path, refused))
+	assert hpcp.hpcp([cwd + os.sep], [str(far / 'out') + os.sep], remove=True, remove_force=True, single_thread=True) == 212
+	assert 'name that folder: %s/' % (far / 'root/srv/app') in capfd.readouterr().err and (far / 'other/srv/app/f').is_file()

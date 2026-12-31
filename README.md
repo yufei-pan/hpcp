@@ -22,10 +22,12 @@ hpcp.bat available on github: simple old tk based GUI intended for basic windows
 Check your scripts:
 - **`-lt` takes nothing for a source that the run itself has made:** where a link leads to a folder that holds the destination, that folder comes without what is new in the destination since the run began (what changes inside a folder that was there before comes along). 10.14 copied all of the destination into itself once more. A link that led nowhere when the run began, and leads to a folder that the run has made by then, stays as it is, with a note.
 - **`-lt` of a folder that holds `Foo` and `foo`, onto a volume that takes both for one name** (a Mac's, vfat), ends each run with 213 and `Destination clash`, not only the first. For a folder that a link in a linked folder leads to, only the run that brings it says so.
+- **Several `-d`: a file whose place a folder takes in one of them** (`one/f/` for `f`) goes to the next, as ever, and the `Note:` of 10.14 now says so here too, exit code 0. `-v` names each file.
 
 Also mended:
 - **`-lt` ends where links lead back,** in every tree tried, also those where 10.14 went on until the disk was full or you stopped it.
 - **On a Mac, with several `-d` and more than one worker,** a file no longer goes to a later destination now and then though the first has room (with Python 3.9 some two in ten thousand still did, with the `Note:`): each worker hands `cp` its open file by a number of its own.
+- **A refused move of `/proc/PID/cwd/`** of a container's process names the folder by `/proc/PID/root/...`, a path that can be moved. It named the path that was just typed.
 
 ## Upgrading to 10.14 from 10.13
 

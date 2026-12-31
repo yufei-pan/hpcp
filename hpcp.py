@@ -7726,6 +7726,7 @@ def _copy_file(src_path, dest_paths, full_hash, verbose, concurrent_processes, b
 					_NOTED.add(refusal.key)
 				_line('Note: ' + refusal.note + '\n', sys.stdout, note=True)
 	looks = {dest: _look(dest, bases, landings[dest]) for dest in dest_paths}
+	folders = []
 	if not src_is_link:
 		# cp would put the file inside a directory at its place (dest/x/x), and a move would then lose the source. A link there
 		# is a name of the tree, replaced, unless the operator named it (_landing_of).
@@ -7733,6 +7734,7 @@ def _copy_file(src_path, dest_paths, full_hash, verbose, concurrent_processes, b
 		if not usable:
 			eprint(f'Destination clash: {dest_paths[0]} is a directory, not copying {src_path} over it')
 			return 0, 0, symLinks
+		folders = [dest for dest in dest_paths if dest not in usable]
 		dest_paths = usable
 	try:
 		src_size = _allocated_size(src_st)
@@ -7902,7 +7904,9 @@ def _copy_file(src_path, dest_paths, full_hash, verbose, concurrent_processes, b
 			# A successful retry resolves this file's failed attempts; a space warning stays (it is repeated at the run's end).
 			# Preserve errors from earlier files and from path validation above.
 			ERRORS[copy_error_start:] = [error for error in ERRORS[copy_error_start:] if error.startswith('Space warning:')]
-			for dest in failures.keys() - refused.keys() - {dest_path}:
+			for dest in [*(failures.keys() - refused.keys() - {dest_path}), *folders]:
+				if verbose and dest in folders:
+					print(f'{dest} is a directory, not copying {src_path} over it')
 				# (Not one that had no room and was passed over: spilling over is what several -d are for. An error there, a read-only folder say, was not said at all.)
 				# (With one -d in another the longest of them that holds the place need not be the one that did not take it: the place itself is named.)
 				_line(f"Note: a file that could not be written to {dest if _nested_named() else _named_root(dest) or dest} went to another destination: -v names each, and why\n", sys.stdout, note=True)
@@ -19335,7 +19339,11 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 					# (A destination that is a link to a directory is that directory, and stays, but for `current -d previous`, neither with a slash: not `current/.`,
 					# whose last name is the folder, as it was typed; src is made of it, with a slash for an absolute one. Of several the link would take the place of
 					# one, and the others would go.)
-					eprint(f'Failed to create symbolic link: {pformat(src)} is a link, and the destination is a directory. For what it leads to, name that folder: {os.path.join(folder.leads_to, "")}')
+					way = folder.leads_to
+					if os.path.islink(way):  # (/proc/PID/cwd/ of a container's process: that link says where it is in the container)
+						inside = os.path.join(os.path.dirname(way), 'root', os.readlink(way).lstrip(os.sep))
+						way = inside if _identity_or_none(inside) == _identity_or_none(way) else way
+					eprint(f'Failed to create symbolic link: {pformat(src)} is a link, and the destination is a directory. For what it leads to, name that folder: {os.path.join(way, "")}')
 					del total_sym_links[path]
 			if exclude and not (total_file_list or total_sym_links or directory_only or ERRORS[copy_error_start:]):
 				_say_all_left_out('no file and no link is copied', src_paths, exclude)
