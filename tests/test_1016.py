@@ -82,7 +82,7 @@ def test_a_link_costs_few_calls(a_run, monkeypatch):
 	for most in (8, 7):
 		with _counted(monkeypatch) as calls:
 			_quiet(hpcp.create_sym_links, jobs)
-		assert sum(calls.values()) <= most * len(jobs) + 40, calls
+		assert sum(calls.values()) - calls['getxattr'] <= most * len(jobs) + 40, calls  # (but an SELinux label, asked for at both ends of each link)
 	for link, (place,) in jobs.items():
 		assert os.readlink(place) == 'to' and os.lstat(place).st_mtime_ns == os.lstat(link).st_mtime_ns
 
@@ -228,19 +228,26 @@ def _files(top):
 
 
 @by_descriptors
-def test_a_file_that_is_right_costs_a_rerun_few_calls(tmp_path, monkeypatch, reset_hpcp_globals):
-	# (Two looks, two files opened, read, asked for their xattrs and closed.)
+@pytest.mark.parametrize('hash_size', [65536, 0])
+def test_a_file_that_is_right_costs_a_rerun_few_calls(tmp_path, monkeypatch, reset_hpcp_globals, hash_size):
+	# (Two looks, two files opened, read, asked for their xattrs and closed. With -hs 0 neither is opened to be read: a file server is asked for each such open.)
+	monkeypatch.setattr(hpcp, 'HASH_SIZE', hash_size)
 	for n in range(200):
 		write(tmp_path / 'src/a' / ('f%03d' % n), 'x' * 100)
 	words = [str(tmp_path / 'src') + os.sep], [str(tmp_path / 'out') + os.sep]
 	_quiet(hpcp.hpcp, *words, single_thread=True)
-	asked = []
-	real = hpcp.copy_file
+	asked, read = [], []
+	real, opened = hpcp.copy_file, os.open
+	def opening(path, flags, *args, **how):
+		if not flags & os.O_PATH and os.path.basename(str(path)).startswith('f'):
+			read.append(path)
+		return opened(path, flags, *args, **how)
 	monkeypatch.setattr(hpcp, 'copy_file', lambda path, *args, **how: asked.append(path) or real(path, *args, **how))
+	monkeypatch.setattr(os, 'open', opening)
 	with _counted(monkeypatch) as calls:
 		rc, _ = _quiet(hpcp.hpcp, *words, single_thread=True)
-	assert rc == 0 and not asked
-	assert sum(calls.values()) <= 11 * 200 + 300, calls  # (one more: its size, as it is listed)
+	assert rc == 0 and not asked and len(read) == (400 if hash_size else 0), read[:4]
+	assert sum(calls.values()) - calls['getxattr'] <= 11 * 200 + 300, calls  # (one more: its size, as it is listed; an SELinux label is asked for at both ends of each)
 
 
 def _swap(top, how):

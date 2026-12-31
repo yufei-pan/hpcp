@@ -8117,21 +8117,23 @@ class _SameAlready:
 		size = min(st.st_size, HASH_SIZE)
 		if size > _PLAIN_BYTES:
 			return None
+		# (Nothing to read, as with -hs 0: neither file is opened to be read, a file server is asked for each such open, and told of its close.)
+		how, at = (_LANDING_READ_FLAGS | os.O_NONBLOCK, int) if size else (_CARRY_PATH_FLAGS, '/proc/self/fd/{}'.format)
 		first = second = None
 		try:
-			first = os.open(path, _LANDING_READ_FLAGS | os.O_NONBLOCK)
-			second = os.open(name, _LANDING_READ_FLAGS | os.O_NONBLOCK, dir_fd=self.base)
+			first = os.open(path, how)
+			second = os.open(name, how, dir_fd=self.base)
 			if size and os.pread(first, size + 1, st.st_size - size) != os.pread(second, size + 1, st.st_size - size):
 				return False
-			names = _same_names(first, st.st_dev)
-			return names == _same_names(second, there.st_dev) and all(os.getxattr(first, name) == os.getxattr(second, name) for name in names)
+			names = _same_names(at(first), st.st_dev)
+			return names == _same_names(at(second), there.st_dev) and all(os.getxattr(at(first), name) == os.getxattr(at(second), name) for name in names)
 		finally:
 			for fd in (first, second):
 				if fd is not None:
 					os.close(fd)
 
 def _same_names(fd, dev):
-	"""The xattrs of the file fd is open on (dev: its st_dev), in one order; none where its filesystem has no such thing."""
+	"""The xattrs of the file fd is open on, or leads to (/proc/self/fd/N; dev: its st_dev), in one order; none where its filesystem has no such thing."""
 	try:
 		names = os.listxattr(fd)
 	except OSError as e:
