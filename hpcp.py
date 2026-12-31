@@ -8065,7 +8065,7 @@ _QUICK_FROM = 8
 class _SameAlready:
 	"""same(path, dests, root, below): whether path, a file of a listed folder (root: its _LISTED_ROOTS entry; below: path relative to it), lies at its one place just as copy_file would leave it: then
 	copy_file has nothing to do for it, and what it asks and gives file by file is asked here with a few calls below two folders that are held for as long as the files are in them. The tests are
-	copy_file's, but exact: the size, the time, the mode, the owner and the xattrs are equal, and so is the end of the content (-hs). No means that copy_file is to look for itself, as it does for a
+	copy_file's, but exact: the size, the time, the mode, the owner and the xattrs (but for those that a filesystem makes itself) are equal, and so is the end of the content (-hs). No means that copy_file is to look for itself, as it does for a
 	file with much to read. After a no the next files are not asked, twice as many each time, so that a first copy pays next to nothing."""
 	def __init__(self, full_hash, files):
 		self.off = files < _QUICK_FROM or full_hash or not _PATH_FDS or CONTENT_ONLY or SYNC_COPIES or _XATTRS is None or HASH_SIZE < 0
@@ -8125,22 +8125,33 @@ class _SameAlready:
 			second = os.open(name, how, dir_fd=self.base)
 			if size and os.pread(first, size + 1, st.st_size - size) != os.pread(second, size + 1, st.st_size - size):
 				return False
-			names = _same_names(at(first), st.st_dev)
-			return names == _same_names(at(second), there.st_dev) and all(os.getxattr(at(first), name) == os.getxattr(at(second), name) for name in names)
+			# (As copy_file asks: each of the source's is given, and of what the copy alone has only a portable name is taken away: _settle_identical.)
+			names, theirs = _same_names(at(first), st.st_dev), _same_names(at(second), there.st_dev)
+			return not any(name not in names and _is_portable_xattr(name) for name in theirs) and all(_has_the_same(at(second), at(first), name) for name in names)
 		finally:
 			for fd in (first, second):
 				if fd is not None:
 					os.close(fd)
 
+def _has_the_same(fd, src, name):
+	"""Whether the copy fd has its source's xattr name, or lies where there is no place for one: a file server gives each of its files one of its own (system.nfs4_acl, lustre.lov)."""
+	try:
+		value = os.getxattr(fd, name)
+	except OSError as e:
+		if e.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
+			raise
+		return True
+	return value == os.getxattr(src, name)
+
 def _same_names(fd, dev):
-	"""The xattrs of the file fd is open on, or leads to (/proc/self/fd/N; dev: its st_dev), in one order; none where its filesystem has no such thing."""
+	"""The xattrs of the file fd is open on, or leads to (/proc/self/fd/N; dev: its st_dev); none where its filesystem has no such thing."""
 	try:
 		names = os.listxattr(fd)
 	except OSError as e:
 		if e.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
 			raise
 		names = []
-	return sorted(_with_acls(names, fd, dev)) if names or _ACLS_UNLISTED else names
+	return _with_acls(names, fd, dev) if names or _ACLS_UNLISTED else names
 
 def copy_files_bulk_batch(current_jobs, full_hash=False, verbose=False, concurrent_processes=0):
 	total_size = 0

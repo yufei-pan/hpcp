@@ -1,6 +1,7 @@
 '''hpcp 10.16: links, reruns and the last look, with few calls for each.'''
 import collections
 import contextlib
+import errno
 import io
 import os
 import stat
@@ -305,6 +306,32 @@ def test_a_path_over_the_limit_is_left_to_the_full_way_whichever_file_of_its_fol
 	with hpcp._SameAlready(False, 100) as same:
 		assert same(src + '/f', [out + '/f'], place, deep + '/f') and len(src + '/f') <= 4096
 		assert len(src + '/' + long) > 4096 and not same(src + '/' + long, [out + '/' + long], place, deep + '/' + long)
+
+
+@by_descriptors
+@pytest.mark.parametrize('side', ['src', 'out'])
+def test_an_xattr_that_a_file_server_makes_does_not_slow_a_rerun(tmp_path, monkeypatch, reset_hpcp_globals, side):
+	# (NFSv4 gives each of its files a system.nfs4_acl, Lustre a lustre.lov, and the other side has no place for it: nothing to mend, at no rerun. A name that a program set is no such one.)
+	for n in range(20):
+		write(tmp_path / 'src/a' / ('f%02d' % n))
+	words = [str(tmp_path / 'src') + os.sep], [str(tmp_path / 'out') + os.sep]
+	_quiet(hpcp.hpcp, *words, single_thread=True)
+	names, value, real, asked, made = os.listxattr, os.getxattr, hpcp.copy_file, [], ['system.nfs4_acl']
+	def on_the_server(path):
+		return '/%s/a/f' % side in os.readlink('/proc/self/fd/%d' % path if isinstance(path, int) else path)
+	def listed(path, **how):
+		return names(path, **how) + (made if on_the_server(path) else [])
+	def got(path, name, **how):
+		if name in made and not on_the_server(path):
+			raise OSError(errno.ENOTSUP, 'no place for it')
+		return b'its own' if name in made else value(path, name, **how)
+	monkeypatch.setattr(os, 'listxattr', listed)
+	monkeypatch.setattr(os, 'getxattr', got)
+	monkeypatch.setattr(hpcp, 'copy_file', lambda path, *args, **how: asked.append(path) or real(path, *args, **how))
+	assert _quiet(hpcp.hpcp, *words, single_thread=True)[0] == 0 and not asked, asked[:3]
+	if side == 'out':
+		made[:] = ['user.note']
+		assert _quiet(hpcp.hpcp, *words, single_thread=True)[0] == 0 and asked
 
 
 @pytest.mark.parametrize('between', [False, True], ids=['next', 'one-between'])
