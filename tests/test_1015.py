@@ -9,7 +9,7 @@ import pytest
 
 import hpcp
 from conftest import same_name, skip_unless_apart
-from test_1006_names import names
+from test_1006_names import names, utf8_names
 from test_1010x import _linked
 from test_1013 import _pooled, far  # noqa: F401 (a fixture)
 from test_landings import run, write
@@ -58,6 +58,42 @@ def test_a_link_to_a_folder_that_the_run_has_made_is_as_dead_as_it_was(tmp_path)
 	rc, output = run(['app', '-d', 'out/', '-lt', '-s'], tmp_path)
 	assert rc == 0 and names(tmp_path / 'out') == ['app/k', 'app/l', 'app/m', 'out/sh/f', 'sh/f'], output[-2000:]
 	assert b"linked by '%s', was not there before this run" % os.fsencode(str(tmp_path / 'app/l')) in output, output[-2000:]
+
+
+# ---- -lt: a name that a listing has otherwise than it is typed, or not at all, was there all along
+
+# What a Mac's volume or a server does with a listing, which a stand-in for os.listdir does here. Each: the file behind the link, what the link says, the source, what the
+# listing makes of a name, which names it shows.
+_LISTS = 'import os, unicodedata; _listed = os.listdir; os.listdir = lambda *path: [%s for name in _listed(*path) if %s]'
+_SPELT = {
+	'other-case': ('Shared/f', '../Shared', 'app', "name.replace('Shared', 'shared')", 'True'),
+	'typed-so': ('proj/shared/f', '../shared', 'proj/app', "name.replace('proj', 'Proj')", 'True'),
+	'accent': ('caf\u00e9/f', '../caf\u00e9', 'app', "unicodedata.normalize('NFD', name)", 'True'),
+	'snapshot': ('.snapshot/shared/f', '../shared', '.snapshot/app', 'name', "name != '.snapshot'"),
+	'zfs': ('.zfs/shared/f', '../shared', '.zfs/app', 'name', "name != '.zfs'"),
+}
+
+@pytest.mark.parametrize('how', ['-s', '-nds'])
+@pytest.mark.parametrize('case', [pytest.param(case, marks=utf8_names if case == 'accent' else ()) for case in sorted(_SPELT)])
+def test_a_folder_listed_otherwise_than_it_is_typed_is_not_new(tmp_path, case, how):
+	# (10.15 before the fix took it for one that the run had made: the link stayed dead, exit code 0.)
+	file, text, source, lists, shows = _SPELT[case]
+	_linked(tmp_path, [(source + '/l', text)], [file])
+	rc, output = _pooled([source, '-d', 'out/', '-lt', how], tmp_path, first=_LISTS % (lists, shows))
+	assert rc == 0 and b'was not there before this run' not in output, output[-2000:]
+	assert (tmp_path / 'out' / os.path.basename(source) / 'l/f').read_text() == file
+
+
+def test_what_was_there_is_not_taken_for_new(tmp_path):
+	# (`/` lies in no folder that lists it: with a destination right below it, `-d /backup/`, or a chain of new folders, each linked folder was left out as new, its link
+	# dead, exit code 0. A name that is not listed as it is typed is not new either.)
+	_linked(tmp_path, [], ['shared/f'])
+	top, had = os.path.realpath(str(tmp_path)), {}
+	hpcp._note_names('/not there before this test/x/y/', had)
+	hpcp._note_names(os.path.join(top, 'made'), had)
+	(tmp_path / 'made').mkdir()
+	assert sorted(had) == ['/', top]
+	assert [hpcp._is_new(top + name, had) for name in ('', '/shared/f', '/SHARED', '/made', '/made/x')] == [False, False, False, True, True]
 
 
 # ---- -lt: Foo and foo of a linked folder, where the destination takes the two for one name: at each run, not only at the first
