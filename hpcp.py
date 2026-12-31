@@ -1079,7 +1079,12 @@ def _give_times(now, atime_ns, mtime_ns, path, setter, look):
 	each rerun on a FAT. Whether that keeps steps the stored time alone does not say (x.280 s, where a clock ticks every 4 ms, looks as if it kept steps of 10): the first such time is set and looked at."""
 	near = _time_stored_as(now.st_mtime_ns, mtime_ns)
 	if now.st_mtime_ns != mtime_ns and not (near and (_KEEPS_STEPS.get(now.st_dev) or _keeps_even_seconds_only(path, now.st_dev))):
-		setter(ns=(atime_ns, mtime_ns))
+		try:
+			setter(ns=(atime_ns, mtime_ns))
+		except OSError as e:
+			if near and e.errno in (errno.EPERM, errno.EACCES, errno.EROFS):  # (another user's folder, or a disk that is read-only by now: its time is as good as it was)
+				return
+			raise
 		if near:
 			_KEEPS_STEPS[now.st_dev] = look().st_mtime_ns != mtime_ns
 

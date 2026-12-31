@@ -264,6 +264,22 @@ def test_a_folder_gets_its_source_s_time_though_its_own_looks_like_a_step(tmp_pa
 	assert len(made) == (2 if step == 1 else 1)  # (where steps are kept, it is asked once: a rerun leaves the rest as they are)
 
 
+@pytest.mark.parametrize('refusal', [errno.EPERM, errno.EACCES, errno.EROFS, errno.EIO], ids=lambda number: errno.errorcode[number])
+def test_a_folder_s_time_that_cannot_be_set_is_an_error_only_where_it_is_wrong(tmp_path, monkeypatch, reset_hpcp_globals, refusal):
+	# (Another user's folder, or a disk that is read-only by now, its time cut to seconds by tar: 193, where 10.14 left it and ended with 0. A disk that fails is still said.)
+	folder, stored = str(tmp_path / 'a'), 1700000000 * 10**9
+	os.mkdir(folder)
+	os.utime(folder, ns=(stored, stored))
+	def refused(*args, **how):
+		raise OSError(refusal, os.strerror(refusal))
+	monkeypatch.setattr(os, 'utime', refused)
+	monkeypatch.setattr(hpcp, '_KEEPS_STEPS', {}, raising=False)
+	for wanted, errors in ((stored + 284 * 10**6, int(refusal == errno.EIO)), (stored + 3 * 10**9, 1)):
+		del hpcp.ERRORS[:]
+		hpcp._finish_directory((str(tmp_path / 'src'), folder, stat.S_IMODE(os.lstat(folder).st_mode), wanted, wanted, None))
+		assert len(hpcp.ERRORS) == errors, hpcp.ERRORS
+
+
 @pytest.mark.skipif(not hpcp._PATH_FDS, reason='links get their times on Linux with /proc')
 def test_a_link_gets_its_source_s_time_too(tmp_path, monkeypatch, reset_hpcp_globals):
 	stored = 1700000000 * 10**9 + 280 * 10**6
