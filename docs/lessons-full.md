@@ -847,3 +847,10 @@ entries go last, in the same commit as the change:
 - Why we had to change: 10.14 asked `cp` once more. With Python 3.9 `cp` lost the file in about one of a hundred copies there, so one more try left some two files in ten thousand at a later destination.
 - Original design was wrong because: 10.14's measurement had shown the condition (127 of 99,637 with one number in four processes, none of 93,744 with a number each), and the retry was taken since it also helps beside other programs. The two do different things, and only one ends the cause within a run.
 - Lesson: when a measurement shows under what condition something fails, remove the condition first. A retry is for the part that is not yours.
+
+## 2026-12-31 Two names are one place if the kernel says so
+- Changed: `-lt` brings what the links of a release in another process's root lead to, also where the release is named through its link (`current/`).
+- Why we had to change: a `..` behind a link leads elsewhere than the names say. hpcp asks for that by two real paths, and for `/proc/PID/root/srv/app/current/../../shared` Python's `realpath` resolves the text of `/proc/PID/root`, which is `/`: both answers were paths of this host, where neither is there, and they were equal. The target was looked for at a wrong place, not found, and the link taken for one that is dead at the source: exit code 0.
+- Original design was wrong because: a real path is a name, made of the texts of links, and it was taken for the place.
+- What we did not do: tell such a root by the number of its mount (`mnt_id` in `/proc/self/fdinfo`). It works, and takes as many lines as the reading of the links that it would replace.
+- Lesson: ask the kernel whether two paths are one place, by device and inode; a resolver in the program knows only the names that it can read.

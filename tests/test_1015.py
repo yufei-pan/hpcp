@@ -164,3 +164,23 @@ def test_a_move_of_another_process_s_working_directory_names_the_folder_there(fa
 	monkeypatch.setattr(hpcp, '_real_folder', lambda path, refused=None, real=hpcp._real_folder: path.rstrip('/') if path.rstrip('/') == cwd else real(path, refused))
 	assert hpcp.hpcp([cwd + os.sep], [str(far / 'out') + os.sep], remove=True, remove_force=True, single_thread=True) == 212
 	assert 'name that folder: %s/' % (far / 'root/srv/app') in capfd.readouterr().err and (far / 'other/srv/app/f').is_file()
+
+
+# ---- -lt from a source in another process's root (/proc/PID/root): `far` stands in for one
+
+@pytest.mark.parametrize('there', [False, True], ids=['the-folder-itself', 'one-in-it'])
+def test_what_this_run_has_made_is_not_looked_for_in_another_process_s_root(far, there):
+	# (`app/x`, or `app/x/y`, is new on this host, and was there all along on the other side.)
+	_linked(far, [('other/app/rel/5/l', '../../x')], ['other/app/x/y/keep', 'other/app/rel/5/f'])
+	(far / 'app/x' if there else far / 'app').mkdir(parents=True)
+	assert hpcp.hpcp([str(far / 'root/app/rel/5') + os.sep], [str(far / 'app/x/y/z') + os.sep], link_tracking=True, single_thread=True) == 0, hpcp.ERRORS
+	assert (far / 'app/x/x/y/keep').is_file()
+
+
+@pytest.mark.parametrize('way', ['root/app/current', 'way/current'])
+def test_a_link_that_climbs_above_a_linked_release_there_is_brought(far, way):
+	# (Each link was left dead with exit code 0, or said to go through a symlinked directory: the two names of its target were held against each other as paths of this host.)
+	_linked(far, [('other/app/current', 'rel/5'), ('other/app/rel/5/conf', '../../shared/conf'), ('other/app/rel/5/cur', '../../current/bin'), ('way', 'root/app')],
+		['other/app/rel/5/bin/f', 'other/app/shared/conf/c', 'other/app/rel/4/old'])
+	assert hpcp.hpcp([str(far / way) + os.sep], [str(far / 'out/a/b') + os.sep], link_tracking=True, single_thread=True) == 0, hpcp.ERRORS
+	assert names(far / 'out') == ['a/b/bin/f', 'a/b/conf', 'a/b/cur', 'current/bin/f', 'shared/conf/c']

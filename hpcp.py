@@ -3762,7 +3762,7 @@ def _sync_tracked(source, landings, exclude):
 			missing.append((above, below))
 			above, below = os.path.dirname(above), os.path.dirname(below)
 		for above, below in reversed(missing):
-			records += _sync_directory(os.path.realpath(above) if os.path.islink(above) else above, [below])[3]
+			records += _sync_directory(_real_folder(above) if os.path.islink(above) else above, [below])[3]
 	if os.path.isdir(source) and not os.path.islink(source):
 		records += sync_directories_serial_batch([(source, landings)], exclude=exclude)[1]
 	return records
@@ -3836,6 +3836,13 @@ def _excluded_on_the_way(link, exclude):
 # each look at a file takes a millisecond or more, it pays from a few on.)
 _POOL_FROM = 64
 _POOL_BYTES = 64 * 1024 * 1024
+
+def _is_where(linked, path, real):
+	"""Whether linked, a path with '..' in it, leads to path (real: its real path), which the names alone make of it."""
+	there, found = os.path.realpath(linked), _identity_or_none(linked)
+	if found and _identity_or_none(there) != found:  # (/proc/PID/root of a container's process: a real path is one of this host)
+		return _identity_or_none(path) == found
+	return real == there
 
 def _note_names(path, had):
 	"""-lt: before something is made at path or in it, the names in the folder where the first new one comes, into had ({its real path: those names}): what else is there from then on
@@ -4015,7 +4022,7 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 						directory=link_tracking and os.path.isdir(sourceLinkedFile) and not os.path.islink(sourceLinkedFile))
 					# Two realpath calls, so only when tracking or an excluded target needs it.
 					real = os.path.realpath(sourceLinkedFile) if link_tracking or excluded_target else None
-					through_symlinked_dir = real is not None and os.pardir in linkedTargetFile.split(os.sep) and real != os.path.realpath(linked)
+					through_symlinked_dir = real is not None and os.pardir in linkedTargetFile.split(os.sep) and not _is_where(linked, sourceLinkedFile, real)
 					if not through_symlinked_dir:
 						break
 				keep_target = excluded_target and not through_symlinked_dir

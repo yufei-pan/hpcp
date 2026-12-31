@@ -27,6 +27,7 @@ Check your scripts:
 Also mended:
 - **`-lt` ends where links lead back,** in every tree tried, also those where 10.14 went on until the disk was full or you stopped it.
 - **On a Mac, with several `-d` and more than one worker,** a file no longer goes to a later destination now and then though the first has room (with Python 3.9 some two in ten thousand still did, with the `Note:`): each worker hands `cp` its open file by a number of its own.
+- **`-lt` from a release in a container's root** (`hpcp /proc/PID/root/srv/app/current/ -d out/app/ -lt`) brings what its links lead to above that folder. They were left dead, with exit code 0, or the run ended with 193.
 - **A refused move of `/proc/PID/cwd/`** of a container's process names the folder by `/proc/PID/root/...`, a path that can be moved. It named the path that was just typed.
 
 **On a Mac, update programs with `-wb`:** a rewrite writes into the file that is there, as `cp` does, and macOS keeps what it knew of the old file's signature. A program or library written over so can crash at its next start (`Code Signature Invalid`, `Killed: 9`) until the Mac restarts, with exit code 0 from hpcp; so in every version. With `-wb` it gets a new file, [as Apple advises](https://developer.apple.com/documentation/security/updating-mac-software).
