@@ -16991,6 +16991,44 @@ def _lstat_below(path, opened):
 		return os.lstat(path)
 	return os.lstat(name, dir_fd=fd)
 
+def _all_listed(entries, by_source, dest, max_workers):
+	"""Whether the folders of a copy's one destination (dest: its real path, ending in a separator) list each of entries (source paths: _not_held's) by its very name, each folder once: then each has a
+	file of its own there, as one listing holds no name twice, and no look at any of them is needed (_not_held). False where that is not so, or not known: a name that is not listed as it is spelled
+	(it is not there, or the folder takes another one for it), one folder for two sources or by two ways, a mount below dest, a source that is itself an entry; and where the folders hold
+	few files each, or many that are not of this copy, so that a look at each is less work."""
+	folders = {}
+	for index, path in enumerate(entries):
+		folder = path.rpartition(os.sep)[0]
+		if folder not in folders:
+			folders[folder] = array.array('q')
+		folders[folder].append(index)
+	if len(entries) < 8 * len(folders) or any(src.rpartition(os.sep)[0] in folders for src in by_source) or any(point.startswith(dest) for point in _visible_mount_points()):
+		return False
+	def chunks():
+		chunk = []  # (whole folders, some 1024 entries: _looked_at's)
+		for positions in folders.values():
+			chunk.extend(positions)
+			if len(chunk) >= 1024:
+				yield chunk
+				chunk = []
+		if chunk:
+			yield chunk
+	def look(chunk):
+		found = []
+		for folder, paths in itertools.groupby((entries[index] for index in chunk), lambda path: path.rpartition(os.sep)[0]):
+			names = {path[len(folder) + 1:] for path in paths}
+			places = list(_landings(folder or os.sep, by_source))
+			try:
+				st = os.stat(places[0])
+				with os.scandir(places[0]) as there:
+					names.difference_update(entry.name for entry in itertools.islice(there, 4 * len(names) + 64))
+			except (OSError, IndexError):
+				pass
+			found.append(None if names or len(places) > 1 else (st.st_dev, st.st_ino))
+		return found
+	found = list(itertools.chain.from_iterable(_looked_at(chunks(), look, max_workers)))
+	return None not in found and len(set(found)) == len(found)
+
 def _not_held(entries, src_paths, dests, dest_image=False, max_workers=1, move=True, began_ns=None, dropped=None):
 	"""The files and links of a copy (entries: absolute source paths) that no landing holds, as {path: why}: a move keeps
 	them. A backstop that needs no rule on names: whatever the destination took for one name (an 8.3 alias, a legacy
@@ -17037,6 +17075,9 @@ def _not_held(entries, src_paths, dests, dest_image=False, max_workers=1, move=T
 		if parent not in in_directory:
 			in_directory[parent] = list(dict.fromkeys(_landings(parent, by_source)))
 		return [os.path.join(landing, name) for landing in in_directory[parent]]
+	entries = entries if isinstance(entries, list) else list(entries)
+	if not move and len(dests) == 1 and not others and _all_listed(entries, by_source, os.path.join(os.path.realpath(dests[0]), ''), max_workers):
+		return {}
 	directory_ids = {}
 	def one_name(path, landing):
 		# Whether landing is path's own name, reached another way: a bind mount below the destination shows path's directory there.
@@ -17145,7 +17186,6 @@ def _not_held(entries, src_paths, dests, dest_image=False, max_workers=1, move=T
 					ask.setdefault(os.path.dirname(path), []).extend(pairs)
 					held[path] = mine
 		return prints, owners, not_held, ask, held
-	entries = entries if isinstance(entries, list) else list(entries)
 	grouped = _on_network_fs(dests)
 	if grouped:
 		# The entries by source directory (a source directory's files share their landing directories, each opened once a

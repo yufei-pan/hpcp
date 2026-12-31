@@ -117,3 +117,41 @@ def test_a_link_to_what_an_exclude_leaves_out_is_still_told(a_run):
 	told, _ = _quiet(hpcp.create_sym_links, jobs, exclude=hpcp.format_exclude(['cache']))
 	assert told == {(str(a_run / 'out/cache/x'), str(a_run / 'src/cache/x'), str(a_run / 'out/a/m'))}
 	assert all(os.path.islink(place) for place, in jobs.values())
+
+
+# ---- The last look
+
+def _entries(top, folders='ab', number=20):
+	for folder in folders:
+		for n in range(number):
+			for root in ('src', 'out'):
+				write(top / root / folder / ('f%02d' % n))
+	return [str(top / 'src' / folder / ('f%02d' % n)) for folder in folders for n in range(number)]
+
+
+def _last_look(top, entries):
+	return hpcp._not_held(entries, [str(top / 'src') + os.sep], [str(top / 'out') + os.sep], move=False)
+
+
+def test_the_last_look_lists_each_folder_and_looks_at_no_file(tmp_path, monkeypatch):
+	entries = _entries(tmp_path)
+	with _counted(monkeypatch) as calls:
+		assert _last_look(tmp_path, entries) == {}
+	assert sum(calls[name] for name in ('stat', 'lstat')) < len(entries) / 2, calls
+
+
+def test_the_last_look_names_what_is_lost_and_what_is_one_file(tmp_path):
+	# (Each file is looked at then, as in 10.15.)
+	entries = _entries(tmp_path)
+	(tmp_path / 'out/a/f07').unlink()
+	(tmp_path / 'out/a').joinpath('F07').write_bytes(b'x')
+	lost = _last_look(tmp_path, entries)
+	if not (tmp_path / 'out/a/f07').exists():  # (a Mac's folder finds it by the other name)
+		assert list(lost) == [entries[7]] and 'at none of its landings' in lost[entries[7]]
+	# Two folders that are one: each of the files in it is another source's too.
+	for n in range(20):
+		(tmp_path / 'out/b' / ('f%02d' % n)).unlink()
+	(tmp_path / 'out/b').rmdir()
+	write(tmp_path / 'out/a/f07')
+	os.symlink('a', str(tmp_path / 'out/b'))
+	assert sorted(_last_look(tmp_path, entries)) == entries
