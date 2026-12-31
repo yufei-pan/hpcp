@@ -231,6 +231,63 @@ def test_a_file_that_is_right_costs_a_rerun_few_calls(tmp_path, monkeypatch, res
 	assert sum(calls.values()) <= 11 * 200 + 300, calls  # (one more: its size, as it is listed)
 
 
+def _swap(top, how):
+	'''The folder src/a, renamed away: left so, or with a folder of other files of the same names, sizes and times in its place, or with a link to one.'''
+	src = top / 'src'
+	(src / 'a').rename(top / 'old')
+	if how == 'away':
+		return
+	new = src / 'a' if how == 'rotated' else top / 'else'
+	for n in range(12):
+		write(new / ('f%02d' % n), 'new%02d' % n)
+		os.utime(str(new / ('f%02d' % n)), ns=(1, 1))
+	if how == 'link':
+		os.symlink(str(new), str(src / 'a'))
+
+
+@by_descriptors
+@pytest.mark.parametrize('how', ['away', 'rotated', 'link'])
+def test_a_folder_swapped_while_its_files_are_asked_is_not_judged_from_the_held_one(tmp_path, monkeypatch, reset_hpcp_globals, how):
+	# (A checkpoint rotation in the middle of a rerun. At the fifth file, each file after it is looked at by its path, as the full way takes it: 190 where it is not there or another's, else brought.)
+	for n in range(12):
+		write(tmp_path / 'src/a' / ('f%02d' % n), 'old%02d' % n)
+		os.utime(str(tmp_path / 'src/a' / ('f%02d' % n)), ns=(1, 1))
+	words = [str(tmp_path / 'src') + os.sep], [str(tmp_path / 'out') + os.sep]
+	_quiet(hpcp.hpcp, *words, single_thread=True)
+	real, seen = hpcp._SameAlready.looks_same, []
+	def swapping(self, *args):
+		seen.append(args)
+		if len(seen) == 5:
+			_swap(tmp_path, how)
+		return real(self, *args)
+	monkeypatch.setattr(hpcp._SameAlready, 'looks_same', swapping)
+	rc, said = _quiet(hpcp.hpcp, *words, single_thread=True)
+	now = [(tmp_path / 'out/a' / ('f%02d' % n)).read_text() for n in range(12)]
+	if how == 'rotated':
+		assert rc == 0 and now[4:] == ['new%02d' % n for n in range(4, 12)], (rc, now, said[-500:])
+	else:
+		assert rc and all('Copy failed: cannot copy %s' % (tmp_path / 'src/a' / ('f%02d' % n)) in said for n in range(4, 12)), (rc, said[-500:])
+
+
+@by_descriptors
+def test_a_path_over_the_limit_is_left_to_the_full_way_whichever_file_of_its_folder_it_is(a_run):
+	# (10.15 ends 213 for it: asked of a folder's first file alone, a longer one after it was taken for right.)
+	depth = 3900 - len(str(a_run / 'src/'))
+	deep = os.sep.join(['d' * 200] * (depth // 201) + ['d' * (depth % 201 or 1)])
+	long = 'g' * 250
+	for root in ('src', 'out'):
+		os.makedirs(str(a_run / root / deep))
+		folder = os.open(str(a_run / root / deep), os.O_RDONLY)
+		for name in ('f', long):
+			os.close(os.open(name, os.O_CREAT | os.O_WRONLY, 0o644, dir_fd=folder))
+			os.utime(name, ns=(1, 1), dir_fd=folder)
+		os.close(folder)
+	src, out, place = str(a_run / 'src' / deep), str(a_run / 'out' / deep), hpcp._place_of(str(a_run / 'src'))
+	with hpcp._SameAlready(False, 100) as same:
+		assert same(src + '/f', [out + '/f'], place, deep + '/f') and len(src + '/f') <= 4096
+		assert len(src + '/' + long) > 4096 and not same(src + '/' + long, [out + '/' + long], place, deep + '/' + long)
+
+
 @pytest.mark.parametrize('between', [False, True], ids=['next', 'one-between'])
 def test_one_folder_that_goes_to_two_places_is_asked_at_each(a_run, monkeypatch, between):
 	# (`src src/a -d out/`: src/a goes to out/src/a and to out/a. What holds in the one says nothing of the other. between: a file of its own takes the door to the other one meanwhile.)

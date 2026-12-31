@@ -8095,18 +8095,21 @@ class _SameAlready:
 		return bool(same)
 
 	def looks_same(self, path, dest, root, below):
+		if len(path) > 4096 or len(dest) > 4096:
+			return False  # (copy_file says so, of any file, not of a folder's first one alone)
 		folder, name = os.path.split(path)
 		folders = folder, os.path.dirname(dest)
 		if folders != self.folders:
 			self.__exit__()
 			self.held = os.open(folder, _HOLD_PATH_FLAGS)
-			if len(path) > 4096 or len(dest) > 4096 or os.readlink('/proc/self/fd/%d' % self.held) != os.path.dirname(os.path.join(root[0], below)):
+			if os.readlink('/proc/self/fd/%d' % self.held) != os.path.dirname(os.path.join(root[0], below)):
 				return False  # (not where it was listed: _as_listed)
 			self.base = _door_look(folders[1], path)
 			if self.base is None:
 				return False
 			self.folders = folders
-		st, there = os.stat(name, dir_fd=self.held, follow_symlinks=False), os.stat(name, dir_fd=self.base, follow_symlinks=False)
+		# (The source by its path, as copy_file takes it: a folder renamed or replaced meanwhile is the one that is there now, not the held one, which only tells where it was listed.)
+		st, there = os.stat(path, follow_symlinks=False), os.stat(name, dir_fd=self.base, follow_symlinks=False)
 		if not (stat.S_ISREG(st.st_mode) and st.st_size == there.st_size and st.st_mtime_ns == there.st_mtime_ns and
 				(st.st_mode, st.st_uid, st.st_gid) == (there.st_mode, there.st_uid, there.st_gid)):
 			return False
@@ -8115,7 +8118,7 @@ class _SameAlready:
 			return None
 		first = second = None
 		try:
-			first = os.open(name, _LANDING_READ_FLAGS | os.O_NONBLOCK, dir_fd=self.held)
+			first = os.open(path, _LANDING_READ_FLAGS | os.O_NONBLOCK)
 			second = os.open(name, _LANDING_READ_FLAGS | os.O_NONBLOCK, dir_fd=self.base)
 			if size and os.pread(first, size + 1, st.st_size - size) != os.pread(second, size + 1, st.st_size - size):
 				return False
