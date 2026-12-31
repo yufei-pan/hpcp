@@ -337,7 +337,7 @@ def _swap(top, how):
 
 @by_descriptors
 @pytest.mark.parametrize('how', ['away', 'rotated', 'link'])
-def test_a_folder_swapped_while_its_files_are_asked_is_not_judged_from_the_held_one(tmp_path, monkeypatch, reset_hpcp_globals, how):
+def test_a_folder_swapped_while_its_files_are_asked_is_judged_by_what_is_there_now(tmp_path, monkeypatch, reset_hpcp_globals, how):
 	# (A checkpoint rotation in the middle of a rerun. At the fifth file, each file after it is looked at by its path, as the full way takes it: 190 where it is not there or another's, else brought.)
 	for n in range(12):
 		write(tmp_path / 'src/a' / ('f%02d' % n), 'old%02d' % n)
@@ -360,6 +360,24 @@ def test_a_folder_swapped_while_its_files_are_asked_is_not_judged_from_the_held_
 
 
 @by_descriptors
+@pytest.mark.parametrize('to', [('a', 'b'), ('both', 'both')], ids=['own-places', 'one-place'])
+def test_each_folder_is_asked_whether_it_is_where_it_was_listed(a_run, monkeypatch, to):
+	# (Asked of its first file alone. src/b is a link by now, to what was listed: 190, as the full way says, also where its files go to the folder that src/a's went to.)
+	monkeypatch.setattr(hpcp, '_QUICK_FROM', 1)
+	jobs = []
+	for folder, place in zip('ab', to):
+		src, out = a_run / 'src' / folder, a_run / 'out' / place
+		for path in (src / folder, out / folder):
+			write(path)
+			os.utime(str(path), (1, 1))
+		jobs.append((str(src), [str(out)], str(src / folder), hpcp._place_of(str(src))))
+	(a_run / 'src/b').rename(a_run / 'src/c')
+	os.symlink('c', str(a_run / 'src/b'))
+	_quiet(hpcp.copy_files_bulk_batch, jobs)
+	assert len(hpcp.ERRORS) == 1 and str(a_run / 'src/b/b') in hpcp.ERRORS[0] and 'was replaced since it was listed' in hpcp.ERRORS[0], hpcp.ERRORS
+
+
+@by_descriptors
 def test_a_path_over_the_limit_is_left_to_the_full_way_whichever_file_of_its_folder_it_is(a_run):
 	# (10.15 ends 213 for it: asked of a folder's first file alone, a longer one after it was taken for right.)
 	depth = 3900 - len(str(a_run / 'src/'))
@@ -373,9 +391,9 @@ def test_a_path_over_the_limit_is_left_to_the_full_way_whichever_file_of_its_fol
 			os.utime(name, ns=(1, 1), dir_fd=folder)
 		os.close(folder)
 	src, out, place = str(a_run / 'src' / deep), str(a_run / 'out' / deep), hpcp._place_of(str(a_run / 'src'))
-	with hpcp._SameAlready(False, 100) as same:
-		assert same(src + '/f', [out + '/f'], place, deep + '/f') and len(src + '/f') <= 4096
-		assert len(src + '/' + long) > 4096 and not same(src + '/' + long, [out + '/' + long], place, deep + '/' + long)
+	same = hpcp._SameAlready(False, 100)
+	assert same(src + '/f', [out + '/f'], place + (deep + '/f',)) and len(src + '/f') <= 4096
+	assert len(src + '/' + long) > 4096 and not same(src + '/' + long, [out + '/' + long], place + (deep + '/' + long,))
 
 
 @by_descriptors
@@ -429,8 +447,7 @@ def test_a_first_copy_looks_at_next_to_nothing_twice(a_run, monkeypatch):
 	asked = []
 	same = hpcp._SameAlready(False, 1000)
 	monkeypatch.setattr(same, 'looks_same', lambda *args: asked.append(args) or False)
-	with same:
-		assert not any([same('src/f', ['out/f'], ('src', None), 'f') for _ in range(1000)])
+	assert not any([same('src/f', ['out/f'], ('src', None, 'f')) for _ in range(1000)])
 	assert len(asked) <= 11, len(asked)
 
 
@@ -443,8 +460,7 @@ def test_what_the_quick_look_leaves_to_the_full_one(a_run, monkeypatch, what):
 		os.utime(str(a_run / top / 'f'), (1, 1))
 	place = hpcp._place_of(str(a_run / 'src'))
 	def right():
-		with hpcp._SameAlready(what == '-fh' and changed, 1000) as same:
-			return same(str(a_run / 'src/f'), [str(a_run / 'out/f')], place, 'f')
+		return hpcp._SameAlready(what == '-fh' and changed, 1000)(str(a_run / 'src/f'), [str(a_run / 'out/f')], place + ('f',))
 	changed = False
 	assert right()
 	changed = True

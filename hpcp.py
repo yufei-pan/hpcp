@@ -8064,34 +8064,26 @@ def _path_below(path, root):
 	head = os.path.join(root, '')
 	return path[len(head):] or os.curdir if path.startswith(head) else os.path.relpath(path, root)
 
-# How many files a job (or a serial copy) has at the least for _SameAlready to be asked: it opens two folders first, which a small copy, or one where each file takes long, would pay for nothing.
+# How many files a job (or a serial copy) has at the least for _SameAlready to be asked: a small copy, or one where each file takes long, would pay for nothing.
 _QUICK_FROM = 8
 
 class _SameAlready:
-	"""same(path, dests, root, below): whether path, a file of a listed folder (root: its _LISTED_ROOTS entry; below: path relative to it), lies at its one place just as copy_file would leave it: then
-	copy_file has nothing to do for it, and what it asks and gives file by file is asked here with a few calls below two folders that are held for as long as the files are in them. The tests are
-	copy_file's, but exact: the size, the time, the mode, the owner and the xattrs (but for those that a filesystem makes itself) are equal, and so is the end of the content (-hs). No means that copy_file is to look for itself, as it does for a
+	"""same(path, dests, listed): whether path, a file of a listed folder (listed: _as_listed's; None for any other), lies at its one place just as copy_file would leave it: then
+	copy_file has nothing to do for it, and what it asks and gives file by file is asked here with a few calls, the copy's below its folder, which the door is asked for once for the files in it. The tests are
+	copy_file's, but exact: the size, the time, the mode, the owner and the xattrs (but for those that a filesystem makes itself) are equal, and so is the end of the content (-hs). Whether a folder is where it was listed is asked of the first of its files alone. No means that copy_file is to look for itself, as it does for a
 	file with much to read. After a no the next files are not asked, twice as many each time, so that a first copy pays next to nothing."""
 	def __init__(self, full_hash, files):
 		self.off = files < _QUICK_FROM or full_hash or not _PATH_FDS or CONTENT_ONLY or SYNC_COPIES or _XATTRS is None or HASH_SIZE < 0
 		self.pause = self.wait = 0
-		self.folders = self.held = self.base = None  # (folders: the source's and the copy's; one folder can go to two places)
+		self.folders = self.base = None  # (the last file's folder and its copy's, as one folder can go to two places; what the door lent for the second)
 
-	def __enter__(self):
-		return self
-
-	def __exit__(self, *exc):
-		if self.held is not None:
-			os.close(self.held)
-			self.held = None
-
-	def __call__(self, path, dests, root, below):
+	def __call__(self, path, dests, listed):
 		same = None
 		if self.wait:
 			self.wait -= 1
-		elif root and len(dests) == 1 and not self.off:
+		elif listed and len(dests) == 1 and not self.off:
 			try:
-				same = self.looks_same(path, dests[0], root, below)
+				same = self.looks_same(path, dests[0], listed)
 			except OSError:
 				same = False
 			if same is not None:
@@ -8100,21 +8092,16 @@ class _SameAlready:
 			self.folders = None  # (copy_file goes through the door too, which may close what it has lent)
 		return bool(same)
 
-	def looks_same(self, path, dest, root, below):
+	def looks_same(self, path, dest, listed):
 		if len(path) > 4096 or len(dest) > 4096:
-			return False  # (copy_file says so, of any file, not of a folder's first one alone)
-		folder, name = os.path.split(path)
-		folders = folder, os.path.dirname(dest)
-		if folders != self.folders:
-			self.__exit__()
-			self.held = os.open(folder, _HOLD_PATH_FLAGS)
-			if os.readlink('/proc/self/fd/%d' % self.held) != os.path.dirname(os.path.join(root[0], below)):
-				return False  # (not where it was listed: _as_listed)
-			self.base = _door_look(folders[1], path)
-			if self.base is None:
-				return False
-			self.folders = folders
-		# (The source by its path, as copy_file takes it: a folder renamed or replaced meanwhile is the one that is there now, not the held one, which only tells where it was listed.)
+			return False  # (copy_file says so)
+		folders, name = (os.path.dirname(path), os.path.dirname(dest)), os.path.basename(dest)
+		first_of_folder = folders != self.folders
+		if first_of_folder:
+			self.folders, self.base = folders, _door_look(folders[1], path)
+		if self.base is None:
+			return False
+		# (The source by its path, as copy_file takes it: of a folder that is replaced meanwhile, the one that is there now.)
 		st, there = os.stat(path, follow_symlinks=False), os.stat(name, dir_fd=self.base, follow_symlinks=False)
 		if not (stat.S_ISREG(st.st_mode) and st.st_size == there.st_size and st.st_mtime_ns == there.st_mtime_ns and
 				(st.st_mode, st.st_uid, st.st_gid) == (there.st_mode, there.st_uid, there.st_gid)):
@@ -8127,6 +8114,8 @@ class _SameAlready:
 		first = second = None
 		try:
 			first = os.open(path, how)
+			if first_of_folder and not _as_listed(first, st, listed):
+				return False
 			second = os.open(name, how, dir_fd=self.base)
 			if size and os.pread(first, size + 1, st.st_size - size) != os.pread(second, size + 1, st.st_size - size):
 				return False
@@ -8162,18 +8151,19 @@ def copy_files_bulk_batch(current_jobs, full_hash=False, verbose=False, concurre
 	total_size = 0
 	start_time = time.monotonic()
 	symLinks = {}
-	with _SameAlready(full_hash, len(current_jobs)) as same:
-		for (src_path, dest_paths, f, root) in current_jobs:
-			source_relative_path = _path_below(f, src_path)
-			if source_relative_path == '.':
-				dests = dest_paths
-			else:
-				dests = [os.path.join(dest_path, source_relative_path) for dest_path in dest_paths]
-			if same(f, dests, root, source_relative_path):
-				continue
-			size , _ , rtnSymLinks = copy_file(f, dests, full_hash, verbose,concurrent_processes, listed=root and root + (source_relative_path,))
-			total_size += size
-			symLinks.update(rtnSymLinks)
+	same = _SameAlready(full_hash, len(current_jobs))
+	for (src_path, dest_paths, f, root) in current_jobs:
+		source_relative_path = _path_below(f, src_path)
+		if source_relative_path == '.':
+			dests = dest_paths
+		else:
+			dests = [os.path.join(dest_path, source_relative_path) for dest_path in dest_paths]
+		listed = root and root + (source_relative_path,)
+		if same(f, dests, listed):
+			continue
+		size , _ , rtnSymLinks = copy_file(f, dests, full_hash, verbose,concurrent_processes, listed=listed)
+		total_size += size
+		symLinks.update(rtnSymLinks)
 	return total_size , time.monotonic() - start_time, symLinks
 
 def get_copy_file_job_iter(jobs):
@@ -8429,16 +8419,15 @@ def copy_files_serial_batch(jobs, full_hash=False, verbose=False,exclude=None,ex
 	apb.size_counter = copied_size
 	for src_path, dest_paths, file_list, links, init_size in newJobs:
 		root = _LISTED_ROOTS.get(src_path)
-		with _SameAlready(full_hash, len(file_list)) as same:
-			for file in _path_order(file_list):
-				_check_stop()
-				srcRelativePath = _path_below(file, src_path)
-				dests = [os.path.join(dest_path, srcRelativePath) for dest_path in dest_paths]
-				size, cpTime ,rtnSymLinks = (0, 0, {}) if same(file, dests, root, srcRelativePath) else copy_file(file, dests,full_hash = full_hash, verbose=verbose,
-					listed=root and root + (srcRelativePath,))
-				apb.update(num_files=1,cpSize=size,cpTime=cpTime,files_per_job=1)
-				links.update(rtnSymLinks)
-				apb.rate_limit()
+		same = _SameAlready(full_hash, len(file_list))
+		for file in _path_order(file_list):
+			_check_stop()
+			srcRelativePath = _path_below(file, src_path)
+			dests, listed = [os.path.join(dest_path, srcRelativePath) for dest_path in dest_paths], root and root + (srcRelativePath,)
+			size, cpTime ,rtnSymLinks = (0, 0, {}) if same(file, dests, listed) else copy_file(file, dests,full_hash = full_hash, verbose=verbose, listed=listed)
+			apb.update(num_files=1,cpSize=size,cpTime=cpTime,files_per_job=1)
+			links.update(rtnSymLinks)
+			apb.rate_limit()
 		total_symLinks.update(_link_dests(links, src_path, dest_paths))
 	endTime = time.monotonic()
 	apb.stop()
