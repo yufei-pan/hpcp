@@ -3793,9 +3793,10 @@ def _settle_link(base, name, src, st, text=None):
 	_chown_like_cp), the SELinux label and the times of its source (src, st its lstat), each only where it differs, on Linux with /proc:
 	through a descriptor of it (O_PATH), and nothing where something else stands at the name by then. Elsewhere, and under -co, none are
 	given; where they cannot be, the link is as it was made. text: what the link says where it was there already: another one by then is an error.
-	Returns whether a link is there and has all that it is given."""
+	Returns whether a link is there (with that text): what it cannot be given is left out without a word, so that is all there is to do."""
 	if not _PATH_FDS or CONTENT_ONLY:
 		return False
+	there = False
 	with contextlib.suppress(OSError):
 		fd = os.open(*_at(base, name), _CARRY_PATH_FLAGS, **_fd_of(base))
 		try:
@@ -3803,15 +3804,14 @@ def _settle_link(base, name, src, st, text=None):
 			if stat.S_ISLNK(now.st_mode):
 				if text is not None and os.readlink('', dir_fd=fd) != text:
 					raise RuntimeError(f'another link has the name {name} by now')
-				path = '/proc/self/fd/%d' % fd  # leads to the link itself, and no further
+				there, path = True, '/proc/self/fd/%d' % fd  # leads to the link itself, and no further
 				if (now.st_uid, now.st_gid) != (st.st_uid, st.st_gid):
 					_chown_like_cp(path, st, base)
 				_label_like(src, path)
 				_give_times(now, st.st_atime_ns, st.st_mtime_ns, path, functools.partial(os.utime, path), functools.partial(os.fstat, fd))
-				return True
 		finally:
 			os.close(fd)
-	return False
+	return there
 
 def _make_links(jobs, exclude=None):
 	"""Make those links of jobs ([(link, [its place])], a folder's one after another) that need no more than that, or are there already; the others are returned, for create_sym_links to do one by

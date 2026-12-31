@@ -88,6 +88,22 @@ def test_a_link_costs_few_calls(a_run, monkeypatch):
 		assert os.readlink(place) == 'to' and os.lstat(place).st_mtime_ns == os.lstat(link).st_mtime_ns
 
 
+@by_descriptors
+def test_a_link_whose_time_cannot_be_set_is_done(a_run, monkeypatch):
+	# (Another user's link, or a filesystem that takes no time for a link: the full way says nothing of it either. It was made again in vain and gone through twice more, 21 calls for 10.15's 12.)
+	_links(a_run)
+	jobs = _jobs(a_run)
+	_quiet(hpcp.create_sym_links, jobs)
+	for place, in jobs.values():
+		os.utime(place, ns=(1, 1), follow_symlinks=False)
+	def refused(*args, **how):
+		raise PermissionError(errno.EPERM, 'not yours')
+	monkeypatch.setattr(os, 'utime', refused)
+	with _counted(monkeypatch) as calls:
+		_quiet(hpcp.create_sym_links, jobs)
+	assert sum(calls.values()) - calls['getxattr'] <= 8 * len(jobs) + 40 and not calls['symlink'] and not hpcp.ERRORS, calls
+
+
 @pytest.mark.parametrize('workers', [1, 4], ids=['one', 'pool'])
 def test_links_made_many_at_a_time_are_those_made_one_by_one(a_run, monkeypatch, workers):
 	# (What is not simply to be made goes one by one, after the others: another link there, a file, a folder, a missing folder, a folder that takes nothing.)
