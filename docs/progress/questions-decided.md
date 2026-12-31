@@ -142,3 +142,17 @@ Moved here word for word from docs/progress.md on 2026-12-30.
   - (11) Part S (small files) closes at today's speed: 10,000 files of 1 KiB take 2.36 s, where 10.05 took 2.25 and 10.07 2.52.
   - (12) The reviewer on security was stopped by a filter of the review tool before its last runs; a second one finished them. Reviews with fewer readers than the rule asks: three outside second opinions were out (their plans' limits), the security review's among them.
   - (13) Agents' rule slips, nothing in the repo or on a machine affected: a `sed -i` that named /dev/stdin, twice, once by the main session (`sed` refused it; the device nodes were checked), heredocs, foreground waits, `$(` inside double quotes, `rm -rf` on variable paths in their own folders, one test run as root, which the suite refused.
+
+## Calls to confirm from 10.12
+
+Moved here word for word from docs/progress.md on 2026-12-31.
+
+- **Calls to confirm from 10.12 (released 2026-12-29; no answer needed unless you would reverse one):**
+  - (1) Do you clean trees by a stored list on a Mac (`hpcp SRC -fl LIST -rme`)? 10.11 and older removed good files there, with exit code 0, where the volume holds a name in another spelling than the list. Compare such trees with a backup.
+  - (2) As you picked ("No clean by `..` (Recommended)"): `hpcp .. -fl LIST -rme` ends with 212, removes nothing and names the folder to type.
+  - (3) One thing is worse than in 10.11: a comparison whose exclude fits the destination itself (`-e backup`) can end with 209 where it ended with 0, for a folder there that the runner may not read. Its rows are right now. Write `-e backup/`. 10.13 is to end it.
+  - (4) Decided by chief, not by you: a clean goes into the folder that a link leads to, whoever made the link (C1781; to undo: "the refusal as built, for root's runs alone"); an extra link can stay (C1791; to undo: "a deferral, without a plan for it"); a list that 10.11 or older made of `..` in a folder with no other beside it can pass the check (C1813; to undo: "refuse every clean by a list older than 10.12").
+  - (5) The design changed on the way: each file has a line of its own with its size and time, behind lines that stay as they were, so older versions read a new list as their own. The price that the question of 2026-12-28 named fell away.
+  - (6) Two parts had findings in more than one round and were looked at from the top by a fresh agent: a clean by a list of a source that ends in `..`, and what a comparison of two trees makes of excludes.
+  - (7) A slip of the main session: it told you that a finding on lists was no step back before it had run it; it was one, and was mended before the release.
+  - (8) Reviews with fewer readers than the rule asks: one outside second opinion was out (its plan's limit).
