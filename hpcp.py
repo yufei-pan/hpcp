@@ -1072,6 +1072,17 @@ def _time_stored_as(stored_ns, wanted_ns):
 	float_step_ns = 2.0 ** (math.frexp(max(abs(stored_ns), abs(wanted_ns)) / 1e9)[1] - 53) * 1e9
 	return abs(stored_ns - wanted_ns) <= max(_mtime_step_ns(stored_ns), float_step_ns)
 
+_KEEPS_STEPS = {}  # {st_dev: whether a time that was set there read back as another}, per process
+
+def _give_times(now, atime_ns, mtime_ns, path, setter, look):
+	"""Give what is at path (now: its stat, look() a new one) these times by setter, os.utime for it, unless it has its time as well as its filesystem keeps it: an exact compare would set it on
+	each rerun on a FAT. Whether that keeps steps the stored time alone does not say (x.280 s, where a clock ticks every 4 ms, looks as if it kept steps of 10): the first such time is set and looked at."""
+	near = _time_stored_as(now.st_mtime_ns, mtime_ns)
+	if now.st_mtime_ns != mtime_ns and not (near and (_KEEPS_STEPS.get(now.st_dev) or _keeps_even_seconds_only(path, now.st_dev))):
+		setter(ns=(atime_ns, mtime_ns))
+		if near:
+			_KEEPS_STEPS[now.st_dev] = look().st_mtime_ns != mtime_ns
+
 def get_last_existing_parent(path):
 	"""
 	Get the last existing parent directory of the given path.
@@ -3785,8 +3796,7 @@ def _settle_link(base, name, src, st, text=None):
 				if (now.st_uid, now.st_gid) != (st.st_uid, st.st_gid):
 					_chown_like_cp(path, st, base)
 				_label_like(src, path)
-				if not _time_stored_as(now.st_mtime_ns, st.st_mtime_ns):
-					os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+				_give_times(now, st.st_atime_ns, st.st_mtime_ns, path, functools.partial(os.utime, path), functools.partial(os.fstat, fd))
 		finally:
 			os.close(fd)
 
@@ -8659,10 +8669,7 @@ def _finish_directory(record, sync=False, late=False):
 			# The read time with the modification time, as cp -a gives both; one that alone differs is left, as a file's
 			# (_settle_identical): a read moves it where it is not after the change time, which any set makes now, so a rerun
 			# chasing it would set it and move the change time on every run (EL8, relatime: the rerun's own listing did).
-			# Within the step the destination keeps (_time_stored_as): vfat keeps 2 s, exFAT 10 ms, HFS+ 1 s, and an exact compare
-			# set every directory's times again on each rerun there.
-			if not _time_stored_as(now.st_mtime_ns, mtime_ns):
-				os.utime(fd if os.utime in os.supports_fd else dest_path, ns=(atime_ns, mtime_ns))
+			_give_times(now, atime_ns, mtime_ns, dest_path, functools.partial(os.utime, fd if os.utime in os.supports_fd else dest_path), functools.partial(os.fstat, fd))
 			if flags is not None and hasattr(os, 'chflags'):
 				flags = _flags_to_set(flags, now.st_flags)
 				if flags != now.st_flags:

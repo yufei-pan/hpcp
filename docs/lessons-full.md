@@ -861,3 +861,10 @@ entries go last, in the same commit as the change:
 - Original design was wrong because: a folder was known by its name, and a link on the way to it was made a folder at the destination, so its copy had room for the next turn.
 - What we did not do: know each folder by its inode and bring it once. Its copies lie at different places, and links lead to each of them.
 - Lesson: a walk through links ends by itself once a link that is met again stays a link.
+
+## 2026-12-31 A round number says nothing of its scale
+- Changed: a folder's or link's time that differs from its source's by less than the step it seems to be kept in is set all the same, and read back: once a process for each filesystem that does keep steps, and always elsewhere. A FAT is known by its type.
+- Why we had to change: in 510 of 3,000 copies on one machine the copied folder's time was 4 to 8 ms off its source's, made a moment before. Its file times fall on a grid of 4 ms.
+- Original design was wrong because: the step was guessed from the one stored time, by what divides it. The chance of a wrong guess was worked out for times of a nanosecond clock, and Linux gives a file the time of its last tick.
+- What it costs: on a filesystem with steps that is no FAT (exFAT, HFS+, an old ext3) a rerun sets the time of one folder a process again.
+- Lesson: a property of a filesystem is asked by an act, not read from one value that came from elsewhere.

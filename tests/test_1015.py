@@ -1,6 +1,7 @@
 '''hpcp 10.15: what 10.14 left.'''
 import os
 import shutil
+import stat
 import subprocess
 import sys
 
@@ -206,3 +207,31 @@ def test_a_link_that_climbs_above_a_linked_release_there_is_brought(far, way):
 		['other/app/rel/5/bin/f', 'other/app/shared/conf/c', 'other/app/rel/4/old'])
 	assert hpcp.hpcp([str(far / way) + os.sep], [str(far / 'out/a/b') + os.sep], link_tracking=True, single_thread=True) == 0, hpcp.ERRORS
 	assert names(far / 'out') == ['a/b/bin/f', 'a/b/conf', 'a/b/cur', 'current/bin/f', 'shared/conf/c']
+
+
+# ---- The time of a folder and of a link where the clock ticks every 4 ms, and where the filesystem keeps steps
+
+@pytest.mark.parametrize('step', [1, 10**7], ids=['exact', 'steps-of-10-ms'])
+def test_a_folder_gets_its_source_s_time_though_its_own_looks_like_a_step(tmp_path, monkeypatch, reset_hpcp_globals, step):
+	# (x.280 s was taken for a time that is kept in steps of 10 ms, and the source's x.284 for as good as it: the folder's time stayed 4 ms off.)
+	real, made, stored, wanted = os.utime, [], 1700000000 * 10**9 + 280 * 10**6, 1700000000 * 10**9 + 284 * 10**6
+	monkeypatch.setattr(os, 'utime', lambda path, ns, **how: made.append(ns) or real(path, ns=tuple(at // step * step for at in ns), **how))
+	monkeypatch.setattr(hpcp, '_KEEPS_STEPS', {}, raising=False)
+	for name in ('a', 'b'):
+		folder = str(tmp_path / name)
+		os.mkdir(folder)
+		real(folder, ns=(stored, stored))
+		hpcp._finish_directory((str(tmp_path / 'src'), folder, stat.S_IMODE(os.lstat(folder).st_mode), wanted, wanted, None))
+		assert os.lstat(folder).st_mtime_ns == wanted // step * step and not hpcp.ERRORS
+	assert len(made) == (2 if step == 1 else 1)  # (where steps are kept, it is asked once: a rerun leaves the rest as they are)
+
+
+@pytest.mark.skipif(not hpcp._PATH_FDS, reason='links get their times on Linux with /proc')
+def test_a_link_gets_its_source_s_time_too(tmp_path, monkeypatch, reset_hpcp_globals):
+	stored = 1700000000 * 10**9 + 280 * 10**6
+	monkeypatch.setattr(hpcp, '_KEEPS_STEPS', {}, raising=False)
+	for name, at in (('src', stored + 4 * 10**6), ('out', stored)):
+		os.symlink('to', str(tmp_path / name))
+		os.utime(str(tmp_path / name), ns=(at, at), follow_symlinks=False)
+	hpcp._settle_link(str(tmp_path), 'out', str(tmp_path / 'src'), os.lstat(str(tmp_path / 'src')), 'to')
+	assert os.lstat(str(tmp_path / 'out')).st_mtime_ns == stored + 4 * 10**6

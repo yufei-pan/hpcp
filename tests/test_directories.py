@@ -778,6 +778,7 @@ def test_a_directory_finish_takes_times_within_the_filesystem_step(tmp_path, mon
 	set_times = []
 	real = os.utime
 	monkeypatch.setattr(os, 'utime', lambda *args, **kwargs: set_times.append(args) or real(*args, **kwargs))
+	monkeypatch.setattr(hpcp, '_KEEPS_STEPS', {os.lstat(str(directory)).st_dev: True})
 	hpcp._finish_directory((str(tmp_path / 'src'), str(directory), mode, on_disk, on_disk + 10**9 + 7, None))
 	assert set_times == [] and not hpcp.ERRORS, (set_times, hpcp.ERRORS)
 	hpcp._finish_directory((str(tmp_path / 'src'), str(directory), mode, on_disk, on_disk + 3 * 10**9, None))
