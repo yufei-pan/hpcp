@@ -96,7 +96,18 @@ def test_what_was_there_is_not_taken_for_new(tmp_path):
 	hpcp._note_names(os.path.join(top, 'made'), had)
 	(tmp_path / 'made').mkdir()
 	assert sorted(folder for folder in had if had[folder] is not None) == ['/', top]
-	assert [hpcp._is_new(top + name, had) for name in ('', '/shared/f', '/SHARED', '/made', '/made/x')] == [False, False, False, True, True]
+	assert [hpcp._is_new(top + name, had, {}) for name in ('', '/shared/f', '/SHARED', '/made', '/made/x')] == [False, False, False, True, True]
+
+
+def test_a_folder_is_listed_once_for_the_links_that_lead_into_it(tmp_path, monkeypatch, reset_hpcp_globals):
+	# (Links of the source into the destination, to what the run has made there: each listed all of it, and 4,000 of them took 8 s where 10.14 took 1.3.)
+	monkeypatch.chdir(tmp_path)
+	_linked(tmp_path, [('app/l%d' % number, '../out/d%d' % number) for number in range(8)], ['app/d%d/f' % number for number in range(8)])
+	(tmp_path / 'out').mkdir()
+	names_in, asked = hpcp._names_in, []
+	monkeypatch.setattr(hpcp, '_names_in', lambda folder: asked.append(folder) or names_in(folder))
+	assert hpcp.hpcp(['app/'], ['out/'], link_tracking=True, single_thread=True) == 0, hpcp.ERRORS
+	assert asked == [os.path.realpath(str(tmp_path / 'out'))]
 
 
 def test_a_link_costs_no_look_at_each_folder_that_was_noted(tmp_path):

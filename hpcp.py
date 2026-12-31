@@ -3877,10 +3877,17 @@ def _note_names(path, had):
 			had[folder] = set(os.listdir(folder))
 	return first and os.path.join(folder, os.path.basename(first))
 
-def _is_new(real, had):
+def _is_new(real, had, listings):
 	"""Whether real, a real path, or a folder on its way was not there when had was noted (_note_names), as its folder lists it now: never / itself, which no folder lists, nor
-	a name that is typed otherwise than it is listed (case or accents on a Mac, a server's hidden .snapshot): that one was there all along."""
-	return any(had.get(folder) is not None and name not in had[folder] and name in _names_in(folder) for folder, name in map(os.path.split, _path_and_parents(real)))
+	a name that is typed otherwise than it is listed (case or accents on a Mac, a server's hidden .snapshot): that one was there all along.
+	listings: {folder: what it listed}, kept for the next link: a name that is listed stays so, and links into the destination would each list all of it."""
+	for folder, name in map(os.path.split, _path_and_parents(real)):
+		if had.get(folder) is not None and name not in had[folder]:
+			if name not in listings.get(folder, ()):
+				listings[folder] = _names_in(folder)
+			if name in listings[folder]:
+				return True
+	return False
 
 def _new_below(folder, real, had, coming):
 	"""What is new since had was noted (_note_names) in folder (real: its real path), and what of coming, as a listing of folder spells it. Nothing where real is another place
@@ -3940,6 +3947,7 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 	_tracked = set() if _tracked is None else _tracked
 	_placed = {} if _placed is None else _placed
 	had = {} if had is None else had
+	listings = {}  # (_is_new's)
 	last, _asked = _asked is None, [] if _asked is None else _asked
 	if not symLinks and not also:
 		return tracked_targets
@@ -4063,7 +4071,7 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 					elif not os.path.exists(sourceLinkedFile):
 						# A dangling link is copied as it is: a note, not an error (eprint would record any path with a ':').
 						note = f"File {sourceLinkedFile} which is linked by {src} doesn't exist! \nSkipping copying original file..."
-					elif os.path.isdir(sourceLinkedFile) and _is_new(real, had) and _identity_or_none(real) == _identity_or_none(sourceLinkedFile):
+					elif os.path.isdir(sourceLinkedFile) and _is_new(real, had, listings) and _identity_or_none(real) == _identity_or_none(sourceLinkedFile):
 						# (A folder that this run has made is no source, or one that holds the destination would grow at each turn. The link was dead when the run began.)
 						note = f"{pformat(sourceLinkedFile)}, linked by {pformat(src)}, was not there before this run: not copying it"
 					else:
