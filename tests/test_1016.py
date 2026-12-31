@@ -155,3 +155,107 @@ def test_the_last_look_names_what_is_lost_and_what_is_one_file(tmp_path):
 	write(tmp_path / 'out/a/f07')
 	os.symlink('a', str(tmp_path / 'out/b'))
 	assert sorted(_last_look(tmp_path, entries)) == entries
+
+
+# ---- A rerun
+
+_CHANGES = {
+	'nothing': lambda src, out: None,
+	'content': lambda src, out: _write_as_it_was(src, b'y'),
+	'the-copys-content': lambda src, out: _write_as_it_was(out, b'z'),
+	'longer': lambda src, out: _write_as_it_was(src, b'x' * 70000),
+	'time': lambda src, out: os.utime(out, (1, 1)),
+	'mode': lambda src, out: os.chmod(src, 0o640),
+	'the-copys-mode': lambda src, out: os.chmod(out, 0o600),
+	'xattr': lambda src, out: _xattr(src),
+	'the-copys-xattr': lambda src, out: _xattr(out),
+	'gone': lambda src, out: os.unlink(out),
+	'a-link': lambda src, out: (os.unlink(out), os.symlink('f00', out)),
+	'unreadable': lambda src, out: (os.chmod(src, 0), os.chmod(out, 0)),
+}
+
+def _write_as_it_was(path, content):
+	st = os.stat(path)
+	write(path, content)
+	os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+
+def _xattr(path):
+	try:
+		os.setxattr(path, 'user.note', b'1')
+	except (AttributeError, OSError):
+		pytest.skip('no xattrs here')
+
+@pytest.mark.parametrize('workers', [['-s'], ['-j', '3']], ids=['serial', 'pool'])
+@pytest.mark.parametrize('change', sorted(_CHANGES))
+def test_a_rerun_mends_what_differs_and_leaves_the_rest(tmp_path, change, workers):
+	for folder in 'ab':
+		for n in range(12):
+			write(tmp_path / 'src' / folder / ('f%02d' % n), 'x')
+	assert run(['src/', '-d', 'out/'], tmp_path)[0] == 0
+	changed = [str(tmp_path / 'src/b/f03'), str(tmp_path / 'src/b/f04'), str(tmp_path / 'src/b/f09')]
+	for path in changed:
+		_CHANGES[change](path, path.replace('/src/', '/out/'))
+	before = {path: os.lstat(path.replace('/src/', '/out/')) for path in _files(tmp_path / 'src') if path not in changed or change == 'nothing'}
+	rc, output = run(['src/', '-d', 'out/'] + workers, tmp_path)
+	assert rc == 0 or change == 'unreadable', output[-2000:]
+	for path in _files(tmp_path / 'src'):
+		copy = path.replace('/src/', '/out/')
+		st, there = os.lstat(path), os.lstat(copy)
+		assert (st.st_mode, st.st_size, st.st_mtime_ns) == (there.st_mode, there.st_size, there.st_mtime_ns), (path, output[-2000:])
+		if change != 'unreadable':
+			with open(path, 'rb') as one, open(copy, 'rb') as other:
+				assert one.read() == other.read(), path
+		if hasattr(os, 'listxattr'):
+			assert [name for name in os.listxattr(path) if name.startswith('user.')] == [name for name in os.listxattr(copy) if name.startswith('user.')], path
+	for path, st in before.items():
+		now = os.lstat(path.replace('/src/', '/out/'))
+		assert (now.st_ino, now.st_ctime_ns) == (st.st_ino, st.st_ctime_ns), path
+
+def _files(top):
+	return [os.path.join(folder, name) for folder, _, names in os.walk(str(top)) for name in names]
+
+
+@by_descriptors
+def test_a_file_that_is_right_costs_a_rerun_few_calls(tmp_path, monkeypatch, reset_hpcp_globals):
+	# (Two looks, two files opened, read, asked for their xattrs and closed.)
+	for n in range(200):
+		write(tmp_path / 'src/a' / ('f%03d' % n), 'x' * 100)
+	words = [str(tmp_path / 'src') + os.sep], [str(tmp_path / 'out') + os.sep]
+	_quiet(hpcp.hpcp, *words, single_thread=True)
+	asked = []
+	real = hpcp.copy_file
+	monkeypatch.setattr(hpcp, 'copy_file', lambda path, *args, **how: asked.append(path) or real(path, *args, **how))
+	with _counted(monkeypatch) as calls:
+		rc, _ = _quiet(hpcp.hpcp, *words, single_thread=True)
+	assert rc == 0 and not asked
+	assert sum(calls.values()) <= 11 * 200 + 300, calls  # (one more: its size, as it is listed)
+
+
+@pytest.mark.parametrize('between', [False, True], ids=['next', 'one-between'])
+def test_one_folder_that_goes_to_two_places_is_asked_at_each(a_run, monkeypatch, between):
+	# (`src src/a -d out/`: src/a goes to out/src/a and to out/a. What holds in the one says nothing of the other. between: a file of its own takes the door to the other one meanwhile.)
+	monkeypatch.setattr(hpcp, '_QUICK_FROM', 1)
+	for folder in ('src/a', 'out/b'):
+		for n in range(4):
+			write(a_run / folder / ('f%d' % n))
+			os.utime(str(a_run / folder / ('f%d' % n)), (1, 1))
+	write(a_run / 'out/a/f0')
+	os.utime(str(a_run / 'out/a/f0'), (1, 1))
+	write(a_run / 'one')
+	inner, place = str(a_run / 'src/a'), hpcp._place_of(str(a_run / 'src/a'))
+	def job(n, to):
+		return inner, [str(a_run / 'out' / to)], inner + '/f%d' % n, place
+	jobs = [job(0, 'a'), (str(a_run / 'one'), [str(a_run / 'out/b/one')], str(a_run / 'one'), None), job(1, 'a')] if between else [job(0, 'b'), job(1, 'a')]
+	_quiet(hpcp.copy_files_bulk_batch, jobs)
+	assert (a_run / 'out/a/f1').is_file() and not hpcp.ERRORS, hpcp.ERRORS
+
+
+@by_descriptors
+def test_a_first_copy_looks_at_next_to_nothing_twice(a_run, monkeypatch):
+	# (What is not there is not asked for before each file: a few of a thousand.)
+	asked = []
+	same = hpcp._SameAlready(False, 1000)
+	monkeypatch.setattr(same, 'looks_same', lambda *args: asked.append(args) or False)
+	with same:
+		assert not any([same('src/f', ['out/f'], ('src', None), 'f') for _ in range(1000)])
+	assert len(asked) <= 11, len(asked)
