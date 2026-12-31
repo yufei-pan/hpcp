@@ -19,7 +19,9 @@ hpcp.bat available on github: simple old tk based GUI intended for basic windows
 
 ## Upgrading to 10.16 from 10.15
 
-**Links and reruns take a fraction of the time, on Linux:**
+Scripts need no change. Errors about links come after the links that could be made, and the bar of the links is drawn ten times a second at the most, not for each.
+
+**On Linux, links take about a fifth of the time, and a rerun over files a third to two thirds less:**
 
 | 100,000, `-j 8`, 32 cores under load, the best of 3 | 10.15 | 10.16 | `cp -a` | `rsync -a` |
 |---|---|---|---|---|
@@ -30,11 +32,11 @@ hpcp.bat available on github: simple old tk based GUI intended for basic windows
 | the same with `-s` | 4.2 s | 1.3 s | | |
 | files of 4 KiB, again, on XFS | 2.0 s | 1.2 s | 2.0 s | 0.3 s |
 
-- **Links** are made by the workers where there are many or each takes long, and not one by one. With `-lt`, `-co` or several `-d` they are still made one by one.
-- **A file that is there and right** costs a rerun ten calls. What makes it right has not changed, the comparison of the content's end (`-hs`) included: `rsync` reads no file there, and where the copies are not in memory that reading is most of a rerun's time (on XFS above 0.6 s with `-hs 0`, which leaves it out). A move, `-co`, `-fh`, several `-d` and files that are named (by a list too) go the way they went.
-- **The check at a copy's end** lists each folder of the destination once and does not look at each file (not with several `-d`, in a move, or where something is mounted below the destination).
+- **Links** are made by the workers where there are many or each takes long. With `-lt`, `-co`, several `-d`, or where two sources have a link of one name, they are still made one by one.
+- **A rerun** takes ten calls for a file that is there and right (two more for each extended attribute, such as an SELinux label). What makes it right has not changed: its size, its time and the last 64 KiB (`-hs`). `rsync` does not read that end; with `-hs 0` neither does hpcp. A move, `-co`, `-fh`, several `-d` and files that are named (by a list too) gain nothing. Neither does a copy that cannot have all that its source has (another user's files copied without root, a destination that keeps whole seconds, Lustre to Lustre, where each file has an attribute of the server's own).
+- **The check at a copy's end** lists each folder of the destination and no longer looks at each file, but for a move, several `-d`, or where something is mounted below the destination.
 
-A first copy of files takes as long as before. A script may notice that errors about links come after the links that could be made, and that the bar of the links is drawn ten times a second at the most, not for each.
+A first copy of files takes as long as before.
 
 ## Upgrading to 10.15 from 10.14
 

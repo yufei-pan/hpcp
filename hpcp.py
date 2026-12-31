@@ -6415,7 +6415,7 @@ def _dest_directory(path, make=True, source=None, source_file=None):
 	return fd
 
 def _door_look(path, source_file):
-	"""The descriptor that the door lends for path (_dest_directory), nothing made; None where it gives none, or fails: for a quick step, behind which the full one asks again and says what is wrong."""
+	"""The descriptor that the door lends for path (_dest_directory), nothing made where nothing is (a link on the way becomes a folder, as always); None where it gives none, or fails: for a quick step, behind which the full one asks again and says what is wrong."""
 	try:
 		base = _dest_directory(path, make=False, source_file=source_file)
 		return base if base.__class__ is int else None
