@@ -200,6 +200,11 @@ def test_the_last_look_lists_each_folder_and_looks_at_no_file(tmp_path, monkeypa
 	with _counted(monkeypatch) as calls:
 		assert _last_look(tmp_path, entries) == {}
 	assert sum(calls[name] for name in ('stat', 'lstat')) < len(entries) / 2, calls
+	# (A mount below the destination can show one file under two names: each is looked at.)
+	monkeypatch.setattr(hpcp, '_visible_mount_points', lambda: {os.path.realpath(str(tmp_path / 'out/a/f03'))})
+	with _counted(monkeypatch) as calls:
+		assert _last_look(tmp_path, entries) == {}
+	assert calls['lstat'] >= len(entries), calls
 
 
 def test_the_last_look_names_what_is_lost_and_what_is_one_file(tmp_path):
@@ -229,8 +234,10 @@ _CHANGES = {
 	'time': lambda src, out: os.utime(out, (1, 1)),
 	'mode': lambda src, out: os.chmod(src, 0o640),
 	'the-copys-mode': lambda src, out: os.chmod(out, 0o600),
+	'the-end-of-a-long-one': lambda src, out: [_write_as_it_was(src, b'x' * 70000), _write_as_it_was(out, b'x' * 69999 + b'z')],
 	'xattr': lambda src, out: _xattr(src),
 	'the-copys-xattr': lambda src, out: _xattr(out),
+	'xattr-values': lambda src, out: (_xattr(src), os.setxattr(out, 'user.note', b'2')),
 	'gone': lambda src, out: os.unlink(out),
 	'a-link': lambda src, out: (os.unlink(out), os.symlink('f00', out)),
 	'unreadable': lambda src, out: (os.chmod(src, 0), os.chmod(out, 0)),
@@ -268,7 +275,8 @@ def test_a_rerun_mends_what_differs_and_leaves_the_rest(tmp_path, change, worker
 			with open(path, 'rb') as one, open(copy, 'rb') as other:
 				assert one.read() == other.read(), path
 		if hasattr(os, 'listxattr'):
-			assert [name for name in os.listxattr(path) if name.startswith('user.')] == [name for name in os.listxattr(copy) if name.startswith('user.')], path
+			notes, theirs = [{name: os.getxattr(each, name) for name in os.listxattr(each) if name.startswith('user.')} for each in (path, copy)]
+			assert notes == theirs, path
 	for path, st in before.items():
 		now = os.lstat(path.replace('/src/', '/out/'))
 		assert (now.st_ino, now.st_ctime_ns) == (st.st_ino, st.st_ctime_ns), path
@@ -411,3 +419,44 @@ def test_a_first_copy_looks_at_next_to_nothing_twice(a_run, monkeypatch):
 	with same:
 		assert not any([same('src/f', ['out/f'], ('src', None), 'f') for _ in range(1000)])
 	assert len(asked) <= 11, len(asked)
+
+
+@by_descriptors
+@pytest.mark.parametrize('what', ['owner', 'group', 'elsewhere', '-co', 'a move', '-fh'])
+def test_what_the_quick_look_leaves_to_the_full_one(a_run, monkeypatch, what):
+	# (The other tests of a rerun have fewer files than _QUICK_FROM.)
+	for top in ('src', 'out'):
+		write(a_run / top / 'f')
+		os.utime(str(a_run / top / 'f'), (1, 1))
+	place = hpcp._place_of(str(a_run / 'src'))
+	def right():
+		with hpcp._SameAlready(what == '-fh' and changed, 1000) as same:
+			return same(str(a_run / 'src/f'), [str(a_run / 'out/f')], place, 'f')
+	changed = False
+	assert right()
+	changed = True
+	if what == 'elsewhere':  # (a link now stands where the folder was listed)
+		os.rename(str(a_run / 'src'), str(a_run / 'other'))
+		os.symlink('other', str(a_run / 'src'))
+	elif what in ('owner', 'group'):  # (the copy, looked at below its folder, as another's)
+		real, field = os.stat, 'st_uid' if what == 'owner' else 'st_gid'
+		def of_another(path, **how):
+			st = real(path, **how)
+			if 'dir_fd' not in how:
+				return st
+			return types.SimpleNamespace(**dict({name: getattr(st, name) for name in dir(st) if name.startswith('st_')}, **{field: getattr(st, field) + 1}))
+		monkeypatch.setattr(os, 'stat', of_another)
+	elif what != '-fh':
+		monkeypatch.setattr(hpcp, 'CONTENT_ONLY' if what == '-co' else 'SYNC_COPIES', True)
+	assert not right()
+
+
+@by_descriptors
+def test_a_refusal_is_said_where_the_quick_look_meets_it_first(a_run, monkeypatch):
+	# (The door says a refusal once a process: the destination here is another folder than the one that the run began with.)
+	monkeypatch.setattr(hpcp, '_QUICK_FROM', 1)
+	monkeypatch.setattr(hpcp, 'NAMED_IDS', {str(a_run / 'out'): (0, 0)})
+	write(a_run / 'src/f')
+	src = str(a_run / 'src')
+	_, said = _quiet(hpcp.copy_files_bulk_batch, [(src, [str(a_run / 'out')], src + '/f', hpcp._place_of(src))])
+	assert 'now leads to another directory' in said and len(hpcp.ERRORS) == 1, (said, hpcp.ERRORS)
