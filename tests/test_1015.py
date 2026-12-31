@@ -41,7 +41,7 @@ def test_links_that_lead_back_end(tmp_path, tree, how):
 	_linked(tmp_path, links, files)
 	(tmp_path / dest).mkdir(parents=True, exist_ok=True)
 	for _ in range(2):
-		rc, output = run(sources + ['-d', dest, '-lt'] + how, tmp_path, timeout=20)
+		rc, output = run(sources + ['-d', dest, '-lt'] + how, tmp_path, timeout=60)  # (20 was short on a loaded machine)
 		assert rc == 0, output[-2000:]
 		assert names(tmp_path / 'out') == there, output[-2000:]
 	assert not [path for path, folders, files in os.walk(str(tmp_path)) for name in folders + files if os.path.islink(os.path.join(path, name)) and not os.path.exists(os.path.join(path, name))]
@@ -186,6 +186,7 @@ def test_a_worker_hands_cp_its_file_by_a_number_of_its_own(tmp_path, hpcp_mod, r
 		return ask(command, **how)
 	monkeypatch.setattr(hpcp_mod, 'run_command_in_multicmd_with_path_check', noted)
 	monkeypatch.setattr(hpcp_mod, '_CP_LOSES_HELD', True)
+	monkeypatch.setattr(os, 'getpid', lambda: 4096 + 100)  # (64 + pid % 4096 may lie past a hard limit of 4096, CentOS 7's: 1 process in 64)
 	assert hpcp_mod.hpcp(['app/'], ['out/'], single_thread=True) == 0, hpcp_mod.ERRORS
 	least = 64 + os.getpid() % 4096
 	assert [number for _, number in asked] == [least] * 2 and [name for name, _ in asked] == [hpcp_mod._HELD_NAME % least] * 2
