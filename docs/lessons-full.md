@@ -834,3 +834,10 @@ entries go last, in the same commit as the change:
 - How it is known: the names in each folder where something new comes are noted before it comes, one listing for each. What is there later and was not then is the run's. Files that the run puts into folders that were there before are not told: they hold no links that make new turns.
 - What we did not do: go by a time, which another machine's clock gives; leave out the destination as a whole, which takes along what lay there before the run; stop after some number of turns, which cut trees that end by themselves.
 - Lesson: before a step reads a place that the same run writes, ask what was there before the run, and note it while it can still be seen.
+
+## 2026-12-31 An error stays one until it is mended
+- Changed: where the destination takes a name in either case, `-lt` lists a linked folder that is there already too, and says the clash of two of its names again, 213.
+- Why we had to change: the first run ended with 213, each later one with 0 and no word, and `foo` was still not there. A script that runs again after an error took the 0 for the end of it.
+- Original design was wrong because: the question was put into the step that copies, which a rerun does not reach.
+- What it costs: one look at a name for each linked folder, and its listing only where the volume folds case. A folder behind a link of a linked folder is not asked for: a rerun does not go there.
+- Lesson: for each error of a run, run the same command again and compare the two exit codes.

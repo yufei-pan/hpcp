@@ -1,10 +1,16 @@
 '''hpcp 10.15: what 10.14 left.'''
 import os
+import shutil
+import subprocess
+import sys
 
 import pytest
 
+import hpcp
+from conftest import same_name, skip_unless_apart
 from test_1006_names import names
 from test_1010x import _linked
+from test_1013 import _pooled
 from test_landings import run
 
 pytestmark = pytest.mark.skipif(os.name != 'posix', reason='POSIX')
@@ -51,3 +57,51 @@ def test_a_link_to_a_folder_that_the_run_has_made_is_as_dead_as_it_was(tmp_path)
 	rc, output = run(['app', '-d', 'out/', '-lt', '-s'], tmp_path)
 	assert rc == 0 and names(tmp_path / 'out') == ['app/k', 'app/l', 'app/m', 'out/sh/f', 'sh/f'], output[-2000:]
 	assert b"linked by '%s', was not there before this run" % os.fsencode(str(tmp_path / 'app/l')) in output, output[-2000:]
+
+
+# ---- -lt: Foo and foo of a linked folder, where the destination takes the two for one name: at each run, not only at the first
+
+FOLDS = 'hpcp._ask_names = lambda directory, names: ({name: names[0] for name in names}, {}); hpcp._takes_either_case = lambda path: True'
+
+@pytest.mark.parametrize('how', [['-s'], ['-j', '4'], ['-rm', '-rf']], ids=['serial', 'pool', 'move'])
+def test_two_names_of_a_linked_folder_are_a_clash_at_each_run(tmp_path, how):
+	# (Stand-in for a volume that folds case. The second run ended with 0 and said nothing, and `foo` was still not there.)
+	skip_unless_apart(tmp_path, ('Foo', 'foo'))
+	_linked(tmp_path, [('app/all', '../sw'), ('app/more', '../sw')], ['app/own', 'sw/Foo', 'sw/foo', 'sw/x/g'])
+	for _ in range(3):
+		rc, output = _pooled(['app', '-d', 'out/', '-lt'] + how, tmp_path, first=FOLDS)
+		assert rc == 213 and output.count(b'\nDestination clash: ') == 1, output[-2000:]
+		assert names(tmp_path / 'out/sw') == ['Foo', 'x/g'] and (tmp_path / 'app/own').is_file()
+
+
+def test_a_folder_is_asked_for_by_its_name_in_the_other_case(tmp_path, monkeypatch):
+	_linked(tmp_path, [], ['Rel/2026/f'])
+	folds = same_name(tmp_path, 'Rel', 'rEL')
+	assert [hpcp._takes_either_case(str(tmp_path / name)) for name in ('Rel', 'Rel/2026')] == [folds, folds] and not hpcp._takes_either_case('/')
+	monkeypatch.setattr(hpcp, '_path_identity', lambda path: path.lower())
+	assert hpcp._takes_either_case(str(tmp_path / 'Rel')) and hpcp._takes_either_case(str(tmp_path / 'Rel/2026'))
+
+
+@pytest.mark.root
+@pytest.mark.loop
+@pytest.mark.skipif(not sys.platform.startswith('linux') or os.geteuid() != 0, reason='needs root to mount an image (a VM)')
+def test_on_a_volume_that_folds_case_each_run_says_the_clash(tmp_path):
+	mkfs = shutil.which('mkfs.ext4') or shutil.which('/usr/sbin/mkfs.ext4') or shutil.which('/sbin/mkfs.ext4')
+	if not mkfs:
+		pytest.skip('needs mkfs.ext4')
+	_linked(tmp_path, [('app/all', '../sw')], ['sw/Foo', 'sw/foo', 'image'])
+	os.truncate(str(tmp_path / 'image'), 32 << 20)
+	(tmp_path / 'volume').mkdir()
+	quiet = {'stdout': subprocess.PIPE, 'stderr': subprocess.STDOUT}
+	if (subprocess.run([mkfs, '-O', 'casefold', str(tmp_path / 'image')], **quiet).returncode or
+			subprocess.run(['mount', '-o', 'loop', str(tmp_path / 'image'), str(tmp_path / 'volume')], **quiet).returncode):
+		pytest.skip('no ext4 with casefold here')
+	try:
+		(tmp_path / 'volume/out').mkdir()
+		if subprocess.run(['chattr', '+F', str(tmp_path / 'volume/out')], **quiet).returncode:
+			pytest.skip('chattr +F refused')
+		for _ in range(2):
+			rc, output = run(['app', '-d', 'volume/out/', '-lt', '-s'], tmp_path)
+			assert rc == 213 and names(tmp_path / 'volume/out') == ['app/all', 'sw/Foo'], output[-2000:]
+	finally:
+		subprocess.run(['umount', str(tmp_path / 'volume')])

@@ -3861,17 +3861,28 @@ def _new_below(folder, real, had, coming):
 	new = {os.path.join(inner, name) for inner in had if os.path.join(inner, '').startswith(top) for name in set(os.listdir(inner)) - had[inner]}
 	return [os.path.join(folder, path[len(top):]) for path in new.union(coming) if path and path.startswith(top)]
 
+def _names_lost(source, places, exclude, listed):
+	"""-lt: the files of source, a linked folder (listed: its listing), that places have no room for beside another one, Foo and foo where the two are one name: each a clash, as of sources."""
+	if _names_may_fold([(source, places, True, None, None)], lambda _: listed):
+		with contextlib.suppress(RuntimeError):  # (A folder that lands in itself, which only a link that leads back brings: copied as it is.)
+			return set().union(*_settle_destinations([os.path.join(source, '')], [os.path.join(place, '') for place in places], exclude=exclude)[0].values())
+	return set()
+
+def _takes_either_case(path):
+	"""Whether path, a folder that is there, is found by its name in the other case too (macOS, vfat); where that has no letters, by those of its folder's name as well."""
+	folder, name = os.path.split(path)
+	if name.swapcase() == name:
+		folder = os.path.join(os.path.dirname(folder), os.path.basename(folder).swapcase())
+	other = os.path.join(folder, name.swapcase())
+	return other != path and _path_identity(other) == _path_identity(path)
+
 def _copy_linked(source, places, exclude, max_workers):
 	"""-lt: copy source, what a link leads to, to places, and return the links in it, as copy_file does: a folder by a pool where that pays, one file without the lines that a
 	listing's copy begins and ends with. All of it is there when this returns: a copy that waited for others would have to be asked for by each later step of the loop."""
 	if not os.path.isdir(source):
 		return copy_file(source, places)[2]
 	listed = ((), (), 0, ()) if os.path.islink(source) else get_file_list(source, exclude=exclude, parallel_file_listing=False)
-	files, size, dropped = listed[0], listed[2], {}
-	if _names_may_fold([(source, places, True, None, None)], lambda _: listed):  # (Foo and foo, where the destination takes the two for one name: a clash, as of sources)
-		with contextlib.suppress(RuntimeError):  # (A folder that lands in itself, which only a link that leads back brings: copied as it is.)
-			lost = _settle_destinations([os.path.join(source, '')], [os.path.join(place, '') for place in places], exclude=exclude)[0]
-			dropped[source, tuple(places)] = set().union(*lost.values())
+	files, size, dropped = listed[0], listed[2], {(source, tuple(places)): _names_lost(source, places, exclude, listed)}
 	# (No pool where a new file is made at its name, _cp_new: a destination that takes two names for one, as macOS's does Foo and foo, would have two workers write one file at once.)
 	if max_workers < 2 or hasattr(os, 'chflags') or not _held_route() or len(files) <= _POOL_FROM and (len(files) < 2 or size <= _POOL_BYTES):
 		return copy_files_serial_batch([(source, places)], exclude=exclude, dropped=dropped)[2]
@@ -4031,9 +4042,9 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 						dest = dest or next((d for d, destLinkedFile in zip(dests, destLinkedFiles) if os.path.exists(destLinkedFile)), '')  # (by its name: the folder of the link need not be there yet, and `..` of nothing is nothing)
 						behind = next((part for path in destLinkedFiles for part in _path_and_parents(os.path.dirname(path)) if part in _placed), None)
 						_asked.append((src, sourceLinkedFile, behind, tuple(dests)))
+						key = (sourceLinkedFile, tuple(destLinkedFiles))
 						if not behind and (not dest or not _tracked.isdisjoint(_path_and_parents(destLinkedFiles[dests.index(dest)]))):
 							# we also copy the pointed file if the file doesn't exist; once (_tracked)
-							key = (sourceLinkedFile, tuple(destLinkedFiles))
 							# (Nor what came whole with a folder above it: a copy of the folder that holds the destination would be brought into itself at each turn. But what lies
 							# behind a link of it did not come with it.)
 							way = list(_path_and_parents(sourceLinkedFile)) if dest else ()
@@ -4047,6 +4058,10 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 									_make_bare_directories(sourceLinkedFile, destLinkedFiles, left_out)
 								nestedSymLinks.update(((link, tuple(at)), (link, at)) for link, at in _copy_linked(sourceLinkedFile, destLinkedFiles, left_out, max_workers).items())
 							dest = next((d for d, destLinkedFile in zip(dests, destLinkedFiles) if os.path.lexists(destLinkedFile)), '')
+						elif dest and _tracked.isdisjoint([key, (key,)]) and os.path.isdir(sourceLinkedFile) and not os.path.islink(sourceLinkedFile) and _takes_either_case(destLinkedFiles[dests.index(dest)]):
+							# (What is there is taken as it is. But two files for one name are a clash at each run, not only at the one that brings the folder.)
+							_tracked.add((key,))
+							_names_lost(sourceLinkedFile, destLinkedFiles, exclude, get_file_list(sourceLinkedFile, exclude=exclude, parallel_file_listing=False))
 					# Only worth saying when the target is not already at a destination (a copy would have been tried).
 					if note and not dest:
 						_line(note + '\n')
