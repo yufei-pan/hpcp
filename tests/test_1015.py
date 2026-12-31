@@ -92,8 +92,19 @@ def test_what_was_there_is_not_taken_for_new(tmp_path):
 	hpcp._note_names('/not there before this test/x/y/', had)
 	hpcp._note_names(os.path.join(top, 'made'), had)
 	(tmp_path / 'made').mkdir()
-	assert sorted(had) == ['/', top]
+	assert sorted(folder for folder in had if had[folder] is not None) == ['/', top]
 	assert [hpcp._is_new(top + name, had) for name in ('', '/shared/f', '/SHARED', '/made', '/made/x')] == [False, False, False, True, True]
+
+
+def test_a_link_costs_no_look_at_each_folder_that_was_noted(tmp_path):
+	# (9,000 links, three into each of 3,000 folders: every one went through all the folders noted so far.)
+	class Noted(dict):
+		def items(self):
+			raise AssertionError('gone through')
+		__iter__ = items
+	_linked(tmp_path, [], ['f'])
+	path = os.path.realpath(str(tmp_path / 'f'))
+	assert hpcp._new_below(path, path, Noted({os.path.dirname(path): set()}), [None]) == []
 
 
 # ---- -lt: Foo and foo of a linked folder, where the destination takes the two for one name: at each run, not only at the first

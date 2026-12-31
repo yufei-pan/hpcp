@@ -3855,12 +3855,14 @@ def _is_where(linked, path, real):
 	return real == there
 
 def _note_names(path, had):
-	"""-lt: before something is made at path or in it, the names in the folder where the first new one comes, into had ({its real path: those names}): what else is there from then on
-	this run has made. Returns the real path of that first one, or None."""
+	"""-lt: before something is made at path or in it, the names in the folder where the first new one comes, into had ({its real path: those names}, and each folder above it: None):
+	what else is there from then on this run has made. Returns the real path of that first one, or None."""
 	first = _first_missing(path)
 	folder = os.path.dirname(first or os.path.join(path, ''))
 	folder = folder if folder in had else os.path.realpath(folder)
-	if folder not in had:
+	for above in itertools.takewhile(lambda above: above not in had, _path_and_parents(folder)):
+		had[above] = None
+	if had[folder] is None:
 		with contextlib.suppress(OSError):  # (path is a file, or the folder cannot be read)
 			had[folder] = set(os.listdir(folder))
 	return first and os.path.join(folder, os.path.basename(first))
@@ -3868,15 +3870,15 @@ def _note_names(path, had):
 def _is_new(real, had):
 	"""Whether real, a real path, or a folder on its way was not there when had was noted (_note_names), as its folder lists it now: never / itself, which no folder lists, nor
 	a name that is typed otherwise than it is listed (case or accents on a Mac, a server's hidden .snapshot): that one was there all along."""
-	return any(name not in had[folder] and name in _names_in(folder) for folder, name in map(os.path.split, _path_and_parents(real)) if folder in had)
+	return any(had.get(folder) is not None and name not in had[folder] and name in _names_in(folder) for folder, name in map(os.path.split, _path_and_parents(real)))
 
 def _new_below(folder, real, had, coming):
 	"""What is new since had was noted (_note_names) in folder (real: its real path), and what of coming, as a listing of folder spells it. Nothing where real is another place
 	(/proc/PID/root of a container's process: had is of this host)."""
-	if _identity_or_none(real) != _identity_or_none(folder):
+	if real not in had or _identity_or_none(real) != _identity_or_none(folder):  # (most links lead elsewhere, and had can hold thousands of folders)
 		return []
 	top = os.path.join(real, '')
-	new = {os.path.join(inner, name) for inner in had if os.path.join(inner, '').startswith(top) for name in set(os.listdir(inner)) - had[inner]}
+	new = {os.path.join(inner, name) for inner, names in had.items() if names is not None and (inner + os.sep).startswith(top) for name in set(os.listdir(inner)) - names}
 	return [os.path.join(folder, path[len(top):]) for path in new.union(coming) if path and path.startswith(top)]
 
 def _names_lost(source, places, exclude, listed):
