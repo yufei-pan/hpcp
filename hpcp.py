@@ -8097,12 +8097,13 @@ class _SameAlready:
 			return False  # (copy_file says so)
 		folders, name = (os.path.dirname(path), os.path.dirname(dest)), os.path.basename(dest)
 		first_of_folder = folders != self.folders
+		st = os.stat(path, follow_symlinks=False)  # (before the door, which makes a folder of a link on the way: for nothing where the source is gone)
 		if first_of_folder:
 			self.folders, self.base = folders, _door_look(folders[1], path)
 		if self.base is None:
 			return False
 		# (The source by its path, as copy_file takes it: of a folder that is replaced meanwhile, the one that is there now.)
-		st, there = os.stat(path, follow_symlinks=False), os.stat(name, dir_fd=self.base, follow_symlinks=False)
+		there = os.stat(name, dir_fd=self.base, follow_symlinks=False)
 		if not (stat.S_ISREG(st.st_mode) and st.st_size == there.st_size and st.st_mtime_ns == there.st_mtime_ns and
 				(st.st_mode, st.st_uid, st.st_gid) == (there.st_mode, there.st_uid, there.st_gid)):
 			return False

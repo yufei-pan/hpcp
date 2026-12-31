@@ -381,6 +381,20 @@ def test_each_folder_is_asked_whether_it_is_where_it_was_listed(a_run, monkeypat
 
 
 @by_descriptors
+def test_a_link_in_the_copy_s_place_stays_where_its_source_is_gone(a_run, monkeypatch):
+	# (The door makes a folder of a link on the way to a copy: an empty one here. So asked after the source.)
+	monkeypatch.setattr(hpcp, '_QUICK_FROM', 1)
+	for folder in ('src/a', 'keep'):
+		write(a_run / folder / 'f')
+		os.utime(str(a_run / folder / 'f'), (1, 1))
+	os.symlink('../keep', str(a_run / 'out/a'))
+	src, place = str(a_run / 'src'), hpcp._place_of(str(a_run / 'src'))
+	(a_run / 'src/a').rename(a_run / 'old')
+	_quiet(hpcp.copy_files_bulk_batch, [(src, [str(a_run / 'out')], src + '/a/f', place)])
+	assert len(hpcp.ERRORS) == 1 and os.path.islink(str(a_run / 'out/a')), hpcp.ERRORS
+
+
+@by_descriptors
 def test_a_path_over_the_limit_is_left_to_the_full_way_whichever_file_of_its_folder_it_is(a_run):
 	# (10.15 ends 213 for it: asked of a folder's first file alone, a longer one after it was taken for right. The copy's path alone is over: a source's over it cannot be stat'ed at all.)
 	depth = 3400 - len(str(a_run / 'src/'))
