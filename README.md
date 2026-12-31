@@ -20,7 +20,7 @@ hpcp.bat available on github: simple old tk based GUI intended for basic windows
 ## Upgrading to 10.15 from 10.14
 
 Check your scripts:
-- **`-lt` takes nothing for a source that the run itself has made:** where a link leads to a folder that holds the destination, that folder comes without what is new in the destination since the run began (what changes inside a folder that was there before comes along). 10.14 copied all of the destination into itself once more. A link that led nowhere when the run began, and leads to a folder that the run has made by then, stays as it is, with a note and exit code 0.
+- **`-lt` takes nothing for a source that the run itself has made:** where a link leads to a folder that holds the destination, that folder comes without what is new in the destination since the run began (what changes inside a folder that was there before comes along). 10.14 copied all of the destination into itself once more. A link that led nowhere when the run began, and leads to a folder that the run has made by then, stays as it is, with a note and exit code 0. The next run finds that folder and brings it, once: with `app/y -> ../out`, `hpcp app -d out/ -lt` makes `out/out` in its second run, 10.14 did in its first.
 - **`-lt` of a folder that holds `Foo` and `foo`, onto a volume that takes both for one name** (a Mac's, vfat), ends each run with 213 and `Destination clash`, not only the first. For a folder that a link in a linked folder leads to, only the run that brings it says so.
 - **Several `-d`: a folder that has a file's place** (`one/f/` for `f`) in a `-d` before the one that takes the file is reported by the `Note:` of 10.14 too, exit code 0 (not with `-rds`). `-v` names each file.
 
