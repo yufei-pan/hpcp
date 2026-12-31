@@ -5,6 +5,7 @@ import errno
 import io
 import os
 import stat
+import types
 
 import pytest
 
@@ -102,6 +103,28 @@ def test_a_link_whose_time_cannot_be_set_is_done(a_run, monkeypatch):
 	with _counted(monkeypatch) as calls:
 		_quiet(hpcp.create_sym_links, jobs)
 	assert sum(calls.values()) - calls['getxattr'] <= 8 * len(jobs) + 40 and not calls['symlink'] and not hpcp.ERRORS, calls
+
+
+@pytest.mark.parametrize('step, expected', [(0.0001, 2), (0.05, 48)], ids=['little-work', 'much-work'])
+def test_the_links_pool_has_a_worker_for_each_bit_of_work_not_every_one_asked_for(a_run, monkeypatch, step, expected):
+	# (-j 200 over a little work started 48 workers, 25 ms each at the most. One for each 25 ms of the work estimated; the clock is made to run by steps.)
+	_links(a_run, 'abcd', 200)
+	jobs = sorted(_jobs(a_run, 'abcd', 200).items())
+	now, asked = [0.0], []
+	def monotonic():
+		now[0] += step
+		return now[0]
+	class Enough(Exception):
+		pass
+	def pool(workers):
+		asked.append(workers)
+		raise Enough
+	monkeypatch.setattr(hpcp, '_POOL_PAYS', 0)
+	monkeypatch.setattr(hpcp, '_pool', pool)
+	monkeypatch.setattr(hpcp, 'time', types.SimpleNamespace(monotonic=monotonic))
+	with pytest.raises(Enough):
+		hpcp._links_at_once(jobs, None, 200, lambda done: None)
+	assert asked == [expected]
 
 
 @pytest.mark.parametrize('workers', [1, 4], ids=['one', 'pool'])

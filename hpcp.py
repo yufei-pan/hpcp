@@ -3860,6 +3860,7 @@ def _links_at_once(order, exclude, max_workers, done):
 		at += len(part)
 		took(part, _make_links(part, exclude))
 	if at < len(order):
+		max_workers = min(max_workers, max(2, int((time.monotonic() - began) / at * (len(order) - at) / .025)))  # (a worker takes 5 to 25 ms to start: one for each 25 ms of the work estimated, so that many do not eat what they bring)
 		size = max(16, min(256, (len(order) - at) // max_workers // 2))  # (256: some 5 ms of work; and each worker gets a second job, so that none waits long for the last)
 		with _pool(min(max_workers, -(-(len(order) - at) // size))) as executor:
 			futures = {_submit_task(executor, _make_links, part, exclude): part for part in (order[n:n + size] for n in range(at, len(order), size))}
