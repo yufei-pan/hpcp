@@ -283,6 +283,17 @@ def test_a_rerun_mends_what_differs_and_leaves_the_rest(tmp_path, change, worker
 		now = os.lstat(path.replace('/src/', '/out/'))
 		assert (now.st_ino, now.st_ctime_ns) == (st.st_ino, st.st_ctime_ns), path
 
+@pytest.mark.skipif(os.name != 'posix' or os.geteuid() == 0, reason='root reads any file')
+def test_an_empty_file_that_cannot_be_read_is_still_told(tmp_path):
+	# (An open by O_PATH asks no right to read: where the full way opens a file to read, the quick one does too, an empty one as well.)
+	for n in range(12):
+		write(tmp_path / 'src/a' / ('f%02d' % n), '')
+	assert run(['src/', '-d', 'out/'], tmp_path)[0] == 0
+	for top in ('src', 'out'):
+		os.chmod(str(tmp_path / top / 'a/f03'), 0)
+	rc, output = run(['src/', '-d', 'out/', '-s'], tmp_path)
+	assert rc and b'f03' in output, output[-2000:]
+
 def _files(top):
 	return [os.path.join(folder, name) for folder, _, names in os.walk(str(top)) for name in names]
 

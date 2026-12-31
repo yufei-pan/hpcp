@@ -8122,8 +8122,8 @@ class _SameAlready:
 		size = min(st.st_size, HASH_SIZE)
 		if size > _PLAIN_BYTES:
 			return None
-		# (Nothing to read, as with -hs 0: neither file is opened to be read, a file server is asked for each such open, and told of its close.)
-		how, at = (_LANDING_READ_FLAGS | os.O_NONBLOCK, int) if size else (_CARRY_PATH_FLAGS, '/proc/self/fd/{}'.format)
+		# (-hs 0 reads neither file, so neither is opened to be read: a file server is asked for each such open, and told of its close. An empty file is opened else: one that cannot be read is told.)
+		how, at = (_LANDING_READ_FLAGS | os.O_NONBLOCK, int) if HASH_SIZE else (_CARRY_PATH_FLAGS, '/proc/self/fd/{}'.format)
 		first = second = None
 		try:
 			first = os.open(path, how)
