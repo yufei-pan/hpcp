@@ -119,6 +119,18 @@ def test_a_link_to_what_an_exclude_leaves_out_is_still_told(a_run):
 	assert all(os.path.islink(place) for place, in jobs.values())
 
 
+@pytest.mark.parametrize('order', [('a', 'b'), ('b', 'a')], ids=['ab', 'ba'])
+@pytest.mark.parametrize('how, expected', [([], 162), (['-rme', '-rf'], 212), (['-rm', '-rf'], 212)], ids=['copy', 'rme', 'rm'])
+def test_a_link_where_another_source_has_a_folder_of_links_is_told(tmp_path, order, how, expected):
+	# (-nds makes no folder first: the link of b, made at once with the others, was replaced by the folder that a's link needs, with a Note and exit code 0, after which -rme cleans and -rm removes a.)
+	for folder in ('a/d', 'b', 'out'):
+		(tmp_path / folder).mkdir(parents=True)
+	os.symlink('x', str(tmp_path / 'a/d/l'))
+	os.symlink('y', str(tmp_path / 'b/d'))
+	rc, output = run([name + '/' for name in order] + ['-d', 'out/', '-nds'] + how, tmp_path)
+	assert rc == expected and os.path.islink(str(tmp_path / 'out/d/l')) and os.path.islink(str(tmp_path / 'a/d/l')) and os.path.islink(str(tmp_path / 'b/d')), output
+
+
 # ---- The last look
 
 def _entries(top, folders='ab', number=20):
