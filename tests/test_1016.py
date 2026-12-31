@@ -159,6 +159,16 @@ def test_a_link_to_what_an_exclude_leaves_out_is_still_told(a_run):
 	assert all(os.path.islink(place) for place, in jobs.values())
 
 
+def test_a_name_left_out_that_a_folder_above_the_source_has_sends_no_link_the_slow_way(a_run):
+	# (`-e skip` of a source below a folder `skip`: the full way asks up to what the link and its target share, not above.)
+	_links(a_run / 'skip')
+	for folder in 'ab':
+		(a_run / 'out' / folder).mkdir()
+	jobs = [(str(a_run / 'skip/src' / folder / ('l%02d' % n)), [str(a_run / 'out' / folder / ('l%02d' % n))]) for folder in 'ab' for n in range(40)]
+	assert hpcp._make_links(jobs, hpcp.format_exclude(['skip'])) == []
+	assert all(os.path.islink(place) for _, (place,) in jobs)
+
+
 @pytest.mark.parametrize('order', [('a', 'b'), ('b', 'a')], ids=['ab', 'ba'])
 @pytest.mark.parametrize('how, expected', [([], 162), (['-rme', '-rf'], 212), (['-rm', '-rf'], 212)], ids=['copy', 'rme', 'rm'])
 def test_a_link_where_another_source_has_a_folder_of_links_is_told(tmp_path, order, how, expected):

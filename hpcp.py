@@ -3822,9 +3822,13 @@ def _make_links(jobs, exclude=None):
 		above, name = os.path.split(place)
 		try:
 			st, text = os.lstat(src), os.readlink(src)
-			if exclude and (is_excluded(src, exclude) or not os.path.isabs(text) and _excluded_or_below(os.path.join(os.path.dirname(os.path.abspath(src)), text), exclude)):
-				left.append(job)
-				continue
+			if exclude:
+				beside = os.path.abspath(os.path.dirname(src))
+				target = os.path.normpath(os.path.join(beside, text))
+				# (Not above the folder that they share, as the full way asks: a name left out that a folder above the source has, is not this link's.)
+				if is_excluded(src, exclude) or not os.path.isabs(text) and _excluded_or_below(target, exclude, stop=os.path.commonpath([target, beside])):
+					left.append(job)
+					continue
 			if above != folder:
 				folder, base = above, _door_look(above, src)
 			if base is None:
