@@ -826,3 +826,11 @@ entries go last, in the same commit as the change:
 - Original design was wrong because: `/dev/fd/N` was taken for a private name. On Linux it is one; on a Mac the processes most likely share what stands behind it (the numbers above say so; the system's code was not read).
 - What we did not do: a number of its own for each worker. It ends the race within one run, and not beside another program that uses the same number.
 - Lesson: when a call fails now and then under load, take your program away and repeat the call alone, in one process and in many. An answer from a hundred thousand calls takes a minute, and ends the search in your own code.
+
+## 2026-12-31 What a run has made is no source
+- Changed: `-lt` leaves out of a linked folder what this run has put there, and takes a link to a folder that the run has made for the dead link that it was when the run began (a file there is brought as before: it holds no link).
+- Why we had to change: a link into the folder that holds the destination brought the run's own output again, with its links, and each turn made more of it. 10.14 ended most such runs by asking whether a folder had come whole; 25 of 1,500 small random trees still went on.
+- Original design was wrong because: it read the source when it needed it. A source that holds the destination had been copied without it since 10.09, and what a link leads to was not asked the same.
+- How it is known: the names in each folder where something new comes are noted before it comes, one listing for each. What is there later and was not then is the run's. Files that the run puts into folders that were there before are not told: they hold no links that make new turns.
+- What we did not do: go by a time, which another machine's clock gives; leave out the destination as a whole, which takes along what lay there before the run; stop after some number of turns, which cut trees that end by themselves.
+- Lesson: before a step reads a place that the same run writes, ask what was there before the run, and note it while it can still be seen.

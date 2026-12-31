@@ -479,12 +479,11 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Approved:** 2026-12-28, chief's decision C1756 (not the user's words; it rests on theirs of 2026-12-08). The user did not ask for it. To undo: "another try at -lt in 10.12", or "a dead link left says 0 again".
 
 
-### Links that lead back can make a run with `-lt` go on and on
+### A chain of some 970 links with `-lt` ends in an error
 - **Kind:** deferred.
-- **What the operator sees:** Links that lead back can still make a run go on and on, more rarely than in 10.13: a link into a folder where another one leads to the destination itself (`app/m -> ../out/t` and `out/t/l -> ../new`, `hpcp app/ -d out/new/ -lt`), or two links that go through links to their own folder (`x -> .`). Each turn brings the same folders again, one folder deeper. The first kind ends by itself with 190 or 162 (seconds to minutes with small files; on Python 3.6 `Aborted`), with some hundred copies of what lies beside the destination, or a full disk. The second can double at every other turn (215,000 files and folders after two minutes) and ends only when you stop it, on a full disk too. Stop it with Ctrl-C, delete what was made (the folder in itself, `out/out`), and leave one of the links out by its name (`-e l`), or copy without `-lt`. A chain of more than some 970 links, each found behind the one before, ends as the first kind does.
-- **Why:** hpcp reads a linked folder as it is by then, with what this run has put into it. 10.14 brings no folder again that came whole, which ends most of these runs; a stop for the rest was built in several forms for 10.13, and each left out a part of some tree that comes whole without it, and the next run then ended with 0.
-- **Revisit when:** 10.15, which is to leave out of a linked folder what the run itself has put there, as a source that holds the destination is copied without it.
-
+- **What the operator sees:** Links that `-lt` finds one behind the other, each in the folder that the one before leads to, more than some 970 of them, end the run with 190 or 162 (on Python 3.6 `Aborted`). What came until then is there. Copy the folders that the links lead to as sources too.
+- **Why:** each turn is a call of its own in Python, which allows some 1,000. Links that lead back came there too, or went on and on; since 10.15 they end, as what the run itself has put into a folder is no source.
+- **Revisit when:** somebody has such a chain.
 
 ### Another process's root (`/proc/PID/root`): copies and moves only
 - **Kind:** known limitation.

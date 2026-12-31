@@ -3837,6 +3837,30 @@ def _excluded_on_the_way(link, exclude):
 _POOL_FROM = 64
 _POOL_BYTES = 64 * 1024 * 1024
 
+def _note_names(path, had):
+	"""-lt: before something is made at path or in it, the names in the folder where the first new one comes, into had ({its real path: those names}): what else is there from then on
+	this run has made. Returns the real path of that first one, or None."""
+	first = _first_missing(path)
+	folder = os.path.dirname(first or os.path.join(path, ''))
+	folder = folder if folder in had else os.path.realpath(folder)
+	if folder not in had:
+		with contextlib.suppress(OSError):  # (path is a file, or the folder cannot be read)
+			had[folder] = set(os.listdir(folder))
+	return first and os.path.join(folder, os.path.basename(first))
+
+def _is_new(real, had):
+	"""Whether real, a real path, or a folder on its way was not there when had was noted (_note_names)."""
+	return any(os.path.basename(part) not in had[os.path.dirname(part)] for part in _path_and_parents(real) if os.path.dirname(part) in had)
+
+def _new_below(folder, real, had, coming):
+	"""What is new since had was noted (_note_names) in folder (real: its real path), and what of coming, as a listing of folder spells it. Nothing where real is another place
+	(/proc/PID/root of a container's process: had is of this host)."""
+	if _identity_or_none(real) != _identity_or_none(folder):
+		return []
+	top = os.path.join(real, '')
+	new = {os.path.join(inner, name) for inner in had if os.path.join(inner, '').startswith(top) for name in set(os.listdir(inner)) - had[inner]}
+	return [os.path.join(folder, path[len(top):]) for path in new.union(coming) if path and path.startswith(top)]
+
 def _copy_linked(source, places, exclude, max_workers):
 	"""-lt: copy source, what a link leads to, to places, and return the links in it, as copy_file does: a folder by a pool where that pays, one file without the lines that a
 	listing's copy begins and ends with. All of it is there when this returns: a copy that waited for others would have to be asked for by each later step of the loop."""
@@ -3857,7 +3881,7 @@ def _copy_linked(source, places, exclude, max_workers):
 	return copy_files_parallel_batch([(source, places)], min(max_workers, workers), exclude=exclude, dropped=dropped)[2]
 
 def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_tracked=None,dir_records=None,_placed=None,also=(),_asked=None,
-					 max_workers=1):
+					 max_workers=1,had=None):
 	"""Recreate symLinks ({src link: [dest paths]}; also: such pairs, of links that have a place there already). Returns a (target's destination path, target's source path, link's
 	destination path) triple for each relative link whose target is excluded, and with link tracking (-lt) for each one
 	whose target exists at the source (copied now or already there): -rme keeps those targets, except where the copy
@@ -3869,11 +3893,12 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 	(src/k/a/a -> ../a) is not tried again for each link the attempt finds in it, until Python's recursion limit. And the
 	topmost folder that each made on its way: a link to one, or to a folder in it, finds it there, but not whole. _placed: {the place of a link they made: all of its places}.
 	dir_records (a list, the run's directory records): each tracked target's directories are synced first (_sync_tracked), and
-	their records added for the run's finish; None: not synced. max_workers: for a linked folder (_copy_linked)."""
+	their records added for the run's finish; None: not synced. max_workers: for a linked folder (_copy_linked). had: with -lt, _note_names'."""
 	global RANDOM_DESTINATION_SELECTION, _BAR_DRAWN
 	tracked_targets = set()
 	_tracked = set() if _tracked is None else _tracked
 	_placed = {} if _placed is None else _placed
+	had = {} if had is None else had
 	last, _asked = _asked is None, [] if _asked is None else _asked
 	if not symLinks and not also:
 		return tracked_targets
@@ -3978,7 +4003,8 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 					excluded_target = bool(exclude) and _excluded_or_below(sourceLinkedFile, exclude, stop=os.path.commonpath([sourceLinkedFile, above]),
 						directory=link_tracking and os.path.isdir(sourceLinkedFile) and not os.path.islink(sourceLinkedFile))
 					# Two realpath calls, so only when tracking or an excluded target needs it.
-					through_symlinked_dir = bool(link_tracking or excluded_target) and os.pardir in linkedTargetFile.split(os.sep) and os.path.realpath(sourceLinkedFile) != os.path.realpath(linked)
+					real = os.path.realpath(sourceLinkedFile) if link_tracking or excluded_target else None
+					through_symlinked_dir = real is not None and os.pardir in linkedTargetFile.split(os.sep) and real != os.path.realpath(linked)
 					if not through_symlinked_dir:
 						break
 				keep_target = excluded_target and not through_symlinked_dir
@@ -3996,6 +4022,9 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 					elif not os.path.exists(sourceLinkedFile):
 						# A dangling link is copied as it is: a note, not an error (eprint would record any path with a ':').
 						note = f"File {sourceLinkedFile} which is linked by {src} doesn't exist! \nSkipping copying original file..."
+					elif _is_new(real, had) and os.path.isdir(sourceLinkedFile) and _identity_or_none(real) == _identity_or_none(sourceLinkedFile):
+						# (A folder that this run has made is no source, or one that holds the destination would grow at each turn. The link was dead when the run began.)
+						note = f"{pformat(sourceLinkedFile)}, linked by {pformat(src)}, was not there before this run: not copying it"
 					else:
 						keep_target = True
 						destLinkedFiles = [_leads_to(d, linkedTargetFile) for d in dests]
@@ -4011,11 +4040,12 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 							link = next((n for n, part in enumerate(way) if os.path.islink(part)), len(way))
 							if _tracked.isdisjoint(zip(way[:link or 1], zip(*map(_path_and_parents, destLinkedFiles))) if dest else [key]):
 								_tracked.update([key], filter(None, (_first_missing(os.path.dirname(destLinkedFile)) for destLinkedFile in destLinkedFiles)))
+								left_out = _exclude_roots(exclude, _new_below(sourceLinkedFile, real, had, [_note_names(destLinkedFile, had) for destLinkedFile in destLinkedFiles]))
 								if dir_records is not None:
-									dir_records += _sync_tracked(sourceLinkedFile, destLinkedFiles, exclude)
+									dir_records += _sync_tracked(sourceLinkedFile, destLinkedFiles, left_out)
 								elif not NO_CREATE_DIR and os.path.isdir(sourceLinkedFile) and not os.path.islink(sourceLinkedFile):
-									_make_bare_directories(sourceLinkedFile, destLinkedFiles, exclude)
-								nestedSymLinks.update(((link, tuple(at)), (link, at)) for link, at in _copy_linked(sourceLinkedFile, destLinkedFiles, exclude, max_workers).items())
+									_make_bare_directories(sourceLinkedFile, destLinkedFiles, left_out)
+								nestedSymLinks.update(((link, tuple(at)), (link, at)) for link, at in _copy_linked(sourceLinkedFile, destLinkedFiles, left_out, max_workers).items())
 							dest = next((d for d, destLinkedFile in zip(dests, destLinkedFiles) if os.path.lexists(destLinkedFile)), '')
 					# Only worth saying when the target is not already at a destination (a copy would have been tried).
 					if note and not dest:
@@ -4097,7 +4127,7 @@ Skipping...""")
 	if len(nestedSymLinks) > 0:
 		print(f"\nNested Symbolic Links:   {len(nestedSymLinks)}")
 		tracked_targets |= create_sym_links({},also=nestedSymLinks.values(),exclude=exclude,link_tracking=link_tracking,link_dirs=link_dirs,_tracked=_tracked,
-			dir_records=dir_records,_placed=_placed,_asked=_asked,max_workers=max_workers)
+			dir_records=dir_records,_placed=_placed,_asked=_asked,max_workers=max_workers,had=had)
 	# (Looked at last: a link made since, one of a linked folder too, may have brought it, or a folder have taken the place of a link on the way. One that leads
 	# nowhere at the source either, `old/../x` without old or `x/` of a file, is as it was. A link to a folder needs one: a file there is not it.)
 	dead = [entry for entry in _asked if entry[1] is not None and not any(map(os.path.isdir if os.path.isdir(entry[0]) else os.path.exists, entry[3])) and os.path.exists(entry[0])] if last else []
@@ -19143,6 +19173,10 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 		# makes the rest), looked for before anything is made. Its parent holds the new name, which only that parent's fsync
 		# commits on vfat: _sync_moved_directories fsyncs it and every directory from the top down to the destination.
 		made_tops = [top for top in (_first_missing(dest) for dest in dests if dest and dest != ...) if top] if remove and not dest_image else []
+		had = {}
+		for dest in dests if link_tracking and not no_link_tracking and not dest_image else ():
+			if dest and dest != ...:
+				_note_names(dest, had)
 
 		dests_to_remove = []
 		for dest in dests:
@@ -19292,7 +19326,7 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 			NEW_BESIDE = True  # (all that is copied from here on is what a link leads to)
 			link_targets = create_sym_links(total_sym_links,exclude=copy_exclude,link_tracking=link_tracking and not no_link_tracking,link_dirs=link_dirs,
 				dir_records=None if no_directory_sync or NO_CREATE_DIR else dir_records,
-				also=_links_of_inner_sources(total_sym_links, src_paths, dests, dest_image, dropped, copy_exclude),max_workers=1 if single_thread else max_workers)
+				also=_links_of_inner_sources(total_sym_links, src_paths, dests, dest_image, dropped, copy_exclude),max_workers=1 if single_thread else max_workers,had=had)
 			_check_stop()
 			if not remove:
 				# The move's backstop, at the end of a copy: two sources that landed in one file, where the destination took their
