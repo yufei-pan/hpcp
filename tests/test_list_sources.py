@@ -20,7 +20,7 @@ import unicodedata
 
 import pytest
 
-from conftest import folds_case, held_target, same_name, skip_unless_apart, skip_unless_takes, takes_name
+from conftest import BY_CP, folds_case, held_target, same_name, skip_unless_apart, skip_unless_takes, takes_name
 
 # The test's own names need a UTF-8 filesystem encoding to be made (Python 3.6 with LANG unset has ASCII); hpcp's side of
 # such a locale is test_landings' test_a_non_ascii_name_copies_with_lang_unset.
@@ -43,7 +43,7 @@ def run(args, cwd, stdin=b'', env=None):
 	"""The CLI, stdin given as bytes (never a tty): (return code, stdout + stderr as bytes)."""
 	full_env = dict(os.environ, **(env or {}))
 	# Its own session: no controlling terminal, wherever the tests run, so a prompt cannot reach a person's.
-	task = subprocess.run([sys.executable, HPCP] + args, input=stdin, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+	task = subprocess.run([sys.executable, BY_CP if 'CP_PATH' in full_env else HPCP] + args, input=stdin, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
 		cwd=str(cwd), env=full_env, timeout=600, start_new_session=True)
 	return task.returncode, task.stdout
 
@@ -3286,6 +3286,7 @@ def _cp_writing_a_part(hpcp_mod, monkeypatch, fails):
 	monkeypatch.setattr(hpcp_mod, 'run_command_in_multicmd_with_path_check', cp)
 
 
+@pytest.mark.usefixtures('by_cp')
 def test_a_cp_that_wrote_nothing_leaves_the_destination_alone(tmp_path, hpcp_mod, reset_hpcp_globals, monkeypatch):
 	write(tmp_path / 'a/x', 'new and longer')
 	write(tmp_path / 'out/x', 'good')
@@ -3298,6 +3299,7 @@ def test_a_cp_that_wrote_nothing_leaves_the_destination_alone(tmp_path, hpcp_mod
 
 @pytest.mark.parametrize('route', ['default', 'write-beside'])
 @pytest.mark.parametrize('there', [None, 'old content'], ids=['new', 'over-a-file'])
+@pytest.mark.usefixtures('by_cp')
 def test_a_part_of_a_copy_goes_before_the_next_destination(tmp_path, hpcp_mod, reset_hpcp_globals, monkeypatch, there, route):
 	write(tmp_path / 'a/x', 'the whole file')
 	first, second = str(tmp_path / 'one/x'), str(tmp_path / 'two/x')
@@ -3314,6 +3316,7 @@ def test_a_part_of_a_copy_goes_before_the_next_destination(tmp_path, hpcp_mod, r
 	assert not [name for name in os.listdir(str(tmp_path / 'one')) if name.startswith('.hpcp_tmp_')] if there else True
 
 
+@pytest.mark.usefixtures('by_cp')
 def test_a_part_of_a_copy_goes_when_no_destination_takes_it(tmp_path, hpcp_mod, reset_hpcp_globals, monkeypatch):
 	write(tmp_path / 'a/x', 'the whole file')
 	first, second = str(tmp_path / 'one/x'), str(tmp_path / 'two/x')
@@ -3333,6 +3336,7 @@ def test_a_link_loop_at_a_landing_ends_without_a_traceback(tmp_path, flags):
 	assert (tmp_path / 'a/x').read_text() == 'A'
 
 
+@pytest.mark.usefixtures('by_cp')
 def test_a_cp_that_fails_says_so_in_lines_and_shows_no_traceback(tmp_path, hpcp_mod, reset_hpcp_globals, monkeypatch, capsys):
 	write(tmp_path / 'a/x', 'A')
 	def cp(*args, **kwargs):
@@ -3615,6 +3619,7 @@ def test_a_content_only_fifo_with_a_waiting_writer_is_not_disturbed(tmp_path):
 
 @pytest.mark.parametrize('content_only, kind, flags', [(True, 'file', '-f'), (True, 'fifo', '-af'), (False, 'file', '-af'), (False, 'fifo', '-af')],
 	ids=['co-file', 'co-fifo', 'plain-file', 'plain-fifo'])
+@pytest.mark.usefixtures('by_cp')
 def test_only_a_regular_file_goes_through_cp_f_on_every_attempt(tmp_path, hpcp_mod, reset_hpcp_globals, monkeypatch, content_only, kind, flags):
 	os.makedirs(tmp_path / 'a')
 	if kind == 'fifo':
@@ -4096,6 +4101,7 @@ def _link_at_the_landing(tmp_path):
 	return str(tmp_path / 'a/x'), str(tmp_path / 'out/x')
 
 
+@pytest.mark.usefixtures('by_cp')
 def test_a_part_through_a_link_keeps_the_link_for_the_retry(tmp_path, hpcp_mod, reset_hpcp_globals, monkeypatch):
 	# It used to take the link away, and the retry then left a whole file beside a target cut short, reported as success.
 	source, landing = _link_at_the_landing(tmp_path)
@@ -4104,6 +4110,7 @@ def test_a_part_through_a_link_keeps_the_link_for_the_retry(tmp_path, hpcp_mod, 
 	assert os.path.islink(landing) and (tmp_path / 't/f').read_text() == 'the whole file'
 
 
+@pytest.mark.usefixtures('by_cp')
 def test_a_write_that_keeps_failing_through_a_link_keeps_the_link(tmp_path, hpcp_mod, reset_hpcp_globals, monkeypatch):
 	source, landing = _link_at_the_landing(tmp_path)
 	_cp_through_a_link(hpcp_mod, monkeypatch, 100)

@@ -17,6 +17,7 @@ import uuid
 import pytest
 
 import hpcp
+from conftest import BY_CP
 
 HPCP = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'hpcp.py')
 posix_only = pytest.mark.skipif(os.name != 'posix', reason='POSIX modes and times')
@@ -117,7 +118,7 @@ def test_a_stopped_copy_leaves_restrictive_directories_open_to_their_owner_until
 	slow.chmod(0o755)
 	os.chmod(str(src / 'ro'), 0o555)
 	try:
-		task = subprocess.Popen([sys.executable, HPCP, 'src/', '-d', 'out/', '-s'], cwd=str(tmp_path), stdin=subprocess.DEVNULL,
+		task = subprocess.Popen([sys.executable, BY_CP, 'src/', '-d', 'out/', '-s'], cwd=str(tmp_path), stdin=subprocess.DEVNULL,
 			stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=dict(os.environ, CP_PATH=str(slow)), start_new_session=True)
 		try:
 			deadline = time.monotonic() + 60

@@ -349,6 +349,7 @@ def _co_rewrite(tmp_path, monkeypatch, mode, route):
 	os.chmod(os.path.join(out, 'x'), mode)
 	monkeypatch.setattr(hpcp, 'CONTENT_ONLY', True)
 	monkeypatch.setattr(hpcp, 'WRITE_BESIDE', route == '-wb')
+	monkeypatch.setattr(hpcp, '_PLAIN_BYTES', -1)  # (a cp has to be started, for its stand-in to run)
 	real = hpcp.run_command_in_multicmd_with_path_check
 
 	def cp_then_put_back(command, *args, **kwargs):

@@ -17,7 +17,7 @@ import time
 
 import pytest
 
-from conftest import fd_path, held_target, skip_unless_apart, takes_name
+from conftest import BY_CP, fd_path, held_target, skip_unless_apart, takes_name
 
 HPCP = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'hpcp.py')
 
@@ -48,7 +48,7 @@ def run(args, cwd, stdin=b'', env=None, timeout=120, unset=()):
 	"""The CLI in a session of its own: (return code, stdout and stderr as bytes); ('timeout', output) when it hung. A cp
 	that hangs (on a FIFO, in 9.84) holds the pipe in a process group of its own: the run's group is killed, and the output is
 	read only as far as is there."""
-	task = subprocess.Popen([sys.executable, HPCP] + args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+	task = subprocess.Popen([sys.executable, BY_CP if 'CP_PATH' in (env or {}) else HPCP] + args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
 		cwd=str(cwd), env={k: v for k, v in dict(os.environ, **(env or {})).items() if k not in unset}, start_new_session=True)
 	try:
 		output = task.communicate(stdin, timeout=timeout)[0]
@@ -116,6 +116,7 @@ def _source_fails_on_read(hpcp_mod, monkeypatch):
 @posix_only
 @pytest.mark.parametrize('mode', ['default', 'rbw', 'wb'])
 @pytest.mark.parametrize('content_only', [False, True], ids=['plain', 'content-only'])
+@pytest.mark.usefixtures('by_cp')
 def test_a_source_that_fails_on_read_during_a_rewrite(tmp_path, hpcp_mod, reset_hpcp_globals, monkeypatch, content_only, mode):
 	# Default: written in place as in 9.84, so the old copy, truncated first, goes with the torn file (the approved known
 	# limitation), 190, the source kept. -rbw reads the source first and keeps the old copy and its inode; -wb writes beside
@@ -216,6 +217,7 @@ def test_a_growing_rewrite_in_a_directory_that_takes_no_new_name(tmp_path, flags
 @posix_only
 @pytest.mark.skipif(not hasattr(os, 'link'), reason='hard links')
 @pytest.mark.parametrize('content_only', [False, True], ids=['plain', 'content-only'])
+@pytest.mark.usefixtures('by_cp')
 def test_a_landing_with_other_names_is_never_written_in_place(tmp_path, hpcp_mod, reset_hpcp_globals, monkeypatch, content_only):
 	# A write in place would change every name of it: it goes beside, and the other names keep the old content. Beside
 	# failed: both names keep the old content, 190, and the message says why it went beside.
@@ -247,6 +249,7 @@ def test_a_landing_with_other_names_is_never_written_in_place(tmp_path, hpcp_mod
 
 
 @posix_only
+@pytest.mark.usefixtures('by_cp')
 def test_a_refused_rename_on_the_beside_route_keeps_the_old_copy(tmp_path, hpcp_mod, reset_hpcp_globals, monkeypatch):
 	# -wb: the temporary file was whole and the rename was refused (a sticky directory, a bind-mounted file): no write in
 	# place follows (9.85 wrote it in place at once), 190, the old copy kept, nothing left beside it.
@@ -346,6 +349,7 @@ def test_a_rewrite_keeps_the_inode(tmp_path, size, flags):
 @posix_only
 @pytest.mark.skipif(not sys.platform.startswith('linux'), reason='cp gets the held file through /proc only on Linux')
 @pytest.mark.parametrize('content_only', [False, True], ids=['plain', 'content-only'])
+@pytest.mark.usefixtures('by_cp')
 def test_a_link_swapped_in_after_the_open_is_not_written_through(tmp_path, hpcp_mod, reset_hpcp_globals, monkeypatch, content_only):
 	# The race the landing had: between hpcp's look and cp's open, the name is renamed away and a link to another file put
 	# there. cp writes the file hpcp holds open, not the name: the link's target is untouched.
@@ -382,6 +386,7 @@ def test_write_beside_gives_a_new_inode_and_leaves_no_temporary_file(tmp_path):
 @posix_only
 @pytest.mark.skipif(not hasattr(os, 'link'), reason='hard links')
 @pytest.mark.parametrize('case', ['in-place', 'first-copy', 'other-names', 'write-beside'])
+@pytest.mark.usefixtures('by_cp')
 def test_read_before_write_reads_before_cp_only_on_the_in_place_route(tmp_path, hpcp_mod, reset_hpcp_globals, monkeypatch, case):
 	# -rbw guards only a write into an old copy: a first copy has none, and the beside route writes a new file.
 	write(tmp_path / 'a/x', 'new content')
@@ -1325,7 +1330,7 @@ def _logged_run(tmp_path, args, to_file=True, pause=None):
 	if not to_file:
 		return run(args, tmp_path, env=env)
 	with open(str(log), 'ab') as out:
-		task = subprocess.run([sys.executable, HPCP] + args, cwd=str(tmp_path), stdin=subprocess.DEVNULL, stdout=out,
+		task = subprocess.run([sys.executable, BY_CP] + args, cwd=str(tmp_path), stdin=subprocess.DEVNULL, stdout=out,
 			stderr=subprocess.STDOUT, env=env, timeout=120)
 	return task.returncode, log.read_bytes()
 
@@ -1693,7 +1698,7 @@ def _slow_run(tmp_path, args, preexec=None, script=_SLOW_CP, env=None):
 		write(tmp_path / 'src' / name, 'new ' + name)
 		write(tmp_path / 'out' / name, 'old ' + name)
 	env = dict(os.environ, CP_PATH=str(cp), MARKS=str(marks), GO=str(tmp_path / 'go'), PYTHON=sys.executable, **(env or {}))
-	task = subprocess.Popen([sys.executable, HPCP, 'src/', '-d', 'out/'] + args, cwd=str(tmp_path), env=env,
+	task = subprocess.Popen([sys.executable, BY_CP, 'src/', '-d', 'out/'] + args, cwd=str(tmp_path), env=env,
 		stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True, preexec_fn=preexec)
 	return task, marks
 
@@ -2072,6 +2077,8 @@ if __name__ == '__main__':
 def _wrapped(tmp_path, args, inject='', before='pass', env=None, cwd=None):
 	"""hpcp.main() through a wrapper script whose top level runs inject; in a session of its own."""
 	script = tmp_path / 'wrap.py'
+	if 'CP_PATH' in (env or {}):
+		inject = 'hpcp._PLAIN_BYTES = -1\n' + inject
 	script.write_text(_WRAP % {'root': os.path.dirname(HPCP), 'inject': inject, 'before': before, 'hpcp': HPCP})
 	return subprocess.Popen([sys.executable, str(script)] + args, cwd=str(cwd or tmp_path), env=dict(os.environ, **(env or {})),
 		stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
@@ -3482,6 +3489,7 @@ def test_a_named_landing_that_turns_into_a_fifo_after_the_look_is_never_written_
 @posix_only
 @pytest.mark.skipif(not sys.platform.startswith('linux'), reason='O_PATH and /proc/self/fd')
 @pytest.mark.parametrize('swap', ['link', 'hard link'])
+@pytest.mark.usefixtures('by_cp')
 def test_content_only_carries_nothing_through_what_is_put_at_the_temporary_name(tmp_path, hpcp_mod, reset_hpcp_globals, monkeypatch, swap):
 	# -co -wb: once cp has written the temporary file, a user who can write the directory puts a link (or another file's
 	# second name) there. 9.86's carry-over refused it; 9.87's goes through the file hpcp made and holds, and the rename finds

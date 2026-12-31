@@ -786,3 +786,43 @@ entries go last, in the same commit as the change:
 - Why we had to change: while a file waits, the loop goes on. It makes links, puts folders in the place of links and copies other files, and what it does can lead the waiting file's source or place elsewhere. So each step had to ask first whether it meets one that waits. Five readings in a row each found a step that did not ask: a file with another file's content, a good file written over in an ordinary release tree, each with exit code 0. Each cure was one more question, and the next reading found the next step.
 - Original design was wrong because: it took "one after the other" for the cause of the slowness. The cause was the start of a `cp` for each file, some 0.7 ms of the 0.85 that a file took. Without it each file in its turn is faster than the pool was.
 - Lesson: before work is put off to be done together, measure what one turn costs and take that away first. Where work has to wait, let nothing that it reads or writes change until it is done, or do it at once: a list of what has to be asked meanwhile is never whole.
+
+## 2026-12-30 What this run has made is not what was there
+- Changed: with several `-d` of which one lies in another, a link that one source of the run has put at a place stays there when another source that holds the same link comes to it.
+- Why we had to change: `hpcp app/ app -d out/ -d out/app/` ended with 0 and lacked `out/app/l`. Each source made the link in its turn, and the second one, whose other place that is, took it away as an old copy.
+- Original design was wrong because: a link goes where its target is by now, so its copies from earlier runs are removed first. Which run a copy came from was not asked; with one source for each place it never mattered.
+- Lesson: a step that clears a place before it fills one asks whether this same run filled it. Where two sources can have one place, test them together, with both orders.
+
+## 2026-12-30 A second way in passes the same gate
+- Changed: a folder that a link leads to (`-lt`) goes through the check for names that the destination takes for one, as a source does: the second name is not copied, `Destination clash`, 213.
+- Why we had to change: of `Foo` and `foo` in such a folder one was left on a volume that folds case, whole, with exit code 0 and no word.
+- Original design was wrong because: the check stands before the copy of the sources, and what links lead to is known only after it. It came to the copy loop by its own way, and nobody asked what the first way had asked.
+- Lesson: where a second step feeds a loop, list what the first step asks before it does, and ask the same by the same function.
+
+## 2026-12-30 Whole and half are two lists
+- Changed: `-lt` brings no folder or file again that came with a folder above it, brought whole to the same place. Most runs that never ended, end.
+- Why we had to change: a link to the folder that holds the destination brings a copy of it, which holds that link again. The copy lay in a folder that the run had made on its way, so it counted as half and was copied again, one folder deeper each time, until Python, the disk or the operator gave up.
+- Original design was wrong because: a folder made on the way to one file has to be told from one that is whole, and only the first kind was asked for. That a whole folder can lie in a half one was not seen.
+- What we did not do: a stop after so many turns. It was built in several forms for 10.13, and each cut a tree that ends by itself.
+- Lesson: a mark for what is not done yet needs an end: the step that does it, or the question whether it has been done. And look for the state that makes a loop go on before you count its turns.
+
+## 2026-12-30 One thing, asked by its place and not by its spelling
+- Changed: what a list names in the destination of a comparison gets the name that it has there, so it is not shown as deleted, whether the list says `./f` from within, `out/f` from above or the full path.
+- Why we had to change: the copy passes over all of these alike, and the comparison said `D` for two of the three.
+- Original design was wrong because: it asked whether the entry lands on itself. That is so for a list made in the destination alone, the case that was reported; the others land elsewhere and are passed over for where they lie.
+- What it costs: `find . -type f | hpcp -d out/ -cfl` names the copies in `out` too, so an old copy there whose source is gone is no longer shown. The list says it is there on purpose.
+- Lesson: when a report follows an action, ask the same question as the action, by its own function if it can be, and try each spelling of one path in the test.
+
+## 2026-12-30 What a retry mends is still worth a word
+- Changed: a file that could not be written to one of several destinations and went to another one gives a `Note:`, once a run for each destination that did not take it. The exit code stays 0.
+- Why we had to change: such a file lay in the later destination though the first had room, and nothing said why but `-v`. On one test machine it happened a few times in a hundred runs, with 10.12 and 10.13, and the output held no cause.
+- Original design was wrong because: a retry that succeeds resolved the failed attempts, and its errors were dropped with them. That is right for the exit code. For the operator a disk that cannot be written is news, also when another one took the file.
+- Lesson: when a second way succeeds, count it as a success and say what the first way met, once.
+
+## 2026-12-30 A name that many processes share can be a race of the system
+- Changed: on a Mac a `cp` that says "Bad file descriptor" of the file that hpcp holds for it is asked once more, before the file goes to another destination.
+- Why we had to change: with several `-d` and a pool about one file in a thousand went to a later destination, with exit code 0. A test of random trees failed by it now and then.
+- What it is: 127 of 99,637 `cp` that four processes ran side by side, each with its own open file as `/dev/fd/40`, ended so; none of 93,744 when each process had a number of its own, none of 91,876 by the path, none of 31,799 one after the other. No hpcp took part. Plain opens of `/dev/fd/40` in six processes, over a million, never failed.
+- Original design was wrong because: `/dev/fd/N` was taken for a private name. On Linux it is one; on a Mac the processes most likely share what stands behind it (the numbers above say so; the system's code was not read).
+- What we did not do: a number of its own for each worker. It ends the race within one run, and not beside another program that uses the same number.
+- Lesson: when a call fails now and then under load, take your program away and repeat the call alone, in one process and in many. An answer from a hundred thousand calls takes a minute, and ends the search in your own code.

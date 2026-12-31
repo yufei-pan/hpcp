@@ -148,6 +148,7 @@ def test_an_identical_landing_is_given_what_the_file_looked_at_has(tmp_path, cop
 
 @linux_only
 @pytest.mark.parametrize('case', ['first-copy', 'rewrite', 'identical', 'settled', 'once-cp-runs'])
+@pytest.mark.usefixtures('by_cp')
 def test_a_source_that_another_client_replaced_is_looked_at_again(tmp_path, copy, monkeypatch, case):
 	# On NFS a file renamed over by another client is the old one to every look for as long as the lookup is cached; its open
 	# is what meets ESTALE.
@@ -228,6 +229,7 @@ def test_content_only_by_name_never_follows_a_link_at_the_source(tmp_path, copy,
 
 
 @linux_only
+@pytest.mark.usefixtures('by_cp')
 def test_an_error_names_the_source_by_its_path(tmp_path, copy, monkeypatch):
 	# cp gets the source by a descriptor; what hpcp says of a failure names the file.
 	_route()
@@ -585,6 +587,7 @@ def test_a_folder_that_refuses_root_a_file_says_nothing_of_the_next(tmp_path, no
 	assert read(landing) == b'new' and os.stat(landing).st_ino == inode and not hpcp.ERRORS, hpcp.ERRORS
 
 
+@pytest.mark.usefixtures('by_cp')
 def test_a_file_that_an_attempt_has_written_is_not_said_to_be_as_it_was(tmp_path, no_owners, copy, monkeypatch):
 	# Its source's owner has it already, so cp -a tries first, as everywhere; and in a folder that is shut to root there nothing takes its place.
 	if os.getuid() == 0:
@@ -770,6 +773,7 @@ def test_a_root_rerun_takes_back_copies_that_were_given_away(tmp_path):
 # ---- -co beside: the new file is as private as the old one while it is written
 
 @posix_only
+@pytest.mark.usefixtures('by_cp')
 def test_a_content_only_rewrite_beside_starts_private(tmp_path, copy, monkeypatch):
 	monkeypatch.setattr(hpcp, 'CONTENT_ONLY', True)
 	monkeypatch.setattr(hpcp, 'WRITE_BESIDE', True)

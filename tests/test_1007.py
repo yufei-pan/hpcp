@@ -119,6 +119,7 @@ def recorded_cps(monkeypatch):
 
 
 @pytest.mark.parametrize('sparse', [False, True])
+@pytest.mark.usefixtures('by_cp')
 def test_the_flag_goes_to_every_cp_or_to_none(tmp_path, reset_hpcp_globals, monkeypatch, sparse):
 	commands = recorded_cps(monkeypatch)
 	monkeypatch.setattr(hpcp, 'cp_supports_sparse', lambda: True)
@@ -131,6 +132,7 @@ def test_the_flag_goes_to_every_cp_or_to_none(tmp_path, reset_hpcp_globals, monk
 
 
 @pytest.mark.parametrize('gnu', [True, False], ids=['GNU', 'BSD'])
+@pytest.mark.usefixtures('by_cp')
 def test_a_source_that_takes_less_room_than_its_size_is_copied_with_holes(tmp_path, reset_hpcp_globals, monkeypatch, gnu):
 	'''Its filesystem may not show where its holes are, and cp would write them whole. A file that takes all its size, as a swap file
 	or one with room reserved for it does, is copied as it is; so is every file with a cp that knows no such option.'''
@@ -186,6 +188,7 @@ def test_a_hole_after_a_long_run_of_data_stays_a_hole(tmp_path, elsewhere):
 	assert blocks(tmp_path / 'out' / 'long') < 3 * _MIB, output
 
 
+@pytest.mark.usefixtures('by_cp')
 def test_a_cp_that_makes_no_holes_is_said_and_copies(tmp_path, reset_hpcp_globals, monkeypatch, capsys):
 	commands = recorded_cps(monkeypatch)
 	monkeypatch.setattr(hpcp, 'cp_supports_sparse', lambda: False)

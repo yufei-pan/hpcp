@@ -55,6 +55,7 @@ def fresh(monkeypatch, reset_hpcp_globals):
 	monkeypatch.setattr(hpcp, '_SPARSE', [None, False])
 	monkeypatch.setattr(hpcp, '_HELD', [None, None])
 	monkeypatch.setattr(hpcp, '_HELD_GIVEN', None)
+	monkeypatch.setattr(hpcp, '_PLAIN_BYTES', -1)  # (these are of what cp does, with small files)
 	hpcp.check_path.cache_clear()
 	yield hpcp
 	hpcp.check_path.cache_clear()
@@ -600,6 +601,7 @@ _SWAP_AFTER_OPEN = '''
 import json, os, sys
 sys.path.insert(0, sys.argv[1])
 import hpcp
+hpcp._PLAIN_BYTES = -1  # (a cp has to be started, for what stands in its way to run)
 work = sys.argv[2]
 landing, victim = work + '/out/x', work + '/victim'
 inode = os.lstat(landing).st_ino
