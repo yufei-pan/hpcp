@@ -21,7 +21,7 @@ hpcp.bat available on github: simple old tk based GUI intended for basic windows
 
 Scripts need no change. Errors about links come after the links that could be made, and the bar of the links is drawn ten times a second at the most, not for each.
 
-**On Linux, links take about a fifth of the time, and a rerun over files a third to two thirds less:**
+**On Linux, links take a fifth to a third of the time, and a rerun over files a quarter to two thirds less:**
 
 | 100,000, `-j 8`, 32 cores under load, the best of 3 | 10.15 | 10.16 | `cp -a` | `rsync -a` |
 |---|---|---|---|---|
