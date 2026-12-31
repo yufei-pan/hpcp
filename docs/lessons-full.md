@@ -841,3 +841,9 @@ entries go last, in the same commit as the change:
 - Original design was wrong because: the question was put into the step that copies, which a rerun does not reach.
 - What it costs: one look at a name for each linked folder, and its listing only where the volume folds case. A folder behind a link of a linked folder is not asked for: a rerun does not go there.
 - Lesson: for each error of a run, run the same command again and compare the two exit codes.
+
+## 2026-12-31 Take the shared thing away before you try again
+- Changed: on a Mac each worker hands `cp` the file that hpcp holds by a number that comes from its pid, not by the one that all workers have alike.
+- Why we had to change: 10.14 asked `cp` once more. With Python 3.9 `cp` lost the file in about one of a hundred copies there, so one more try left some two files in ten thousand at a later destination.
+- Original design was wrong because: 10.14's measurement had shown the condition (127 of 99,637 with one number in four processes, none of 93,744 with a number each), and the retry was taken since it also helps beside other programs. The two do different things, and only one ends the cause within a run.
+- Lesson: when a measurement shows under what condition something fails, remove the condition first. A retry is for the part that is not yours.

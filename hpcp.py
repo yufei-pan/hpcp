@@ -6563,7 +6563,8 @@ def _held_route():
 # macOS's cp cuts off what it writes over only behind bytes that it has copied: from an empty source the old content stayed, with the source's time, exit code 0.
 _CP_LEAVES_OLD_OF_EMPTY = sys.platform == 'darwin'
 # Where several processes open one /dev/fd/N at once, each its own, a Mac says now and then "Bad file descriptor" of one that is open: 127 of 99,637 cps that four processes ran
-# side by side with one number for all, none of 93,744 with a number each (macOS 26, no hpcp). The numbers of a pool's workers are alike.
+# side by side with one number for all, none of 93,744 with a number each (macOS 26, no hpcp). The numbers of a pool's workers are alike, so cp gets the file by one that comes
+# from the worker's pid (_cp_held); 4,096 of them, as hpcp may have 10,240 files open there.
 _CP_LOSES_HELD = sys.platform == 'darwin'
 
 def _is_empty_source(src):
@@ -6614,16 +6615,22 @@ def _cp_held(command, src_path, target, fd, fst, space, through_link, new=False,
 		# it the source's names that belong to the content, through fd
 		command = [command[0], command[1] + 'X'] + command[2:]
 	command, src_fds = _cp_source(command, src_path, src_fd)
+	own = fd
+	if _CP_LOSES_HELD and held is not None:
+		with contextlib.suppress(OSError):  # (fewer may be open here: by fd's own number)
+			import fcntl
+			own = fcntl.fcntl(fd, fcntl.F_DUPFD_CLOEXEC, 64 + os.getpid() % 4096)
+			held = given = _HELD_NAME % own
 	try:
 		# (Not where room is short, which is cp's to try; and only where cp empties fd before it writes, should it have to do it after all.)
 		copied = src_fds and space is None and route == 'c' and _copied_here(command, src_fd, fd, fst, base, new)
 		for again in () if copied else (_CP_LOSES_HELD and held is not None, False):
 			try:
 				run_command_in_multicmd_with_path_check(command + [given], quiet=True, strict=True,
-					pass_fds=((fd,) if held else _io_fds(base, given, target)) + src_fds)
+					pass_fds=((own,) if held else _io_fds(base, given, target)) + src_fds)
 				break
 			except RuntimeError as e:
-				# (Asked once more, before the file goes to another destination.)
+				# (Asked once more, before the file goes to another destination: another program there can use the same number.)
 				if not (again and str(e).endswith(os.strerror(errno.EBADF))):
 					raise
 				ERRORS.pop()
@@ -6642,6 +6649,9 @@ def _cp_held(command, src_path, target, fd, fst, space, through_link, new=False,
 					and (named.st_dev, named.st_ino) == (fst.st_dev, fst.st_ino)):
 				os.unlink(*_at(base, name), **_fd_of(base))
 		_cp_failed(e, given, target, src_path, src_fds)
+	finally:
+		if own != fd:
+			os.close(own)
 	if CONTENT_ONLY and not new and hasattr(os, 'geteuid') and fst.st_uid == os.geteuid() != 0:
 		# The set-ID bits a write by its owner clears (_write_clears) go, as a plain write leaves them: macOS's cp (copyfile's
 		# data copy) puts back the mode it found once its writes have cleared them. Only an owner can have had them put back.

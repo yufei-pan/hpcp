@@ -25,6 +25,7 @@ Check your scripts:
 
 Also mended:
 - **`-lt` ends where links lead back,** in every tree tried, also those where 10.14 went on until the disk was full or you stopped it.
+- **On a Mac, with several `-d` and more than one worker,** a file no longer goes to a later destination now and then though the first has room (with Python 3.9 some two in ten thousand still did, with the `Note:`): each worker hands `cp` its open file by a number of its own.
 
 ## Upgrading to 10.14 from 10.13
 

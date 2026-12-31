@@ -11,7 +11,7 @@ from conftest import same_name, skip_unless_apart
 from test_1006_names import names
 from test_1010x import _linked
 from test_1013 import _pooled
-from test_landings import run
+from test_landings import run, write
 
 pytestmark = pytest.mark.skipif(os.name != 'posix', reason='POSIX')
 
@@ -105,3 +105,36 @@ def test_on_a_volume_that_folds_case_each_run_says_the_clash(tmp_path):
 			assert rc == 213 and names(tmp_path / 'volume/out') == ['app/all', 'sw/Foo'], output[-2000:]
 	finally:
 		subprocess.run(['umount', str(tmp_path / 'volume')])
+
+
+# ---- On a Mac: cp gets the file that hpcp holds by a number that no other worker uses
+
+@pytest.mark.parametrize('there', [False, True], ids=['new', 'rewritten'])
+@pytest.mark.usefixtures('by_cp')
+def test_a_worker_hands_cp_its_file_by_a_number_of_its_own(tmp_path, hpcp_mod, reset_hpcp_globals, monkeypatch, there):
+	# (With one number in all workers a Mac's cp says now and then that an open file is none: the file went to a later destination, exit code 0.)
+	monkeypatch.chdir(tmp_path)
+	_linked(tmp_path, [], ['app/f', 'app/g', 'out/old'] + ['out/f'] * there)
+	write(tmp_path / 'app/f', 'new content')
+	if hpcp_mod._held_route() is None:
+		pytest.skip('cp writes no file that hpcp holds here')
+	ask, asked, before = hpcp_mod.run_command_in_multicmd_with_path_check, [], set(os.listdir('/dev/fd'))
+	def noted(command, **how):
+		if os.path.basename(command[0]) == 'cp':
+			asked.append((command[-1], how['pass_fds'][0]))
+		return ask(command, **how)
+	monkeypatch.setattr(hpcp_mod, 'run_command_in_multicmd_with_path_check', noted)
+	monkeypatch.setattr(hpcp_mod, '_CP_LOSES_HELD', True)
+	assert hpcp_mod.hpcp(['app/'], ['out/'], single_thread=True) == 0, hpcp_mod.ERRORS
+	least = 64 + os.getpid() % 4096
+	assert [number for _, number in asked] == [least] * 2 and [name for name, _ in asked] == [hpcp_mod._HELD_NAME % least] * 2
+	assert (tmp_path / 'out/f').read_text() == 'new content' and str(least) not in set(os.listdir('/dev/fd')) - before
+	resource = pytest.importorskip('resource')  # (and where so many may not be open, by the one that it has)
+	limits = resource.getrlimit(resource.RLIMIT_NOFILE)
+	(tmp_path / 'out/f').unlink()
+	try:
+		resource.setrlimit(resource.RLIMIT_NOFILE, (64, limits[1]))
+		assert hpcp_mod.hpcp(['app/f'], ['out/'], single_thread=True) == 0, hpcp_mod.ERRORS
+	finally:
+		resource.setrlimit(resource.RLIMIT_NOFILE, limits)
+	assert (tmp_path / 'out/f').read_text() == 'new content' and asked[-1][1] < 64
