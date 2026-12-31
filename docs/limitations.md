@@ -500,3 +500,9 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **Why:** a list is checked against what the source holds, and a link with a slash behind it holds what its folder does. A refusal was built for 10.12 and taken out: it stopped cleans behind a link that a colleague or a deploy account had made.
 - **Revisit when:** somebody is hit by it.
 - **Approved:** 2026-12-29, chief's decision C1781 (not the user's words). The user did not ask for it. Undo: "the refusal as built, for root's runs alone".
+
+### A rerun from Lustre to Lustre, or between servers with an xattr of their own, does not gain from 10.16
+- **Kind:** deferred.
+- **What the operator sees:** where each file of both sides has a name of its server's own with a value of its own (Lustre's `lustre.lov`), a rerun takes as long as in 10.15. It is right; it is only not faster. Copies from such a server to another kind of filesystem, or the other way, gain.
+- **Why:** the full way gives a copy every name its source has, `lustre.*` too, so the quick look must ask the same. To leave the server's own names out of both changes what `copy_file` gives, and needs a Lustre to try it on.
+- **Revisit when:** a Lustre to try it on is at hand (10.17).
