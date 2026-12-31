@@ -11,7 +11,7 @@ State at 2026-12-30: v10.14 is the latest release; cas-toolbox 2026.53.2 pins 10
 
 ## Open work
 
-### hpcp 10.15 (after 10.14, released 2026-12-30; not started; the rows of 10.14 as they stood: docs/progress/hpcp-1014-log.md)
+### hpcp 10.15 (after 10.14, released 2026-12-30; being built since 2026-12-30 on feat/1015; the rows of 10.14 as they stood: docs/progress/hpcp-1014-log.md)
 - **Links that lead back, with `-lt`:** what 10.14 left (39 of 176 small endless trees still go on and on; the deferred entry "Links that lead back can make a run with `-lt` go on and on"): leave out of a linked folder what the run itself has put there, as a source that holds the destination is copied without it. State: not started. From: the final review of 10.13, 2026-12-29, not asked.
 - **On a Mac a program that runs while hpcp writes it again in place (`-co`)** can be killed by the system (once in a whole suite, not alone): see whether hpcp should write it beside and rename there. State: not started. From: the gate of 10.12, 2026-12-29, not asked.
 - **On a Mac with Python 3.9 some two files in ten thousand still go to a later `-d`** though the first has room (0 with 3.11): its `cp` loses an open file more often there than one more try mends. State: not started. From: the runs of 10.14, 2026-12-30, not asked.
