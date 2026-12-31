@@ -59,6 +59,28 @@ def test_a_link_to_a_folder_that_the_run_has_made_is_as_dead_as_it_was(tmp_path)
 	assert b"linked by '%s', was not there before this run" % os.fsencode(str(tmp_path / 'app/l')) in output, output[-2000:]
 
 
+# ---- -lt: links that go through links to their own folder
+
+_ROUND = {  # (links, files, what is below out then)
+	'one': ([('s/x', '.'), ('s/a/l', '../x/b'), ('s/b/m', '../x/a')], ['s/a/f', 's/b/g'], ['a/f', 'a/l', 'x/a/f', 'x/a/l', 'x/b/g', 'x/b/m', 'x/x']),
+	# (two names for each folder at every turn: 2, 4, 8 ... copies)
+	'two': ([('s/x', '.'), ('s/y', '.'), ('s/a/l', '../x/b'), ('s/b/m', '../x/a'), ('s/b/n', '../y/a')], ['s/a/f', 's/b/g'],
+		['a/f', 'a/l', 'x/a/f', 'x/a/l', 'x/b/g', 'x/b/m', 'x/b/n', 'x/x', 'x/y/a/f', 'x/y/a/l', 'x/y/b/g', 'x/y/b/m', 'x/y/b/n', 'x/y/x', 'x/y/y']),
+	'above': ([('s/c/up', '..'), ('s/a/l', '../c/up/b'), ('s/b/m', '../c/up/a'), ('s/b/n', '../c')], ['s/a/f', 's/b/g', 's/c/h'],
+		['a/f', 'a/l', 'c/up/a/f', 'c/up/a/l', 'c/up/b/g', 'c/up/b/m', 'c/up/b/n', 'c/up/c/h', 'c/up/c/up']),
+}
+
+@pytest.mark.parametrize('how', [['-s'], ['-j', '4'], ['-nds']], ids=['serial', 'pool', 'nds'])
+@pytest.mark.parametrize('tree', sorted(_ROUND))
+def test_links_through_links_to_their_own_folder_end(tmp_path, tree, how):
+	# (Each turn made the name of a folder longer, `x/x/x/a`, and its copy lay one folder deeper: 40 turns at the least, as many as the kernel follows, and with two such links no end.)
+	links, files, there = _ROUND[tree]
+	_linked(tmp_path, links, files)
+	for _ in range(2):
+		rc, output = run(['s/a', '-d', 'out/', '-lt'] + how, tmp_path, timeout=20)
+		assert rc == 0 and names(tmp_path / 'out') == there and all(os.path.exists(str(tmp_path / 'out' / name)) for name in there), output[-2000:]
+
+
 # ---- -lt: Foo and foo of a linked folder, where the destination takes the two for one name: at each run, not only at the first
 
 FOLDS = 'hpcp._ask_names = lambda directory, names: ({name: names[0] for name in names}, {}); hpcp._takes_either_case = lambda path: True'
