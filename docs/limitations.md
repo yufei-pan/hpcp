@@ -506,3 +506,9 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 - **What the operator sees:** where each file of both sides has a name of its server's own with a value of its own (Lustre's `lustre.lov`), a rerun takes as long as in 10.15. It is right; it is only not faster. Copies from such a server to another kind of filesystem, or the other way, gain.
 - **Why:** the full way gives a copy every name its source has, `lustre.*` too, so the quick look must ask the same. To leave the server's own names out of both changes what `copy_file` gives, and needs a Lustre to try it on.
 - **Revisit when:** a Lustre to try it on is at hand (10.17).
+
+### Under `-nds`, a link that another source's folder of links replaces
+- **Kind:** deferred.
+- **What the operator sees:** `hpcp a/ b/ -d out/ -nds`, where `a/d` is a link and `b/d/l` is a link in a folder of its own: `out/d` is made as the link and then as the folder that `l` needs, with a `Note:` and exit code 0, and `a/d` is nowhere. So in 10.15 too. In the other order (the folder's source first) it is told, 162.
+- **Why:** to tell it, the loop that makes links one by one has to know the places of all the links before it replaces one on a folder's way.
+- **Revisit when:** 10.17.
