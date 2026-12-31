@@ -105,6 +105,7 @@ def test_a_link_whose_time_cannot_be_set_is_done(a_run, monkeypatch):
 	assert sum(calls.values()) - calls['getxattr'] <= 8 * len(jobs) + 40 and not calls['symlink'] and not hpcp.ERRORS, calls
 
 
+@by_descriptors
 @pytest.mark.parametrize('step, expected', [(0.0001, 2), (0.05, 48)], ids=['little-work', 'much-work'])
 def test_the_links_pool_has_a_worker_for_each_bit_of_work_not_every_one_asked_for(a_run, monkeypatch, step, expected):
 	# (-j 200 over a little work started 48 workers, 25 ms each at the most. One for each 25 ms of the work estimated; the clock is made to run by steps.)
@@ -159,6 +160,7 @@ def test_a_link_to_what_an_exclude_leaves_out_is_still_told(a_run):
 	assert all(os.path.islink(place) for place, in jobs.values())
 
 
+@by_descriptors
 def test_a_name_left_out_that_a_folder_above_the_source_has_sends_no_link_the_slow_way(a_run):
 	# (`-e skip` of a source below a folder `skip`: the full way asks up to what the link and its target share, not above.)
 	_links(a_run / 'skip')
