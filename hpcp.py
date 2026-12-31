@@ -3792,9 +3792,10 @@ def _settle_link(base, name, src, st, text=None):
 	"""Give the link at name in base (the door's result for its directory: _at) the owner and group (as cp -a keeps them,
 	_chown_like_cp), the SELinux label and the times of its source (src, st its lstat), each only where it differs, on Linux with /proc:
 	through a descriptor of it (O_PATH), and nothing where something else stands at the name by then. Elsewhere, and under -co, none are
-	given; where they cannot be, the link is as it was made. text: what the link says where it was there already: another one by then is an error."""
+	given; where they cannot be, the link is as it was made. text: what the link says where it was there already: another one by then is an error.
+	Returns whether a link is there and has all that it is given."""
 	if not _PATH_FDS or CONTENT_ONLY:
-		return
+		return False
 	with contextlib.suppress(OSError):
 		fd = os.open(*_at(base, name), _CARRY_PATH_FLAGS, **_fd_of(base))
 		try:
@@ -3807,8 +3808,66 @@ def _settle_link(base, name, src, st, text=None):
 					_chown_like_cp(path, st, base)
 				_label_like(src, path)
 				_give_times(now, st.st_atime_ns, st.st_mtime_ns, path, functools.partial(os.utime, path), functools.partial(os.fstat, fd))
+				return True
 		finally:
 			os.close(fd)
+	return False
+
+def _make_links(jobs, exclude=None):
+	"""Make those links of jobs ([(link, [its place])], a folder's one after another) that need no more than that, or are there already; the others are returned, for create_sym_links to do one by
+	one and to say what is wrong: something else is at the place, its folder is missing, an exclude names the link or what it leads to, or a call failed."""
+	left, there, folder, base = [], True, None, None  # (there: the last one was there already, as in a rerun. A first copy looks at none before it makes it.)
+	for job in jobs:
+		src, (place,) = job
+		above, name = os.path.split(place)
+		try:
+			st, text = os.lstat(src), os.readlink(src)
+			if exclude and (is_excluded(src, exclude) or not os.path.isabs(text) and _excluded_or_below(os.path.join(os.path.dirname(os.path.abspath(src)), text), exclude)):
+				left.append(job)
+				continue
+			if above != folder:
+				folder, base = above, _door_look(above, src)
+			if base is None:
+				left.append(job)
+				continue
+			there = there and _settle_link(base, name, src, st, text)
+			if not there:
+				try:
+					os.symlink(text, name, dir_fd=base)
+					_settle_link(base, name, src, st)
+				except FileExistsError:
+					there = _settle_link(base, name, src, st, text)
+					if not there:
+						left.append(job)
+		except (OSError, RuntimeError):
+			left.append(job)
+	return left
+
+# From how many seconds of work in this process on the links go to a pool: that starts in 25 ms (forked) to 0.1 s (from a fork server).
+_POOL_PAYS = 0.2
+
+def _links_at_once(order, exclude, max_workers, done):
+	"""_make_links for order (create_sym_links'): the links left to do. done(jobs): these are made. By a pool where that pays (_POOL_PAYS), told by what the first ones took: where nothing waits
+	from some ten thousand links on, where each call goes to a server from a few dozen."""
+	left, at, began = [], 0, time.monotonic()
+	def took(part, rest):
+		left.extend(rest)
+		undone = {src for src, _ in rest}
+		done([job for job in part if job[0] not in undone] if rest else part)
+	while at < len(order) and (max_workers < 2 or not at or (time.monotonic() - began) / at * (len(order) - at) < _POOL_PAYS):
+		_check_stop()
+		part = order[at:at + 32]
+		at += len(part)
+		took(part, _make_links(part, exclude))
+	if at < len(order):
+		size = max(16, min(256, (len(order) - at) // max_workers // 2))  # (256: some 5 ms of work; and each worker gets a second job, so that none waits long for the last)
+		with _pool(min(max_workers, -(-(len(order) - at) // size))) as executor:
+			futures = {_submit_task(executor, _make_links, part, exclude): part for part in (order[n:n + size] for n in range(at, len(order), size))}
+			while futures:
+				for future in _wait(futures, executor):
+					part = futures.pop(future)
+					took(part, _task_result(future, part, 'Create symlink general error'))
+	return sorted(left)
 
 def _targets_first(jobs):
 	"""jobs ([(link, its places)]), each behind those of the links that the kernel meets on the way to its target; else in the order given."""
@@ -3942,7 +4001,7 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 	topmost folder that each made on its way: a link to one, or to a folder in it, finds it there, but not whole. _placed: {the place of a link they made: all of its places}.
 	dir_records (a list, the run's directory records): each tracked target's directories are synced first (_sync_tracked), and
 	their records added for the run's finish; None: not synced. max_workers: for a linked folder (_copy_linked). had: with -lt, _note_names'."""
-	global RANDOM_DESTINATION_SELECTION, _BAR_DRAWN
+	global RANDOM_DESTINATION_SELECTION
 	tracked_targets = set()
 	_tracked = set() if _tracked is None else _tracked
 	_placed = {} if _placed is None else _placed
@@ -3952,12 +4011,37 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 	if not symLinks and not also:
 		return tracked_targets
 	nestedSymLinks = {}  # {(link, its places): the pair}: a linked folder that is copied to two places has its links at both
-	counter = 0
 	order = sorted([*symLinks.items(), *also])  # (one for every run)
-	print(f"\nFound Symbolic Links:   {len(order)}")
+	total, counter, drawn, frame_due = len(order), 0, 0, 0
+	print(f"\nFound Symbolic Links:   {total}")
 	if link_tracking:
 		print("Link tracking: copying the missing targets of relative links ...\n")
 	start_time = time.monotonic()
+	def count(made, last=False):
+		"""made more links are there: the progress bar, drawn ten times a second at the most (what an eye takes in; a frame costs more than a link), and with the last one."""
+		global _BAR_DRAWN
+		nonlocal counter, drawn, frame_due
+		counter += made
+		now = time.monotonic()
+		if counter == drawn or now < frame_due and not last and counter < total:
+			return
+		drawn, frame_due, elapsed = counter, now + 0.1, now - start_time
+		# print the progress bar with the total count and the speed in F/s (none where the clock has not moved: Windows's
+		# ticked every 15.6 ms before Python 3.13, and the first links made inside one tick divided by zero)
+		multiCMD.print_progress_bar(counter, total, prefix=f'{counter} Symbolic Links Created', suffix=f'{counter / elapsed:.2f} F/s' if elapsed > 0 else '')
+		# Its line is open for the next frame, and an error line starts off it (_error_line), as the copy bar's: the frame at
+		# the total ends it (9.96 kept no mark here, and an error landed on the frame).
+		_BAR_DRAWN = counter < total
+	alone = _PATH_FDS and not (link_tracking or also or CONTENT_ONLY) and all(len(dests) == 1 for _, dests in order)
+	if alone and any(os.path.normpath(dests[0]) != dests[0] for _, dests in order):
+		order = [(src, [os.path.normpath(dests[0])]) for src, dests in order]
+	if alone and len({dests[0] for _, dests in order}) == total:
+		# One place each, and no two the same: no link hangs on another, so they are made many at a time, and what is not that simple comes here after them.
+		def done(jobs):
+			if link_dirs is not None:
+				link_dirs.update(map(os.path.abspath, {os.path.dirname(dests[0]) for _, dests in jobs}))
+			count(len(jobs))
+		order = _links_at_once(order, exclude, max_workers, done)
 	if link_tracking or any(len(dests) > 1 for _, dests in order):
 		# A link goes where its target is, and tracking copies a target that is not there: lib64 -> lib has to be made before share/x -> ../lib64/x.
 		order = _targets_first(order)
@@ -4144,16 +4228,7 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 					else:
 						eprint("Failed to create symbolic link: All destinations failed, skipping...")
 						break
-			counter += 1
-			# print the progress bar with the total count and the speed in F/s (none where the clock has not moved: Windows's
-			# ticked every 15.6 ms before Python 3.13, and the first links made inside one tick divided by zero)
-			prefix = f'{counter} Symbolic Links Created'
-			elapsed = time.monotonic() - start_time
-			suffix = f'{counter / elapsed:.2f} F/s' if elapsed > 0 else ''
-			multiCMD.print_progress_bar(counter, len(order), prefix=prefix, suffix=suffix)
-			# Its line is open for the next frame, and an error line starts off it (_error_line), as the copy bar's: the frame at
-			# the total ends it (9.96 kept no mark here, and an error landed on the frame).
-			_BAR_DRAWN = counter < len(order)
+			count(1)
 			# we catch the file name too long exception
 		except OSError as e:
 			eprint(f"""Create symlink os error:
@@ -4174,6 +4249,7 @@ Skipping...""")
 
 
 	endTime = time.monotonic()
+	count(0, last=True)
 	# A bar that did not reach its total (a link skipped) left its line open.
 	_end_line()
 	print(f"Time taken:             {endTime-start_time:0.4f} seconds")
@@ -6331,6 +6407,18 @@ def _dest_directory(path, make=True, source=None, source_file=None):
 		fds.append(fd)  # held.push, inline; the descriptor first, so whatever is held is closed with the cursor
 		names.append(parts[index])
 	return fd
+
+def _door_look(path, source_file):
+	"""The descriptor that the door lends for path (_dest_directory), nothing made; None where it gives none, or fails: for a quick step, behind which the full one asks again and says what is wrong."""
+	try:
+		base = _dest_directory(path, make=False, source_file=source_file)
+		return base if base.__class__ is int else None
+	except OSError:
+		return None
+	except _Refused as e:
+		for root in [root for root, held in _CURSORS.items() if held is e]:
+			del _CURSORS[root]  # (the door says a refusal once, at its first answer: not here)
+		return None
 
 def _read_through(path):
 	"""None when path, a regular file, reads to its end now (1 MiB reads, discarded), else the error: under -rbw a source that

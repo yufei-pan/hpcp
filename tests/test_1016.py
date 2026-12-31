@@ -1,0 +1,119 @@
+'''hpcp 10.16: links, reruns and the last look, with few calls for each.'''
+import collections
+import contextlib
+import io
+import os
+import stat
+
+import pytest
+
+import hpcp
+from test_998 import _FrozenClock
+from test_landings import run, write
+
+pytestmark = pytest.mark.skipif(os.name != 'posix', reason='POSIX')
+by_descriptors = pytest.mark.skipif(not hpcp._PATH_FDS, reason='Linux with /proc: elsewhere each is done as before')
+
+_CALLS = ('open', 'close', 'dup', 'stat', 'lstat', 'fstat', 'readlink', 'symlink', 'getxattr', 'listxattr', 'utime', 'chown', 'chmod', 'fchmod', 'pread', 'scandir', 'listdir')
+
+
+@contextlib.contextmanager
+def _counted(monkeypatch):
+	'''{name: how often it was called} of os's calls, here: what costs a round trip each on a file server.'''
+	calls = collections.Counter()
+	with monkeypatch.context() as patch:
+		for name in _CALLS:
+			if hasattr(os, name):
+				def counted(*args, _real=getattr(os, name), _name=name, **how):
+					calls[_name] += 1
+					return _real(*args, **how)
+				patch.setattr(os, name, counted)
+		yield calls
+
+
+def _quiet(function, *args, **how):
+	out = io.StringIO()
+	with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+		return function(*args, **how), out.getvalue()
+
+
+def _links(top, folders='ab', number=40):
+	for folder in folders:
+		write(top / 'src' / folder / 'to')
+		for n in range(number):
+			os.symlink('to', str(top / 'src' / folder / ('l%02d' % n)))
+
+
+def _jobs(top, folders='ab', number=40):
+	'''create_sym_links' argument for them, each folder there at the destination.'''
+	for folder in folders:
+		(top / 'out' / folder).mkdir(parents=True, exist_ok=True)
+	return {str(top / 'src' / folder / ('l%02d' % n)): [str(top / 'out' / folder / ('l%02d' % n))] for folder in folders for n in range(number)}
+
+
+@pytest.fixture
+def a_run(tmp_path, monkeypatch, reset_hpcp_globals):
+	'''A run's settings for library calls: out/ named (-d).'''
+	(tmp_path / 'out').mkdir()
+	monkeypatch.setattr(hpcp, 'NAMED_DESTS', frozenset([str(tmp_path / 'out')]))
+	monkeypatch.setattr(hpcp, 'RUN_ID', str(tmp_path))
+	yield tmp_path
+	hpcp._close_cursors()
+
+
+# ---- Links
+
+@pytest.mark.parametrize('tracking', [False, True], ids=['plain', 'lt'])
+def test_the_links_bar_is_drawn_by_the_clock_and_not_for_each(a_run, monkeypatch, tracking):
+	_links(a_run)
+	monkeypatch.setattr(hpcp, 'time', _FrozenClock())
+	frames = []
+	monkeypatch.setattr(hpcp.multiCMD, 'print_progress_bar', lambda *args, **how: frames.append(args[:2]))
+	_quiet(hpcp.create_sym_links, _jobs(a_run), link_tracking=tracking)
+	assert len(frames) <= 2 and frames[-1] == (80, 80), frames
+	assert not hpcp.ERRORS and not hpcp._BAR_DRAWN
+
+
+@by_descriptors
+def test_a_link_costs_few_calls(a_run, monkeypatch):
+	# (10.15 made 12 for each.)
+	_links(a_run)
+	jobs = _jobs(a_run)
+	for most in (8, 7):
+		with _counted(monkeypatch) as calls:
+			_quiet(hpcp.create_sym_links, jobs)
+		assert sum(calls.values()) <= most * len(jobs) + 40, calls
+	for link, (place,) in jobs.items():
+		assert os.readlink(place) == 'to' and os.lstat(place).st_mtime_ns == os.lstat(link).st_mtime_ns
+
+
+@pytest.mark.parametrize('workers', [1, 4], ids=['one', 'pool'])
+def test_links_made_many_at_a_time_are_those_made_one_by_one(a_run, monkeypatch, workers):
+	# (What is not simply to be made goes one by one, after the others: another link there, a file, a folder, a missing folder, a folder that takes nothing.)
+	monkeypatch.setattr(hpcp, '_POOL_PAYS', 0)
+	_links(a_run, 'abcd')
+	jobs, there = _jobs(a_run, 'abcd'), a_run / 'out'
+	os.symlink('to', str(there / 'a/l00'))
+	os.symlink('else', str(there / 'a/l01'))
+	write(there / 'a/l02', 'mine')
+	(there / 'a/l39').mkdir()
+	(there / 'c').rmdir()
+	(there / 'd').chmod(0o555)
+	first, moved = os.lstat(str(there / 'a/l00')).st_ino, set()
+	_quiet(hpcp.create_sym_links, jobs, link_dirs=moved, max_workers=workers)
+	(there / 'd').chmod(0o755)
+	kept = {str(there / 'a/l02'), str(there / 'a/l39')} | ({place for place, in jobs.values() if '/out/d/' in place} if os.geteuid() else set())
+	assert {place for place, in jobs.values() if not (os.path.islink(place) and os.readlink(place) == 'to')} == kept
+	assert os.lstat(str(there / 'a/l00')).st_ino == first and (there / 'a/l02').read_bytes() == b'mine'
+	assert len(hpcp.ERRORS) == len(kept) and all('Failed to create symbolic link' in error for error in hpcp.ERRORS), hpcp.ERRORS[:3]
+	assert moved == {str(there / folder) for folder in ('abc' if os.geteuid() else 'abcd')}
+
+
+def test_a_link_to_what_an_exclude_leaves_out_is_still_told(a_run):
+	# (-rme keeps what it leads to: that a link is made many at a time must not lose the word of it.)
+	_links(a_run)
+	os.symlink('../cache/x', str(a_run / 'src/a/m'))
+	jobs = dict(_jobs(a_run), **{str(a_run / 'src/a/m'): [str(a_run / 'out/a/m')]})
+	told, _ = _quiet(hpcp.create_sym_links, jobs, exclude=hpcp.format_exclude(['cache']))
+	assert told == {(str(a_run / 'out/cache/x'), str(a_run / 'src/cache/x'), str(a_run / 'out/a/m'))}
+	assert all(os.path.islink(place) for place, in jobs.values())
