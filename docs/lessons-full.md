@@ -826,3 +826,38 @@ entries go last, in the same commit as the change:
 - Original design was wrong because: `/dev/fd/N` was taken for a private name. On Linux it is one; on a Mac the processes most likely share what stands behind it (the numbers above say so; the system's code was not read).
 - What we did not do: a number of its own for each worker. It ends the race within one run, and not beside another program that uses the same number.
 - Lesson: when a call fails now and then under load, take your program away and repeat the call alone, in one process and in many. An answer from a hundred thousand calls takes a minute, and ends the search in your own code.
+
+## 2026-12-31 What a run has made is no source
+- Changed: `-lt` leaves out of a linked folder what this run has put there, and takes a link to a folder that the run has made for the dead link that it was when the run began (a file there is brought as before: it holds no link).
+- Why we had to change: a link into the folder that holds the destination brought the run's own output again, with its links, and each turn made more of it. 10.14 ended most such runs by asking whether a folder had come whole; 25 of 1,500 small random trees still went on.
+- Original design was wrong because: it read the source when it needed it. A source that holds the destination had been copied without it since 10.09, and what a link leads to was not asked the same.
+- How it is known: the names in each folder where something new comes are noted before it comes, one listing for each. What is there later and was not then is the run's. Files that the run puts into folders that were there before are not told: they hold no links that make new turns.
+- What we did not do: go by a time, which another machine's clock gives; leave out the destination as a whole, which takes along what lay there before the run; stop after some number of turns, which cut trees that end by themselves.
+- Lesson: before a step reads a place that the same run writes, ask what was there before the run, and note it while it can still be seen.
+
+## 2026-12-31 An error stays one until it is mended
+- Changed: where the destination takes a name in either case, `-lt` lists a linked folder that is there already too, and says the clash of two of its names again, 213.
+- Why we had to change: the first run ended with 213, each later one with 0 and no word, and `foo` was still not there. A script that runs again after an error took the 0 for the end of it.
+- Original design was wrong because: the question was put into the step that copies, which a rerun does not reach.
+- What it costs: one look at a name for each linked folder, and its listing only where the volume folds case. A folder behind a link of a linked folder is not asked for: a rerun does not go there.
+- Lesson: for each error of a run, run the same command again and compare the two exit codes.
+
+## 2026-12-31 Take the shared thing away before you try again
+- Changed: on a Mac each worker hands `cp` the file that hpcp holds by a number that comes from its pid, not by the one that all workers have alike.
+- Why we had to change: 10.14 asked `cp` once more. With Python 3.9 `cp` lost the file in about one of a hundred copies there, so one more try left some two files in ten thousand at a later destination.
+- Original design was wrong because: 10.14's measurement had shown the condition (127 of 99,637 with one number in four processes, none of 93,744 with a number each), and the retry was taken since it also helps beside other programs. The two do different things, and only one ends the cause within a run.
+- Lesson: when a measurement shows under what condition something fails, remove the condition first. A retry is for the part that is not yours.
+
+## 2026-12-31 Two names are one place if the kernel says so
+- Changed: `-lt` brings what the links of a release in another process's root lead to, also where the release is named through its link (`current/`).
+- Why we had to change: a `..` behind a link leads elsewhere than the names say. hpcp asks for that by two real paths, and for `/proc/PID/root/srv/app/current/../../shared` Python's `realpath` resolves the text of `/proc/PID/root`, which is `/`: both answers were paths of this host, where neither is there, and they were equal. The target was looked for at a wrong place, not found, and the link taken for one that is dead at the source: exit code 0.
+- Original design was wrong because: a real path is a name, made of the texts of links, and it was taken for the place.
+- What we did not do: tell such a root by the number of its mount (`mnt_id` in `/proc/self/fdinfo`). It works, and takes as many lines as the reading of the links that it would replace.
+- Lesson: ask the kernel whether two paths are one place, by device and inode; a resolver in the program knows only the names that it can read.
+
+## 2026-12-31 A round number says nothing of its scale
+- Changed: a folder's or link's time that differs from its source's by less than the step it seems to be kept in is set all the same, and read back: once a process for each filesystem that does keep steps, and always elsewhere. A FAT is known by its type.
+- Why we had to change: in 510 of 3,000 copies on one machine the copied folder's time was 4 to 8 ms off its source's, made a moment before. Its file times fall on a grid of 4 ms.
+- Original design was wrong because: the step was guessed from the one stored time, by what divides it. The chance of a wrong guess was worked out for times of a nanosecond clock, and Linux gives a file the time of its last tick.
+- What it costs: on a filesystem with steps that is no FAT (exFAT, HFS+, an old ext3) a rerun sets the time of one folder a process again.
+- Lesson: a property of a filesystem is asked by an act, not read from one value that came from elsewhere.

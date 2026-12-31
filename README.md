@@ -17,13 +17,29 @@ Block-image functionality is in **beta**. Only available on Linux. Possible use 
 
 hpcp.bat available on github: simple old tk based GUI intended for basic windows functionality.
 
+## Upgrading to 10.15 from 10.14
+
+Check your scripts:
+- **`-lt` takes nothing for a source that the run itself has made:** where a link leads to a folder that holds the destination, that folder comes without what is new in the destination since the run began (what changes inside a folder that was there before comes along). 10.14 copied all of the destination into itself once more. A link that led nowhere when the run began, and leads to a folder that the run has made by then, stays as it is, with a note and exit code 0. The next run finds that folder and brings it, once: with `app/y -> ../out`, `hpcp app -d out/ -lt` makes `out/out` in its second run, 10.14 did in its first.
+- **`-lt` of a folder that holds `Foo` and `foo`, onto a volume that takes both for one name** (a Mac's, vfat), ends each run with 213 and `Destination clash`, not only the first. For a folder that a link in a linked folder leads to, on a Mac's volume only the run that brings it says so.
+- **Several `-d`: a folder that has a file's place** (`one/f/` for `f`) in a `-d` before the one that takes the file is reported by the `Note:` of 10.14 too, exit code 0 (not with `-rds`). `-v` names each file.
+
+Also mended:
+- **`-lt` ends where links lead back into the folder that holds the destination,** also where 10.14 went on until the disk was full or you stopped it. What is left, links that go through a link to their own folder (`x -> .`): [limitations](docs/limitations.md#links-that-lead-back-can-make-a-run-with--lt-go-on-and-on).
+- **On a Mac, with several `-d` and more than one worker,** a file no longer goes to a later destination now and then though the first has room (with Python 3.9 some two in ten thousand still did, with the `Note:`): each worker hands `cp` its open file by a number of its own. Under a hard limit of 256 open files (`ulimit -Hn`; a Mac has none by default) some still do.
+- **`-lt` from a release in a container's root** (`hpcp /proc/PID/root/srv/app/current/ -d out/app/ -lt`) brings what its links lead to above that folder. They were left dead, with exit code 0, or the run ended with 193.
+- **A copied folder or link has its source's time to the last digit,** on Linux too where file times fall on a grid of 4 ms: a new folder whose own time looked like a step of 10 ms could stay 4 to 8 ms off.
+- **A refused move of `/proc/PID/cwd/`** of a container's process names the folder by `/proc/PID/root/...`, a path that can be moved. It named the path that was just typed.
+
+**On a Mac, update programs with `-wb`:** a rewrite writes into the file that is there, as `cp` does, and macOS keeps what it knew of the old file's signature. A program or library written over so can crash at its next start (`Code Signature Invalid`, `Killed: 9`) until the Mac restarts, with exit code 0 from hpcp; so in every version. With `-wb` it gets a new file, [as Apple advises](https://developer.apple.com/documentation/security/updating-mac-software).
+
 ## Upgrading to 10.14 from 10.13
 
 **A file written over an older copy no longer keeps that copy's set-user-ID, set-group-ID or sticky bit** where its source has none (not with `-co`, which leaves the mode as it is). With the `cp` of CentOS 7, EL8 and EL9 it did, with exit code 0: until the next run, and for good after a move. To look for such files: `find DIR -xdev -type f -perm /7000`.
 
 Check your scripts:
 - **`-lt` of a folder that holds `Foo` and `foo`, onto a volume that takes both for one name** (a Mac's, vfat), ends its first run with 213 and `Destination clash`; a later one takes what is there as it is, and ends with 0. One was written over the other, with exit code 0.
-- **Several `-d`: a file that cannot be written to one of them** (a read-only folder, a disk that fails) goes to the next, with exit code 0 as ever, and a `Note:` on stdout now says so, once a run for each destination (with one `-d` in another, once for each such file, naming its place). `-v` names each file.
+- **Several `-d`: a file that cannot be written to one of them** (a folder that takes no new file, a disk that fails) goes to the next, with exit code 0 as ever, and a `Note:` on stdout now says so, once a run for each destination (with one `-d` in another, once for each such file, naming its place). `-v` names each file. Where a destination does not take the folders either (another user's folder, a read-only disk), the run ends with 193 (`Directory sync error`), as before, though all is in the next one; with `-nds` with 0.
 - **A comparison of a list** (`-sfl`, or `find ... |`, with `-cfl` or `-dfl`) no longer shows as deleted what the list names in the destination by a full path or from a folder above (`find src out | hpcp -d out/ -cfl`): the copy leaves it there. To see a copy whose source is gone, leave the destination out of the list (`find . -path ./out -prune -o -type f -print`).
 - **No `cp` is started for a small file** (below), so a `cp` of your own (`CP_PATH`) and `-ctl`, a limit for commands, do not count for it. Within one XFS or btrfs it shares its source's blocks, as with `cp` 9; an older `cp` wrote it anew. With `-S`, or from a source stored in less room than its size (a compressing filesystem), the access time of a small file and of its copy can come out otherwise than with `cp`.
 
@@ -40,7 +56,7 @@ Where each file takes long (a network, a slow disk) the workers end closer toget
 
 Also mended:
 - **Several `-d`, one in another, with sources that lie in one another** (`hpcp app/ app -d out/ -d out/app/`): a link that both sources hold is there for both. The second one took it away from the first one's place, with exit code 0. What is left: [limitations](docs/limitations.md#sources-and--ds-that-lie-in-one-another-can-miss-a-link).
-- **`-lt` ends where links lead back,** in most of the trees where it went on and on: a folder that came whole is not brought again inside its own copy. What is left: [limitations](docs/limitations.md#links-that-lead-back-can-make-a-run-with--lt-go-on-and-on).
+- **`-lt` ends where links lead back,** in most of the trees where it went on and on: a folder that came whole is not brought again inside its own copy. 10.15 ends most of the rest.
 - **A move of a source behind a link of another one, that an exclude names** (`hpcp -rm s/ s/a/lb/q -d out/ -e q`, `s/a/lb` a link to a folder), ends with 0, and `q` stays. It ended with 192 now and then.
 - **On a Mac, with several `-d` and more than one worker,** about one file in a thousand went to a later destination though the first had room, with exit code 0 (10.12 and 10.13): its `cp` says "Bad file descriptor" now and then of an open one, and hpcp asks it once more now (with Python 3.9 some two in ten thousand still go there, with the `Note:`).
 
