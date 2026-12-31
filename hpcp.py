@@ -2192,10 +2192,15 @@ def is_excluded(path, exclude=None, directory=False):
 
 @functools.lru_cache(maxsize=64)
 def _exclude_tests(exclude):
-	"""exclude (a frozenset of patterns) for is_excluded: the match of one expression that joins them all, so that twenty cost a listing
-	little more than one; that of those with a slash at their end (None where there is none); those from '/'; and the paths among these."""
+	"""exclude (a frozenset of patterns) for is_excluded: whether a path fits one of them, those with no wildcard looked up and the rest joined in one expression, so that twenty cost a
+	listing little more than one; the same for those with a slash at their end (None where there is none); those from '/'; and the paths among these."""
 	def joined(patterns):
-		return re.compile('|'.join(fnmatch.translate(_one_form(pattern)) for pattern in patterns)).match
+		# (A pattern with no wildcard is a name. -lt leaves out each new name so: as 100,000 parts of one expression, each path was tried against them all, for minutes.)
+		forms = {_one_form(pattern) for pattern in patterns}
+		plain = {form for form in forms if _plain_part(form) == form}
+		names = frozenset(map(_unescaped, plain))
+		match = re.compile('|'.join(map(fnmatch.translate, forms - plain)) or '(?!)').match
+		return lambda path: path in names or match(path)
 	directories = [pattern for pattern in exclude if pattern.endswith('/')]
 	return joined(exclude), joined(directories) if directories else None, frozenset(_absolute_patterns(exclude)), frozenset(_paths(exclude))
 

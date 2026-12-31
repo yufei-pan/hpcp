@@ -1,4 +1,7 @@
 '''hpcp 10.15: what 10.14 left.'''
+import errno
+import fnmatch
+import glob
 import os
 import shutil
 import stat
@@ -105,6 +108,16 @@ def test_a_link_costs_no_look_at_each_folder_that_was_noted(tmp_path):
 	_linked(tmp_path, [], ['f'])
 	path = os.path.realpath(str(tmp_path / 'f'))
 	assert hpcp._new_below(path, path, Noted({os.path.dirname(path): set()}), [None]) == []
+
+
+def test_names_to_leave_out_are_looked_up_not_tried_in_turn(monkeypatch):
+	# (-lt leaves out each new name: as 100,000 parts of one expression, each path was tried against them all, for minutes.)
+	translate, asked = fnmatch.translate, []
+	monkeypatch.setattr(fnmatch, 'translate', lambda pattern: asked.append(pattern) or translate(pattern))
+	left_out = frozenset(glob.escape('/d/f[%d]*' % number) for number in range(100)) | {'*/x*', '/d/keep/'}
+	assert hpcp.is_excluded('/d/f[7]*', left_out) and hpcp.is_excluded('/a/xy', left_out) and not hpcp.is_excluded('/d/f[7]*2', left_out)
+	assert hpcp.is_excluded('/d/keep', left_out, directory=True) and not hpcp.is_excluded('/d/keep', left_out)
+	assert asked == ['*/x*']
 
 
 # ---- -lt: Foo and foo of a linked folder, where the destination takes the two for one name: at each run, not only at the first
