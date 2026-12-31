@@ -861,3 +861,10 @@ entries go last, in the same commit as the change:
 - Original design was wrong because: the step was guessed from the one stored time, by what divides it. The chance of a wrong guess was worked out for times of a nanosecond clock, and Linux gives a file the time of its last tick.
 - What it costs: on a filesystem with steps that is no FAT (exFAT, HFS+, an old ext3) a rerun sets the time of one folder a process again.
 - Lesson: a property of a filesystem is asked by an act, not read from one value that came from elsewhere.
+
+## 2026-12-31 A quick way may only say yes
+- Changed: three steps got a quick way in front of the full one: a link that only has to be made, a file that is there and right, and the check at a copy's end. Each asks a few exact questions for a whole folder's names at once. A yes ends the matter; anything else (a difference, an error, a doubt) goes the full way from its start, which alone changes what is there, decides and says what is wrong.
+- Why we had to change: 100,000 links took ten times as long as with `cp -a`, and a rerun several times as long as with `rsync`, as each went through every step made for the odd ones.
+- Original design was wrong because: it was not wrong for one file. The questions for the rare cases were asked of each of the many that have none of them.
+- What went wrong on the way: the quick look at a file kept the open folder of the last one, known by the source's folder alone. With `src src/a -d out/` one folder goes to two places, and a file missing in the one was taken for there, as it was in the other: exit code 0. Random trees beside the version before found it, in 2 of 4,500 trees.
+- Lesson: let a quick way answer only what it can prove, and never report or repair; key what it remembers by everything its answer hangs on; and judge it against the full way on random trees, as its mistakes are silent.

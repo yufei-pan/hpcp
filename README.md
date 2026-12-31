@@ -17,6 +17,25 @@ Block-image functionality is in **beta**. Only available on Linux. Possible use 
 
 hpcp.bat available on github: simple old tk based GUI intended for basic windows functionality.
 
+## Upgrading to 10.16 from 10.15
+
+**Links and reruns take a fraction of the time, on Linux:**
+
+| 100,000, `-j 8`, 32 cores under load, the best of 3 | 10.15 | 10.16 | `cp -a` | `rsync -a` |
+|---|---|---|---|---|
+| links, in memory | 4.3 s | 0.8 s | 0.4 s | 0.5 s |
+| links, again | 3.8 s | 0.8 s | 0.7 s | 0.4 s |
+| links, on XFS | 4.9 s | 1.1 s | 1.1 s | 1.1 s |
+| files of 4 KiB, again, in memory | 1.2 s | 0.8 s | 0.8 s | 0.3 s |
+| the same with `-s` | 4.2 s | 1.3 s | | |
+| files of 4 KiB, again, on XFS | 2.0 s | 1.2 s | 2.0 s | 0.3 s |
+
+- **Links** are made by the workers where there are many or each takes long, and not one by one. With `-lt`, `-co` or several `-d` they are still made one by one.
+- **A file that is there and right** costs a rerun ten calls. What makes it right has not changed, the comparison of the content's end (`-hs`) included: `rsync` reads no file there, and where the copies are not in memory that reading is most of a rerun's time (on XFS above 0.6 s with `-hs 0`, which leaves it out). A move, `-co`, `-fh`, several `-d` and files that are named (by a list too) go the way they went.
+- **The check at a copy's end** lists each folder of the destination once and does not look at each file (not with several `-d`, in a move, or where something is mounted below the destination).
+
+A first copy of files takes as long as before. A script may notice that errors about links come after the links that could be made, and that the bar of the links is drawn ten times a second at the most, not for each.
+
 ## Upgrading to 10.15 from 10.14
 
 Check your scripts:
