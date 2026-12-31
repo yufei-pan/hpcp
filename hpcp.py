@@ -7764,7 +7764,7 @@ def _copy_file(src_path, dest_paths, full_hash, verbose, concurrent_processes, b
 		if not usable:
 			eprint(f'Destination clash: {dest_paths[0]} is a directory, not copying {src_path} over it')
 			return 0, 0, symLinks
-		folders = [dest for dest in dest_paths if dest not in usable]
+		order, folders = dest_paths, [dest for dest in dest_paths if dest not in usable]
 		dest_paths = usable
 	try:
 		src_size = _allocated_size(src_st)
@@ -7934,7 +7934,8 @@ def _copy_file(src_path, dest_paths, full_hash, verbose, concurrent_processes, b
 			# A successful retry resolves this file's failed attempts; a space warning stays (it is repeated at the run's end).
 			# Preserve errors from earlier files and from path validation above.
 			ERRORS[copy_error_start:] = [error for error in ERRORS[copy_error_start:] if error.startswith('Space warning:')]
-			for dest in [*(failures.keys() - refused.keys() - {dest_path}), *folders]:
+			# (A folder in a -d behind the one that takes the file kept nothing out, as a file goes to the first that can take it. With -rds the order says nothing.)
+			for dest in [*(failures.keys() - refused.keys() - {dest_path}), *(dest for dest in folders if not RANDOM_DESTINATION_SELECTION and order.index(dest) < order.index(dest_path))]:
 				if verbose and dest in folders:
 					print(f'{dest} is a directory, not copying {src_path} over it')
 				# (Not one that had no room and was passed over: spilling over is what several -d are for. An error there, a read-only folder say, was not said at all.)

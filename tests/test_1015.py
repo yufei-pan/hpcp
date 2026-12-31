@@ -213,6 +213,12 @@ def test_a_file_whose_place_a_folder_takes_is_said_to_be_elsewhere(tmp_path, how
 	assert os.fsencode(str(tmp_path / 'one/f')) + b' is a directory, not copying ' in output, output[-2000:]
 	rc, output = run(['app/', '-d', 'one/', '-d', 'two/'] + how, tmp_path)
 	assert rc == 0 and b'Note: a file' not in output, output[-2000:]
+	# (Not where the first one takes it, and the folder stands in a later one, nor with -rds, where no -d comes first.)
+	_linked(tmp_path, [], ['three/old', 'four/f/old', 'five/old'])
+	rc, output = run(['app/', '-d', 'three/', '-d', 'one/'] + how, tmp_path)
+	assert rc == 0 and names(tmp_path / 'three') == ['f', 'old'] and b'Note: a file' not in output, output[-2000:]  # (g is in one/ already)
+	rc, output = run(['app/', '-d', 'four/', '-d', 'five/', '-rds'] + how, tmp_path)
+	assert rc == 0 and (tmp_path / 'five/f').is_file() and b'Note: a file' not in output, output[-2000:]
 
 
 # ---- A refused move of /proc/PID/cwd/ of a container's process: the hint names the folder there
