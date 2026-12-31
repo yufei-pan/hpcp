@@ -29,6 +29,8 @@ Also mended:
 - **On a Mac, with several `-d` and more than one worker,** a file no longer goes to a later destination now and then though the first has room (with Python 3.9 some two in ten thousand still did, with the `Note:`): each worker hands `cp` its open file by a number of its own.
 - **A refused move of `/proc/PID/cwd/`** of a container's process names the folder by `/proc/PID/root/...`, a path that can be moved. It named the path that was just typed.
 
+**On a Mac, update programs with `-wb`:** a rewrite writes into the file that is there, as `cp` does, and macOS keeps what it knew of the old file's signature. A program or library written over so can crash at its next start (`Code Signature Invalid`, `Killed: 9`) until the Mac restarts, with exit code 0 from hpcp; so in every version. With `-wb` it gets a new file, [as Apple advises](https://developer.apple.com/documentation/security/updating-mac-software).
+
 ## Upgrading to 10.14 from 10.13
 
 **A file written over an older copy no longer keeps that copy's set-user-ID, set-group-ID or sticky bit** where its source has none (not with `-co`, which leaves the mode as it is). With the `cp` of CentOS 7, EL8 and EL9 it did, with exit code 0: until the next run, and for good after a move. To look for such files: `find DIR -xdev -type f -perm /7000`.
