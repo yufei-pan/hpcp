@@ -21,9 +21,11 @@ hpcp.bat available on github: simple old tk based GUI intended for basic windows
 
 Scripts need no change, but for one rare case: with `-nds` and several sources, where one holds a link and a later one a folder of links by that name (`a/d -> x`, `b/d/l -> y`), the link that the run has just put there stays, and the run ends with 213 and `Destination clash`. Until now it was replaced by the folder, with a `Note:` and exit code 0. Copy the two to two places.
 
-**Trees of many folders are copied faster** (20,000 in memory with `-j 8`: 0.5 s in place of 0.8, a first copy and a rerun): the folders go to one worker for each 2,000 of them where that is more than a quarter of `-j`, which it always was. A tree without files, of links or folders alone, ends 0.1 s sooner.
+**Trees of many folders are copied faster** (20,000 in memory with `-j 8`: 0.55 s in place of 0.85, a first copy and a rerun): the folders go to one worker for each 2,000 of them where that is more than a quarter of `-j`, which it always was. A tree without files, of links or folders alone, ends 0.1 s sooner.
 
-**A rerun by a user** (several sources, or more than 64 folders) could end with `Permission denied` and a folder missing, now and then, where the copy has a read-only folder (0555) with something new in it. Each folder is now opened to its owner before what is in it is made.
+**Deep trees take longer,** because the folders are now made level by level: 4 chains of 500 folders in memory take 2.3 s in place of 1.8. Where each call waits for a file server (NFS, Lustre) the folder step of a deep tree, or of a tree with a high `-j`, can take several times as long as in 10.16.
+
+**A rerun by a user** could end with `Permission denied` and a folder missing where the copy has a read-only folder (0555) with something new in it: now and then with one source of more than 64 folders, and every time where two sources share that folder or one source is copied into a folder of another. Each folder is now opened to its owner before what is in it is made.
 
 A program that imports hpcp: `is_file_identical()` takes no `compare_metadata`, and `hash_file()` keeps no answers (`hash_file.cache_clear()` is gone).
 
