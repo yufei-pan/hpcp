@@ -8099,26 +8099,29 @@ class _SameAlready:
 		first_of_folder = folders != self.folders
 		st = os.stat(path, follow_symlinks=False)
 		if not stat.S_ISREG(st.st_mode):
-			return False  # (before the door, which makes a folder of a link on the way: for nothing where the source is gone, or no plain file any more; the full way says what it is)
-		if first_of_folder:
-			self.folders, self.base = folders, _door_look(folders[1], path)
-		if self.base is None:
-			return False
-		# (The source by its path, as copy_file takes it: of a folder that is replaced meanwhile, the one that is there now.)
-		there = os.stat(name, dir_fd=self.base, follow_symlinks=False)
-		if not (st.st_size == there.st_size and st.st_mtime_ns == there.st_mtime_ns and
-				(st.st_mode, st.st_uid, st.st_gid) == (there.st_mode, there.st_uid, there.st_gid)):
-			return False
-		size = min(st.st_size, HASH_SIZE)
-		if size > _PLAIN_BYTES:
-			return None
+			return False  # (gone, or no plain file any more: the full way says what it is)
 		# (-hs 0 reads neither file, so neither is opened to be read: a file server is asked for each such open, and told of its close. An empty file is opened else: one that cannot be read is told.)
 		how, at = (_LANDING_READ_FLAGS | os.O_NONBLOCK, int) if HASH_SIZE else (_CARRY_PATH_FLAGS, '/proc/self/fd/{}'.format)
 		first = second = None
 		try:
-			first = os.open(path, how)
-			if first_of_folder and not _as_listed(first, st, listed):
+			if first_of_folder:
+				first = os.open(path, how)
+				if not _as_listed(first, st, listed):
+					return False
+				# (Both asked of the source before the door, which makes a folder of a link on the way to the copy: for nothing where the source is not as listed.)
+				self.folders, self.base = folders, _door_look(folders[1], path)
+			if self.base is None:
 				return False
+			# (The source by its path, as copy_file takes it: of a folder that is replaced meanwhile, the one that is there now.)
+			there = os.stat(name, dir_fd=self.base, follow_symlinks=False)
+			if not (st.st_size == there.st_size and st.st_mtime_ns == there.st_mtime_ns and
+					(st.st_mode, st.st_uid, st.st_gid) == (there.st_mode, there.st_uid, there.st_gid)):
+				return False
+			size = min(st.st_size, HASH_SIZE)
+			if size > _PLAIN_BYTES:
+				return None
+			if first is None:
+				first = os.open(path, how)
 			second = os.open(name, how, dir_fd=self.base)
 			if size and os.pread(first, size + 1, st.st_size - size) != os.pread(second, size + 1, st.st_size - size):
 				return False
