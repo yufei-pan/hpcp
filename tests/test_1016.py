@@ -186,6 +186,29 @@ def test_a_link_where_another_source_has_a_folder_of_links_is_told(tmp_path, ord
 	assert rc == expected and os.path.islink(str(tmp_path / 'out/d/l')) and os.path.islink(str(tmp_path / 'a/d/l')) and os.path.islink(str(tmp_path / 'b/d')), output
 
 
+@pytest.mark.parametrize('tail', [[], ['-rme', '-rf'], ['-rm', '-rf']], ids=['copy', 'rme', 'rm'])
+def test_a_link_put_by_this_run_is_not_replaced_by_another_source_s_folder_of_links(tmp_path, tail):
+	# (The source with the link sorts first here: 10.16 put out/d, made it a folder for b/d/l, with a Note and exit code 0, and -rm removed both sources.)
+	for folder in ('a', 'b/d', 'out'):
+		(tmp_path / folder).mkdir(parents=True)
+	os.symlink('y', str(tmp_path / 'a/d'))
+	os.symlink('x', str(tmp_path / 'b/d/l'))
+	write(tmp_path / 'out/spare')
+	for _ in range(2):  # (and not by the next run)
+		rc, output = run(['a/', 'b/', '-d', 'out/', '-nds'] + tail, tmp_path)
+		assert rc == 213 and b'that this run has put there' in output and os.readlink(str(tmp_path / 'out/d')) == 'y', output
+		assert (tmp_path / 'out/spare').exists() and os.path.islink(str(tmp_path / 'a/d')) and os.path.islink(str(tmp_path / 'b/d/l'))
+
+
+def test_a_link_that_an_older_run_left_gives_way_to_a_folder_under_nds(tmp_path):
+	(tmp_path / 'b/d').mkdir(parents=True)
+	(tmp_path / 'out').mkdir()
+	os.symlink('x', str(tmp_path / 'b/d/l'))
+	os.symlink('y', str(tmp_path / 'out/d'))
+	rc, output = run(['b/', '-d', 'out/', '-nds'], tmp_path)
+	assert rc == 0 and os.readlink(str(tmp_path / 'out/d/l')) == 'x', output
+
+
 # A destination that folds case, stood in for: every name below ./out is taken in lower case (a path, and a name below a folder held there).
 _FOLDS_OUT = r'''
 OUT = os.path.realpath('out')
@@ -205,16 +228,17 @@ for name in ('open', 'stat', 'lstat', 'mkdir', 'rmdir', 'symlink', 'readlink', '
 
 
 @by_descriptors
-@pytest.mark.parametrize('how, expected', [([], 162), (['-rme', '-rf'], 212)], ids=['copy', 'rme'])
-def test_under_nds_a_volume_that_folds_case_keeps_the_links_in_their_order(tmp_path, how, expected):
+@pytest.mark.parametrize('folder, link, expected, told', [('D', 'd', 162, b'is a directory in the destination'), ('d', 'D', 213, b'that this run has put there')], ids=['folder-first', 'link-first'])
+@pytest.mark.parametrize('how', [[], ['-rme', '-rf']], ids=['copy', 'rme'])
+def test_under_nds_a_volume_that_folds_case_keeps_the_links_in_their_order(tmp_path, how, folder, link, expected, told):
 	# (src/D/l needs the folder out/D, src/d is a link at out/d: one name there. Made many at a time, d was made first and then replaced by the folder, exit code 0, and -rme removed what was extra.)
-	(tmp_path / 'src/D').mkdir(parents=True)
-	os.symlink('x', str(tmp_path / 'src/D/l'))
-	os.symlink('y', str(tmp_path / 'src/d'))
+	(tmp_path / 'src' / folder).mkdir(parents=True)
+	os.symlink('x', str(tmp_path / 'src' / folder / 'l'))
+	os.symlink('y', str(tmp_path / 'src' / link))
 	write(tmp_path / 'out/spare')
 	code = 'import os, sys\nsys.path.insert(0, %r)\nimport hpcp\n' % os.path.dirname(HPCP) + _FOLDS_OUT + 'sys.argv[0] = "hpcp"\nhpcp.main()\n'
 	done = subprocess.run([sys.executable, '-c', code, 'src/', '-d', 'out/', '-nds', '-s'] + how, cwd=str(tmp_path), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
-	assert done.returncode == expected and b'is a directory in the destination' in done.stdout and (tmp_path / 'out/spare').exists(), done.stdout[-2000:]
+	assert done.returncode == (212 if how and folder == 'D' else expected) and told in done.stdout and (tmp_path / 'out/spare').exists(), done.stdout[-2000:]
 
 
 # ---- The last look

@@ -17,6 +17,12 @@ Block-image functionality is in **beta**. Only available on Linux. Possible use 
 
 hpcp.bat available on github: simple old tk based GUI intended for basic windows functionality.
 
+## Upgrading to 10.17 from 10.16
+
+Scripts need no change, but for one rare case: with `-nds` and several sources, where one holds a link and a later one a folder of links by that name (`a/d -> x`, `b/d/l -> y`), the link that the run has just put there stays, and the run ends with 213 and `Destination clash`. Until now it was replaced by the folder, with a `Note:` and exit code 0. Copy the two to two places.
+
+A program that imports hpcp: `is_file_identical()` takes no `compare_metadata`, and `hash_file()` keeps no answers (`hash_file.cache_clear()` is gone).
+
 ## Upgrading to 10.16 from 10.15
 
 Scripts need no change. Three things look different: errors about links come after the links that could be made, the bar of the links is drawn ten times a second at the most, and the line `Using xxhash for skipping` is now `Comparing the last 64.00 KiB of both files for skipping`.

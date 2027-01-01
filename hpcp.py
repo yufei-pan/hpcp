@@ -4115,6 +4115,7 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 				if st is not None and stat.S_ISLNK(st.st_mode):
 					if os.path.samestat(source_stat, st):
 						_placed[d] = places
+						_LINKS_MADE.add((st.st_dev, st.st_ino))
 						continue
 					at, how = _at(where(d), os.path.basename(d)), _fd_of(where(d))
 					there = os.readlink(*at, **how) == linkedTargetFile
@@ -4235,6 +4236,9 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 							os.path.isdir(os.path.join(os.path.dirname(src), linkedTargetFile)), **_fd_of(base))
 					_settle_link(base, os.path.basename(dest), src, source_stat, linkedTargetFile if same else None)
 					_placed[dest] = places
+					put = look(dest) if NO_DIRECTORY_SYNC else None  # (elsewhere every folder was made before the first link, and a link finds it in its place)
+					if put is not None:
+						_LINKS_MADE.add((put.st_dev, put.st_ino))
 					if link_dirs is not None:
 						link_dirs.add(os.path.dirname(os.path.abspath(dest)))
 					if keep_target:
@@ -5925,6 +5929,8 @@ _CURSORS = {}
 # The keys of the refusals this process has said (_Refused.key): a directory sync's 213 line, or a file's note (_copy_file).
 # Cleared with the cursors.
 _NOTED = set()
+# (st_dev, st_ino) of the links that the run has put at a destination (create_sym_links), under -nds: no directory of another source takes the place of one (_door_step).
+_LINKS_MADE = set()
 # [the run whose cursors these are (RUN_ID), this process's budget for them (_hold_budget, taken at the run's start: a forked
 # worker inherits it with the limit it was taken from)]
 _CURSORS_RUN = [None, None]
@@ -5952,6 +5958,7 @@ def _close_cursors():
 	"""Close every descriptor the door holds in this process, and forget what it walked by path (a new run, the run's end)."""
 	_BY_PATH.clear()
 	_NOTED.clear()
+	_LINKS_MADE.clear()
 	while _CURSORS:
 		held = _CURSORS.popitem()[1]
 		if isinstance(held, _HeldDirs):
@@ -6164,6 +6171,8 @@ def _door_step(base, name, current, make, source, below, first=None):
 			raise NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), current)
 		kind = _kind_of(st)
 		link = os.readlink(*_at(base, name), **how) if stat.S_ISLNK(st.st_mode) else None
+		if (st.st_dev, st.st_ino) in _LINKS_MADE:
+			raise _Refused(f'{current} is a link to {link} that this run has put there: not copying ', ' below it; copy the two to two places')
 		above = source
 		for _ in range(below):
 			above = above and os.path.dirname(above.rstrip(os.sep))
