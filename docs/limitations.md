@@ -509,6 +509,6 @@ Approved known limitations and deferrals. Reviewers: read this first, and don't 
 
 ### Under `-nds`, a link that another source's folder of links replaces
 - **Kind:** deferred.
-- **What the operator sees:** `hpcp a/ b/ -d out/ -nds`, where `a/d` is a link and `b/d/l` is a link in a folder of its own: `out/d` is made as the link and then as the folder that `l` needs, with a `Note:` and exit code 0, and `a/d` is nowhere. So in 10.15 too. Where the source with the folder sorts first by name (`a/d/l`, `b/d`), hpcp tells it and ends with 162.
+- **What the operator sees:** `hpcp a/ b/ -d out/ -nds`, where `a/d` is a link and `b/d/l` is a link in a folder of its own: `out/d` is made as the link and then as the folder that `l` needs, with a `Note:` and exit code 0, and `a/d` is nowhere. So in 10.15 too, and so where a volume takes two names for one (case folded: `src/D` a link, `src/d/l` a link in a folder). Where the source with the folder sorts first by name (`a/d/l`, `b/d`), hpcp tells it and ends with 162.
 - **Why:** to tell it, the loop that makes links one by one has to know the places of all the links before it replaces one on a folder's way.
 - **Revisit when:** 10.17.
