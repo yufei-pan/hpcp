@@ -8082,7 +8082,7 @@ def _path_below(path, root):
 
 def copy_files_bulk_batch(current_jobs, full_hash=False, verbose=False, concurrent_processes=0):
 	total_size = 0
-	start_time = time.monotonic()
+	total_time = 0
 	symLinks = {}
 	for (src_path, dest_paths, f, root) in current_jobs:
 		source_relative_path = _path_below(f, src_path)
@@ -8090,10 +8090,11 @@ def copy_files_bulk_batch(current_jobs, full_hash=False, verbose=False, concurre
 			dests = dest_paths
 		else:
 			dests = [os.path.join(dest_path, source_relative_path) for dest_path in dest_paths]
-		size , _ , rtnSymLinks = copy_file(f, dests, full_hash, verbose,concurrent_processes, listed=root and root + (source_relative_path,))
+		size , cpTime , rtnSymLinks = copy_file(f, dests, full_hash, verbose,concurrent_processes, listed=root and root + (source_relative_path,))
 		total_size += size
+		total_time += cpTime
 		symLinks.update(rtnSymLinks)
-	return total_size , time.monotonic() - start_time, symLinks
+	return total_size , total_time, symLinks
 
 def get_copy_file_job_iter(jobs):
 	"""(src_path, dest_paths, file, src_path's _LISTED_ROOTS entry or None) for each file of each job, a job's files in path
@@ -8351,7 +8352,8 @@ def copy_files_serial_batch(jobs, full_hash=False, verbose=False,exclude=None,ex
 		for file in _path_order(file_list):
 			_check_stop()
 			srcRelativePath = _path_below(file, src_path)
-			size, cpTime ,rtnSymLinks = copy_file(file, [os.path.join(dest_path, srcRelativePath) for dest_path in dest_paths],full_hash = full_hash, verbose=verbose, listed=root and root + (srcRelativePath,))
+			size, cpTime ,rtnSymLinks = copy_file(file, [os.path.join(dest_path, srcRelativePath) for dest_path in dest_paths],full_hash = full_hash, verbose=verbose,
+				listed=root and root + (srcRelativePath,))
 			apb.update(num_files=1,cpSize=size,cpTime=cpTime,files_per_job=1)
 			links.update(rtnSymLinks)
 			apb.rate_limit()
@@ -16955,7 +16957,7 @@ def _same_from(at, first, second, second_open=None, first_open=None):
 			chunk = one.read(1 << 20)
 			if chunk != other.read(1 << 20):
 				return False
-			if not chunk:
+			if len(chunk) < 1 << 20:  # (a buffered read gives less at the end alone)
 				return True
 
 # Filesystems where a stat by name is a round trip to a server for each part of the path the client checks again: there

@@ -406,6 +406,33 @@ def test_a_file_that_says_no_size_and_has_content_is_not_taken_for_an_empty_one(
 	assert _left_alone(a_run / 'src/none', a_run / 'out/none')
 
 
+@pytest.mark.parametrize('at, hash_size, full, copys_time, same', [
+	(4000, 1000, False, 1, False),
+	(3999, 1000, False, 1, True),
+	((1 << 20) + 3, 1 << 24, False, 1, False),
+	((1 << 20) + 3, 1000, True, 1, False),
+	(0, 0, True, 1, True),
+	(0, 1000, False, 315532800, False),
+], ids=['first-of-the-end', 'before-the-end', 'behind-a-mib', 'behind-a-mib-fh', 'fh-hs-0', 'a-time-that-vfat-cannot-keep'])
+def test_what_of_a_file_a_rerun_compares(tmp_path, monkeypatch, at, hash_size, full, copys_time, same):
+	# (One byte differs, at: in the last -hs bytes it is seen, before them with -fh alone, and with -hs 0 never. A copy whose time says nothing is read whole.)
+	size = 5000 if at < 5000 else at + 2000
+	for top in ('src', 'out'):
+		write(tmp_path / top, b'a' * size if top == 'src' else b'a' * at + b'b' + b'a' * (size - at - 1))
+		os.utime(str(tmp_path / top), (1, 1 if top == 'src' else copys_time))
+	monkeypatch.setattr(hpcp, 'HASH_SIZE', hash_size)
+	assert hpcp.is_file_identical(str(tmp_path / 'src'), str(tmp_path / 'out'), size, full_hash=full) is same
+
+
+@pytest.mark.parametrize('how, told', [
+	([], 'Comparing the last 64.00 KiB of both files'), (['-fh'], 'Comparing all of both files'), (['-co'], 'Comparing all of both files'), (['-co', '-hs', '0'], 'Using file attributes only'),
+], ids=['plain', 'fh', 'co', 'co-hs-0'])
+def test_a_run_says_what_it_compares(tmp_path, how, told):
+	write(tmp_path / 'src/f')
+	rc, output = run(['src/', '-d', 'out/', '-s'] + how, tmp_path)
+	assert rc == 0 and told + ' for skipping' in output.decode(), output
+
+
 @by_descriptors
 @pytest.mark.parametrize('hash_size', [65536, 0])
 def test_a_file_that_is_right_costs_few_calls(tmp_path, monkeypatch, reset_hpcp_globals, hash_size):
