@@ -36,6 +36,8 @@ The waits above are simulated, on a local disk. @NFS17@
 
 **A script that reads what hpcp prints** sees the folder step say other things. `Syncing Dir for N folders with J workers` (J is `-j`) now counts the sources' own folders too, and comes for a source without a subfolder as well (`for 1 folders`); with `-s` it takes the place of `Syncing Dir from N in single thread`; where several sources have a folder of their own at the destination (`a b`, not `a/ b/`) it comes for those first and again for what is below them. The speeds under it (`Time taken:`, `folder/s`) come only where workers were started.
 
+**With `-F`,** the folder step of a large tree can take longer: it waits for the rate where 10.16 had handed all of it out at once (3,000 folders with `-F 500 -j 128`: 6 s in place of 0.2).
+
 **A rerun by a user** could end with `Permission denied` and a folder missing where the copy has a read-only folder (0555) with something new in it: now and then with one source of more than 64 folders, and every time where two sources share that folder or one source is copied into a folder of another. What such a folder refuses is now made once more when all the others are done, and the folder's own turn has opened it to its owner.
 
 A program that imports hpcp: `is_file_identical()` takes no `compare_metadata`, `hash_file()` keeps no answers (`hash_file.cache_clear()` is gone), and `sync_directory_metadata_bulk_batch()` returns five values, not four.
