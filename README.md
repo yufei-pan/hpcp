@@ -21,24 +21,22 @@ hpcp.bat available on github: simple old tk based GUI intended for basic windows
 
 Scripts need no change. Three things look different: errors about links come after the links that could be made, the bar of the links is drawn ten times a second at the most, and the line `Using xxhash for skipping` is now `Comparing the last 64.00 KiB of both files for skipping`.
 
-**On Linux, links take a fifth to a third of the time, and a rerun over small files about a fifth less:**
+**On Linux, links take a fifth of the time (with `-s` a third), and a copy of many small files, the first or a rerun, about a sixth less:**
 
 | 100,000, `-j 8`, 32 cores under load, the best of 5 | 10.15 | 10.16 | `cp -a` | `rsync -a` |
 |---|---|---|---|---|
-| links, in memory | 4.3 s | 0.8 s | 0.4 s | 0.5 s |
-| links, again | 3.8 s | 0.8 s | 0.7 s | 0.4 s |
+| links, in memory | 3.7 s | 0.7 s | 0.4 s | 0.5 s |
+| links, again | 3.2 s | 0.6 s | 0.7 s | 0.3 s |
 | links, on XFS | 4.9 s | 1.1 s | 1.1 s | 1.1 s |
-| files of 4 KiB, again, in memory | 1.1 s | 0.9 s | 0.8 s | 0.3 s |
-| the same with `-s` | 2.7 s | 2.4 s | | |
-| files of 4 KiB, again, on XFS | 1.6 s | 1.3 s | 2.0 s | 0.3 s |
+| files of 4 KiB, in memory | 1.3 s | 1.1 s | 0.6 s | 1.3 s |
+| files, again | 1.0 s | 0.9 s | 0.6 s | 0.3 s |
+| files, again, on XFS | 1.6 s | 1.3 s | 2.0 s | 0.3 s |
 
 These are local disks. Over NFS (a CentOS 7 client) links take a quarter to a half of the time, on a first copy and a rerun, and a half to nine tenths where a link's text has changed. @NFS@
 
 - **Links** are made by the workers where there are many or each takes long. With `-lt`, `-co`, `-nds`, several `-d`, or where two sources have a link of one name, they are still made one by one.
-- **A rerun** compares the ends of the two files and no longer hashes them. What makes a file right has not changed: its size, its time and the last 64 KiB (`-hs`). `rsync` does not read that end; with `-hs 0` neither does hpcp.
-- **The check at a copy's end** lists each folder of the destination and no longer looks at each file, but for a move, several `-d`, where something is mounted below the destination, or where the mounts cannot be asked (macOS, Windows, a chroot without `/proc`).
-
-A first copy of files takes as long as before.
+- **The check at a copy's end** lists each folder of the destination and no longer looks at each file. That is what small files gain on a local disk. A move, several `-d` and files that are named (by a list too) gain nothing, nor does a tree with fewer than eight files to a folder, a destination with something mounted below it, or a system where the mounts cannot be asked (macOS, Windows, a chroot without `/proc`).
+- **A rerun** compares the ends of the two files and no longer hashes them. Without [xxhash](#installation) (`pip` installs none on Python 3.6) that is much faster for larger files: 20,000 of 100 KiB in memory take 0.2 s in place of 0.5, and with `-s` 0.7 s in place of 2.1. What makes a file right has not changed: its size, its time and the last 64 KiB (`-hs`). `rsync` does not read that end; with `-hs 0` neither does hpcp.
 
 ## Upgrading to 10.15 from 10.14
 
