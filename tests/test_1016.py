@@ -684,6 +684,16 @@ def test_folders_get_as_many_workers_as_their_work_pays_for(tmp_path, monkeypatc
 	assert asked.value.args == (expected,)
 
 
+def test_each_source_s_own_folder_is_made_before_anything_below_one(tmp_path, monkeypatch, reset_hpcp_globals):
+	# (A worker that makes one on the way to what is below it gives it the umask's mode until its own turn: a 0700 one was open to others, for good after a kill.)
+	for name in ('a/x', 'b/x', 'out'):
+		(tmp_path / name).mkdir(parents=True)
+	made, real = [], hpcp._sync_directory
+	monkeypatch.setattr(hpcp, '_sync_directory', lambda src, *args: made.append(src) or real(src, *args))
+	_quiet(hpcp.sync_directories_parallel_batch, [(str(tmp_path / name), [str(tmp_path / 'out' / name)]) for name in 'ab'], 1)
+	assert made == [str(tmp_path / name) for name in ('a', 'b', 'a/x', 'b/x')] and not hpcp.ERRORS
+
+
 def _jobs_of(monkeypatch):
 	jobs, real = [], hpcp._submit_task
 	monkeypatch.setattr(hpcp, '_submit_task', lambda executor, job, folders, last: jobs.append([folder for _, folder, _ in folders]) or real(executor, job, folders, last))

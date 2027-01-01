@@ -9122,8 +9122,14 @@ def sync_directories_parallel_batch(jobs, max_workers, verbose=False,folder_per_
 		symLinks.update(copy_file(src, dests)[2])
 	left = _folder_syncs(jobs, lambda src: get_file_list(src, max_workers=max_workers,exclude=exclude,parallel_file_listing=parallel_file_listing)[3],
 		copy_link_or_file, exclude)
-	for last in (False, True):
-		left = _sync_folders(left, last, max_workers, folder_per_job, verbose, symLinks, records)
+	# Several sources: each one's own folder first, all of them, before anything below one is begun. What a worker makes on its way has the umask's mode until its
+	# own turn: a 0700 source's copy was open to others meanwhile, for good after a kill. 10.16 made these first too.
+	own = [sync for sync in left if sync[0] == sync[1]]
+	rounds = [own, [sync for sync in left if sync[0] != sync[1]]] if len(own) > 1 else [left]
+	refused = []
+	for part in rounds:
+		refused += _sync_folders(part, False, max_workers, folder_per_job, verbose, symLinks, records)
+	_sync_folders(refused, True, max_workers, folder_per_job, verbose, symLinks, records)
 	return symLinks, records
 
 def sync_directories_serial_batch(jobs,exclude=None):
