@@ -655,3 +655,87 @@ def test_an_xattr_is_given_to_a_copy_that_may_not_be_read(tmp_path):
 	rc, output = run(["src/", "-d", "out/", "-hs", "0", "-s"], tmp_path)
 	assert rc == 0, output[-2000:]
 	assert os.getxattr(str(tmp_path / "out/f"), "user.note") == b"1"
+
+
+# ---- 10.17: folders
+
+def _folders(top, number):
+	for n in range(number):
+		(top / 'src' / ('a%d' % (n // 100)) / ('d%d' % n)).mkdir(parents=True)
+	(top / 'out').mkdir(exist_ok=True)
+	return [(str(top / 'src') + os.sep, [str(top / 'out') + os.sep])]
+
+
+@pytest.mark.parametrize('number, workers, expected', [(6000, 8, 3), (600, 8, 2), (600, 32, 8), (30, 2, 2)])
+def test_many_folders_get_more_workers(tmp_path, monkeypatch, reset_hpcp_globals, number, workers, expected):
+	# (Always a quarter of them up to 10.16: 20,000 folders with -j 8 waited for two.)
+	class Asked(Exception):
+		pass
+	def pool(max_workers):
+		raise Asked(max_workers)
+	monkeypatch.setattr(hpcp, '_copy_pool', pool)
+	jobs = _folders(tmp_path, number)
+	with pytest.raises(Asked) as asked:
+		_quiet(hpcp.sync_directories_parallel_batch, jobs, workers)
+	assert asked.value.args == (expected,)
+
+
+def test_the_last_folder_jobs_are_small(tmp_path, monkeypatch, reset_hpcp_globals):
+	sizes, real = [], hpcp._submit_task
+	monkeypatch.setattr(hpcp, '_submit_task', lambda executor, job, folders: sizes.append(len(folders)) or real(executor, job, folders))
+	_quiet(hpcp.sync_directories_parallel_batch, _folders(tmp_path, 2100), 8, folder_per_job=1000)
+	assert sum(sizes) == 2100 and max(sizes) <= 2100 // 4 and max(sizes[-2:]) <= 64 and not hpcp.ERRORS, sizes
+	assert sum(len(folders) for _, folders, _ in os.walk(str(tmp_path / 'out'))) == 2121
+
+
+@by_descriptors
+def test_a_source_folder_is_looked_at_once(tmp_path, monkeypatch, reset_hpcp_globals):
+	(source, dests), = _folders(tmp_path, 50)
+	folders = [(source, source + 'a0/d%d' % n, dests) for n in range(50)]
+	real, looks = {name: getattr(os, name) for name in ('stat', 'lstat')}, []
+	for name in real:
+		monkeypatch.setattr(os, name, lambda path, *args, _real=real[name], **how: looks.append(path) or _real(path, *args, **how))
+	_, out = _quiet(hpcp.sync_directory_metadata_bulk_batch, folders)
+	assert len([path for path in looks if str(path).startswith(source)]) == 50 and not hpcp.ERRORS, looks
+
+
+def test_a_copy_of_no_files_does_not_wait_for_them(tmp_path, monkeypatch, reset_hpcp_globals):
+	# (The loop that hands them out slept once, 0.1 s, before it saw that there are none: a tree of links or folders alone.)
+	monkeypatch.setattr(time, 'sleep', lambda seconds: pytest.fail('slept'))
+	(tmp_path / 'src').mkdir()
+	(tmp_path / 'out').mkdir()
+	done, _ = _quiet(hpcp.copy_file_list_parallel_batch, [(str(tmp_path / 'src'), [str(tmp_path / 'out')], set())], 4)
+	assert done == (0, 0, {})
+
+
+def test_a_folder_is_synced_before_what_is_in_it(tmp_path, monkeypatch, reset_hpcp_globals):
+	# (In path order, a worker could come to d/new before another had opened a copy of a read-only d to its owner again: Permission denied, 193, in a rerun by a user, now and then.)
+	(tmp_path / 'src/a/b/c/d').mkdir(parents=True)
+	(tmp_path / 'src/a/b/e').mkdir()
+	(tmp_path / 'src/f/g').mkdir(parents=True)
+	for folder in ('a', 'a/b', 'f'):
+		os.chmod(str(tmp_path / 'src' / folder), 0o710)
+	(tmp_path / 'out').mkdir()
+	real = hpcp._submit_task
+	def submit(executor, job, folders):
+		for _, folder, _ in folders:
+			above = os.path.dirname(str(tmp_path / 'out' / os.path.relpath(folder, str(tmp_path / 'src'))))
+			assert os.path.isdir(above) and (above.endswith(('out', 'c')) or stat.S_IMODE(os.stat(above).st_mode) == 0o710), folder
+		return real(executor, job, folders)
+	monkeypatch.setattr(hpcp, '_submit_task', submit)
+	_quiet(hpcp.sync_directories_parallel_batch, [(str(tmp_path / 'src') + os.sep, [str(tmp_path / 'out') + os.sep])], 8, folder_per_job=1)
+	assert sorted(os.path.relpath(path, str(tmp_path / 'out')) for path, _, _ in os.walk(str(tmp_path / 'out'))) == ['.', 'a', 'a/b', 'a/b/c', 'a/b/c/d', 'a/b/e', 'f', 'f/g'] and not hpcp.ERRORS
+
+
+@by_descriptors
+def test_a_link_that_another_worker_has_made_a_folder_by_now_is_looked_at_again(a_run, monkeypatch):
+	# (Under -nds the workers make the folders on the way as they meet them: one that had seen the link asked what it says, "Invalid argument", and its file failed.)
+	os.symlink('x', str(a_run / 'out/d'))
+	real = os.readlink
+	def readlink(path, *args, **how):
+		if path == 'd' and os.path.islink(str(a_run / 'out/d')):
+			os.unlink(str(a_run / 'out/d'))
+			os.mkdir(str(a_run / 'out/d'))
+		return real(path, *args, **how)
+	monkeypatch.setattr(os, 'readlink', readlink)
+	assert hpcp._dest_directory(str(a_run / 'out/d')).__class__ is int and not hpcp.ERRORS

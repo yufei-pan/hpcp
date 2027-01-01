@@ -562,20 +562,20 @@ def test_non_root_ownership_falls_back_to_the_group_like_cp(tmp_tree, hpcp_mod, 
 
 
 def _owned_by_another(monkeypatch, hpcp_mod, path):
-	"""Make hpcp's os.stat show path owned by the next uid: the source of another user, which a non-root sync cannot give its
+	"""Make hpcp's os.stat and os.lstat show path owned by the next uid: the source of another user, which a non-root sync cannot give its
 	destination. Returns the stat it shows."""
-	real = os.stat
 	class Other:
 		def __init__(self, st):
 			self._st = st
 			self.st_uid = st.st_uid + 1
 		def __getattr__(self, name):
 			return getattr(self._st, name)
-	def fake(target, *args, **kwargs):
-		st = real(target, *args, **kwargs)
-		return Other(st) if target == path else st
-	monkeypatch.setattr(hpcp_mod.os, 'stat', fake)
-	return Other(real(path))
+	for name in ('stat', 'lstat'):
+		def fake(target, *args, _real=getattr(os, name), **kwargs):
+			st = _real(target, *args, **kwargs)
+			return Other(st) if target == path else st
+		monkeypatch.setattr(hpcp_mod.os, name, fake)
+	return os.lstat(path)
 
 
 @pytest.mark.skipif(os.name == 'nt' or os.geteuid() != 0, reason='needs root to give the destination another owner')
