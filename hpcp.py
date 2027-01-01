@@ -8842,7 +8842,7 @@ def finish_directories(records, max_workers, sync=False):
 				for future in _wait(futures, executor):
 					futures.discard(future)
 					_task_result(future, (0, 0, {}), 'Copy process crashed')
-	for record in reversed(shut):
+	for record in sorted(shut, key=lambda record: -os.path.abspath(record[1]).count(os.sep)):  # (by depth, not by path: a -d that is a link into another's tree sorts by its own name)
 		_check_stop()
 		_finish_directory(record, sync)
 

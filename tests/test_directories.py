@@ -151,7 +151,7 @@ def test_the_finish_goes_in_path_order_and_folders_that_shut_their_owner_out_las
 	monkeypatch.setattr(hpcp, '_finish_directory', lambda record, sync=False: order.append(os.path.relpath(record[1], str(tmp_path))))
 	shut = {'a', 'a/b', 'x'}
 	hpcp.finish_directories([_record(str(tmp_path / p))[:2] + (0o607 if p in shut else 0o755, 0, 0, None) for p in ('x', 'a', 'a/b/c', 'y', 'a/b', 'a/b/c/d')], 1)
-	assert order == ['a/b/c', 'a/b/c/d', 'y', 'x', 'a/b', 'a']
+	assert order == ['a/b/c', 'a/b/c/d', 'y', 'a/b', 'a', 'x']
 
 
 _SETTERS = ('chmod', 'fchmod', 'utime', 'setxattr', 'removexattr', 'chown', 'fchown', 'chflags')

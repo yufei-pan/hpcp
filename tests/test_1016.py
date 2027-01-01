@@ -845,6 +845,23 @@ def test_a_folder_that_shuts_its_owner_out_gets_its_mode_after_what_is_in_it(tmp
 			os.chmod(str(tmp_path / name), 0o755)
 
 
+@pytest.mark.skipif(os.name == 'nt' or os.geteuid() == 0, reason='root may look into every folder')
+def test_the_shut_folders_go_deepest_first_also_where_one_d_is_a_link_into_another(a_run, monkeypatch):
+	# (By path the link zz came after a/b, and its mode, which is a's, went on first: nothing below a could be reached, and a/b kept the mode it had, 193.)
+	(a_run / 'out/a/b').mkdir(parents=True)
+	os.symlink('a', str(a_run / 'out/zz'))
+	monkeypatch.setattr(hpcp, 'NAMED_DESTS', frozenset([str(a_run / 'out'), str(a_run / 'out/zz')]))
+	try:
+		_quiet(hpcp.finish_directories, [('s', str(a_run / 'out' / name), 0o600, 10 ** 18, 10 ** 18, None) for name in ('a', 'a/b', 'zz')], 1)
+		# (zz is a itself: the one of the two that comes second finds it shut, as in 10.16.)
+		assert not any(str(a_run / 'out/a/b') in error for error in hpcp.ERRORS), hpcp.ERRORS
+		os.chmod(str(a_run / 'out/a'), 0o700)
+		assert stat.S_IMODE(os.stat(str(a_run / 'out/a/b')).st_mode) == 0o600
+	finally:
+		os.chmod(str(a_run / 'out/a'), 0o700)
+		os.chmod(str(a_run / 'out/a/b'), 0o700)
+
+
 def test_a_stop_is_acted_on_while_a_rate_limit_waits(tmp_path):
 	# (With -F 4 the folder step of this tree takes some 27 s, nearly all of it the parent's wait for the rate before its last job, with no job running: a stop is only recorded there, and is looked at each time round.)
 	_folders(tmp_path, 80)
