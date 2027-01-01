@@ -344,6 +344,18 @@ def _as(out, src):
 
 
 @by_descriptors
+def test_a_short_read_is_not_taken_for_the_end_of_a_file(a_run, monkeypatch):
+	# (Some FUSE mounts give less than was asked for: two equal pieces say nothing of what follows them.)
+	write(a_run / 'src/f', 'a' * 8192)
+	write(a_run / 'out/f', 'a' * 4096 + 'b' * 4096)
+	_as(a_run / 'out/f', a_run / 'src/f')
+	assert not _the_quick_look_at(a_run / 'src/f', a_run / 'out/f')
+	real = os.pread
+	monkeypatch.setattr(os, 'pread', lambda fd, number, at: real(fd, min(number, 4096), at))
+	assert not _the_quick_look_at(a_run / 'src/f', a_run / 'out/f')
+
+
+@by_descriptors
 def test_a_file_that_says_no_size_and_has_content_is_not_taken_for_an_empty_one(a_run):
 	# (A file of /proc: 0 bytes by its stat, and a page of text. The empty copy of its mode and time was taken for right, where 10.15 reads it and copies.)
 	src = '/proc/%d/limits' % os.getpid()

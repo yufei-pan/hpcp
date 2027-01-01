@@ -8123,9 +8123,12 @@ class _SameAlready:
 			if first is None:
 				first = os.open(path, how)
 			second = os.open(name, how, dir_fd=self.base)
-			# (One byte behind the size is asked for, of an empty one too: a file of /proc or /sys, and of some FUSE mounts, says 0 bytes and has some.)
-			if HASH_SIZE and os.pread(first, size + 1, st.st_size - size) != os.pread(second, size + 1, st.st_size - size):
-				return False
+			if HASH_SIZE:
+				# (One byte behind the size is asked for, of an empty one too: a file of /proc or /sys, and of some FUSE mounts, says 0 bytes and has some. What gives more or less than its
+				# size, as a mount that reads short does, says nothing of the rest.)
+				end = os.pread(first, size + 1, st.st_size - size)
+				if len(end) != size or end != os.pread(second, size + 1, st.st_size - size):
+					return False
 			# (As copy_file asks: each of the source's is given, and of what the copy alone has only a portable name is taken away: _settle_identical.)
 			names, theirs = _same_names(at(first), st.st_dev), _same_names(at(second), there.st_dev)
 			return not any(name not in names and _is_portable_xattr(name) for name in theirs) and all(_has_the_same(at(second), at(first), name) for name in names)
