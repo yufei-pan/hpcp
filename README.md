@@ -19,7 +19,7 @@ hpcp.bat available on github: simple old tk based GUI intended for basic windows
 
 ## Upgrading to 10.17 from 10.16
 
-Scripts need no change, but for one rare case: with `-nds` and several sources, where one holds a link and a later one a folder of links by that name (`a/d -> x`, `b/d/l -> y`), the link that the run has just put there stays, and the run ends with 213 and `Destination clash`. Until now it was replaced by the folder, with a `Note:` and exit code 0. Copy the two to two places.
+Scripts need no change, but for one rare case: with `-nds` and several sources, where one holds a link and a later one a folder of links by that name (`a/d -> x`, `b/d/l -> y`), the link that the run has just put there stays, and the run ends with 213 and `Destination clash`. Until now it was replaced by the folder, with a `Note:` and exit code 0. Copy the two to two places. (What the run prints has changed too: below.)
 
 **Trees of many folders are copied faster,** by far the most where each call waits for a file server (NFS, Lustre). A folder takes 5 calls in place of 9, in a rerun 3 in place of 8; a small tree starts no worker for its folders, and a large one as many as its work pays for, from a quarter of `-j` (until now always that) up to all of it:
 
@@ -32,9 +32,13 @@ Scripts need no change, but for one rare case: with `-nds` and several sources, 
 
 The pass at the end that gives the folders their times and modes goes the same way, and no longer level by level: with 2 ms added to each call, the whole run over those 2,000 folders takes 8 s in place of 24 with `-j 8`, and 6.1 in place of 13 with `-j 128`. A tree without files, of links or folders alone, ends 0.1 s sooner too.
 
+The waits above are simulated, on a local disk. @NFS17@
+
+**A script that reads what hpcp prints** sees the folder step say other things. `Syncing Dir for N folders with J workers` (J is `-j`) now counts the sources' own folders too, and comes for a source without a subfolder as well (`for 1 folders`); with `-s` it takes the place of `Syncing Dir from N in single thread`; where several sources have a folder of their own at the destination (`a b`, not `a/ b/`) it comes for those first and again for what is below them. The speeds under it (`Time taken:`, `folder/s`) come only where workers were started.
+
 **A rerun by a user** could end with `Permission denied` and a folder missing where the copy has a read-only folder (0555) with something new in it: now and then with one source of more than 64 folders, and every time where two sources share that folder or one source is copied into a folder of another. What such a folder refuses is now made once more when all the others are done, and the folder's own turn has opened it to its owner.
 
-A program that imports hpcp: `is_file_identical()` takes no `compare_metadata`, and `hash_file()` keeps no answers (`hash_file.cache_clear()` is gone).
+A program that imports hpcp: `is_file_identical()` takes no `compare_metadata`, `hash_file()` keeps no answers (`hash_file.cache_clear()` is gone), and `sync_directory_metadata_bulk_batch()` returns five values, not four.
 
 ## Upgrading to 10.16 from 10.15
 
