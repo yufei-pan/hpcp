@@ -36,7 +36,7 @@ These are local disks. Over NFS (a CentOS 7 client) links take a quarter to a ha
 
 - **Links** are made by the workers where there are many or each takes long. With `-lt`, `-co`, `-nds`, several `-d`, or where two sources have a link of one name, they are still made one by one.
 - **The check at a copy's end** lists each folder of the destination and no longer looks at each file. That is what small files gain on a local disk. A move, several `-d` and files that are named (by a list too) gain nothing, nor does a tree with fewer than eight files to a folder, a destination with something mounted below it, or a system where the mounts cannot be asked (macOS, Windows, a chroot without `/proc`).
-- **A rerun** compares the ends of the two files and no longer hashes them. Without [xxhash](#installation) (`pip` installs none on Python 3.6) that is much faster for larger files: 20,000 of 100 KiB in memory take 0.2 s in place of 0.5, and with `-s` 0.7 s in place of 2.1. What makes a file right has not changed: its size, its time and the last 64 KiB (`-hs`). `rsync` does not read that end; with `-hs 0` neither does hpcp.
+- **A rerun** compares the ends of the two files and no longer hashes them. Without [xxhash](#installation) (`pip` installs none on Python 3.6) that is much faster for larger files: 20,000 of 100 KiB in memory take 0.2 s in place of 0.5, and with `-s` 0.7 s in place of 2.1. What makes a file right has not changed: its size, its time and the last 64 KiB (`-hs`). `rsync` does not read that end; with `-hs 0` neither does hpcp. `-fh` reads the two files by turns now, 1 MiB each: where both lie on one spinning disk that can take longer than before (not measured).
 
 ## Upgrading to 10.15 from 10.14
 
