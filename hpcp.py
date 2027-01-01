@@ -8811,8 +8811,9 @@ def _pool_pays(start_time, done, left):
 
 def _folder_workers(number, seconds, max_workers):
 	"""How many workers for number folders that take seconds each: n take n * 5 ms to start (forked, one after the other) and an n-th of the time that
-	the work takes one: together least at the root of work / 5 ms."""
-	return min(max_workers, max(2, round((number * seconds / 0.005) ** 0.5)))
+	the work takes one: together least at the root of work / 5 ms. A quarter of -j at the least, as until 10.16: the first folders, which seconds is from, can be
+	there already and the new ones behind them take many times as long (2,000 old and 6,000 new at 2 ms, -j 128: 6 workers, 5.2 s in place of 2.0)."""
+	return min(max_workers, max(2, max_workers // 4, round((number * seconds / 0.005) ** 0.5)))
 
 def finish_directories(records, max_workers, sync=False):
 	"""Give each directory the copy synced the rest of its metadata (_finish_directory), once what goes in it

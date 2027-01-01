@@ -667,9 +667,9 @@ def _folders(top, number):
 	return [(str(top / 'src') + os.sep, [str(top / 'out') + os.sep])]
 
 
-@pytest.mark.parametrize('number, each, workers, expected', [(20000, 0.0001, 32, 20), (20000, 0.0001, 8, 8), (1000, 0.0001, 128, 4), (1000, 0.01, 128, 45), (20, 0.0001, 8, 2)])
+@pytest.mark.parametrize('number, each, workers, expected', [(20000, 0.0001, 32, 20), (20000, 0.0001, 8, 8), (1000, 0.0001, 128, 32), (1000, 0.01, 128, 45), (20, 0.0001, 8, 2)])
 def test_folders_get_as_many_workers_as_their_work_pays_for(tmp_path, monkeypatch, reset_hpcp_globals, number, each, workers, expected):
-	# (A quarter of -j up to 10.16: 20,000 folders with -j 8 waited for two, and 1,000 with -j 128 for the start of 32.)
+	# (Always a quarter of -j up to 10.16, where 20,000 folders with -j 8 waited for two. It is the least now: the first folders can be there already, and the new ones behind them slow.)
 	class Asked(Exception):
 		pass
 	def pool(max_workers):
