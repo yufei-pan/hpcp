@@ -51,7 +51,7 @@ Scripts need no change. Three things look different: errors about links come aft
 | files, again | 1.0 s | 0.9 s | 0.6 s | 0.3 s |
 | files, again, on XFS | 1.6 s | 1.4 s | 2.0 s | 0.3 s |
 
-These are local disks. Over NFS (a CentOS 7 client) links take a quarter to a half of the time, on a first copy and a rerun, and a half to nine tenths where a link's text has changed. @NFS@
+These are local disks. Over NFS (a CentOS 7 client) links take a quarter to a half of the time, on a first copy and a rerun, and a half to nine tenths where a link's text has changed. A rerun over files there takes about as long as before, but from an NFS 4.1 share with `-hs 0` less than half: 0.8 s in place of 2.2 for 20,000 files (a Rocky 8 client).
 
 - **Links** are made by the workers where there are many or each takes long. With `-lt`, `-co`, `-nds`, several `-d`, or where two sources have a link of one name, they are still made one by one.
 - **The check at a copy's end** lists each folder of the destination and no longer looks at each file. That is what small files gain on a local disk. A move, several `-d` and files that are named (by a list too) gain nothing, nor does a tree with fewer than eight files to a folder, a destination with something mounted below it, or a system where the mounts cannot be asked (macOS, Windows, a chroot without `/proc`).
