@@ -645,12 +645,15 @@ def test_a_hardware_error_as_a_rerun_reads_a_file_fails_it_and_stops_the_clean(t
 	('symlink', lambda args: True, False, 'Failed to create symbolic link: All destinations failed'),
 	('readlink', lambda args: args[0] == '', True, 'Create symlink os error'),
 	('readlink', lambda args: str(args[0]).endswith('l03'), False, 'Create symlink os error'),
-], ids=['made', 'there', 'source'])
+	('readlink', lambda args: args[0] == '', 'but-one', 'Create symlink os error'),
+], ids=['made', 'there', 'source', 'there-after-a-missing-one'])
 def test_a_hardware_error_at_a_link_fails_it_and_a_move_keeps_its_source(tmp_path, monkeypatch, reset_hpcp_globals, name, fits, there, told):
-	for root in ('src', 'out')[:1 + there]:
+	for root in ('src', 'out')[:1 + bool(there)]:
 		(tmp_path / root).mkdir()
 		for n in range(12):
 			os.symlink('x%d' % n, str(tmp_path / root / ('l%02d' % n)))
+	if there == 'but-one':  # (the next one is then made first, and asked once its symlink says that it is there)
+		os.unlink(str(tmp_path / 'out/l00'))
 	left = _once(monkeypatch, name, errno.EIO, fits)
 	rc, said = _quiet(hpcp.hpcp, [str(tmp_path / 'src') + os.sep], [str(tmp_path / 'out') + os.sep], single_thread=True, remove=True, remove_force=True)
 	assert not left and rc == 212 and told in said and len(os.listdir(str(tmp_path / 'src'))) == 12, (rc, said[-1500:])
