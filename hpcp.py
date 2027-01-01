@@ -4037,12 +4037,12 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 		# Its line is open for the next frame, and an error line starts off it (_error_line), as the copy bar's: the frame at
 		# the total ends it (9.96 kept no mark here, and an error landed on the frame).
 		_BAR_DRAWN = counter < total
-	alone = _PATH_FDS and not (link_tracking or also or CONTENT_ONLY) and all(len(dests) == 1 for _, dests in order)
+	alone = _PATH_FDS and not (link_tracking or also or CONTENT_ONLY or NO_DIRECTORY_SYNC) and all(len(dests) == 1 for _, dests in order)
 	if alone and any(os.path.normpath(dests[0]) != dests[0] for _, dests in order):
 		order = [(src, [os.path.normpath(dests[0])]) for src, dests in order]
-	places = {dests[0] for _, dests in order} if alone else ()
-	if alone and len(places) == total and (not NO_DIRECTORY_SYNC or places.isdisjoint(part for folder in set(map(os.path.dirname, places)) for part in _path_and_parents(folder))):
-		# One place each, no two the same, and none on the way to another (only under -nds is no folder made first): no link hangs on another, so they are made many at a time, and what is not that simple comes here after them.
+	if alone and len({dests[0] for _, dests in order}) == total:
+		# One place each and no two the same: no link hangs on another, so they are made many at a time, and what is not that simple comes here after them. (Not under -nds: no folder is made first,
+		# so one link's place can be on another's way, also by a name that only the volume takes for the same, D for d.)
 		def done(jobs):
 			if link_dirs is not None:
 				link_dirs.update(map(os.path.abspath, {os.path.dirname(dests[0]) for _, dests in jobs}))

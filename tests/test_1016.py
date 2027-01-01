@@ -5,13 +5,15 @@ import errno
 import io
 import os
 import stat
+import subprocess
+import sys
 import types
 
 import pytest
 
 import hpcp
 from test_998 import _FrozenClock
-from test_landings import run, write
+from test_landings import HPCP, run, write
 
 pytestmark = pytest.mark.skipif(os.name != 'posix', reason='POSIX')
 by_descriptors = pytest.mark.skipif(not hpcp._PATH_FDS, reason='Linux with /proc: elsewhere each is done as before')
@@ -181,6 +183,37 @@ def test_a_link_where_another_source_has_a_folder_of_links_is_told(tmp_path, ord
 	os.symlink('y', str(tmp_path / 'b/d'))
 	rc, output = run([name + '/' for name in order] + ['-d', 'out/', '-nds'] + how, tmp_path)
 	assert rc == expected and os.path.islink(str(tmp_path / 'out/d/l')) and os.path.islink(str(tmp_path / 'a/d/l')) and os.path.islink(str(tmp_path / 'b/d')), output
+
+
+# A destination that folds case, stood in for: every name below ./out is taken in lower case (a path, and a name below a folder held there).
+_FOLDS_OUT = r'''
+OUT = os.path.realpath('out')
+def fold(path, dir_fd):
+	if dir_fd is not None:
+		return path.lower() if (os.readlink('/proc/self/fd/%d' % dir_fd) + os.sep).startswith(OUT + os.sep) else path
+	full = os.path.abspath(path)
+	return OUT + full[len(OUT):].lower() if full.startswith(OUT + os.sep) else path
+for name in ('open', 'stat', 'lstat', 'mkdir', 'rmdir', 'symlink', 'readlink', 'remove', 'unlink', 'utime'):
+	def call(*args, _real=getattr(os, name), _at=int(name == 'symlink'), **how):
+		args = list(args)
+		if not isinstance(args[_at], int):
+			args[_at] = fold(os.fsdecode(args[_at]), how.get('dir_fd'))
+		return _real(*args, **how)
+	setattr(os, name, call)
+'''
+
+
+@by_descriptors
+@pytest.mark.parametrize('how, expected', [([], 162), (['-rme', '-rf'], 212)], ids=['copy', 'rme'])
+def test_under_nds_a_volume_that_folds_case_keeps_the_links_in_their_order(tmp_path, how, expected):
+	# (src/D/l needs the folder out/D, src/d is a link at out/d: one name there. Made many at a time, d was made first and then replaced by the folder, exit code 0, and -rme removed what was extra.)
+	(tmp_path / 'src/D').mkdir(parents=True)
+	os.symlink('x', str(tmp_path / 'src/D/l'))
+	os.symlink('y', str(tmp_path / 'src/d'))
+	write(tmp_path / 'out/spare')
+	code = 'import os, sys\nsys.path.insert(0, %r)\nimport hpcp\n' % os.path.dirname(HPCP) + _FOLDS_OUT + 'sys.argv[0] = "hpcp"\nhpcp.main()\n'
+	done = subprocess.run([sys.executable, '-c', code, 'src/', '-d', 'out/', '-nds', '-s'] + how, cwd=str(tmp_path), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+	assert done.returncode == expected and b'is a directory in the destination' in done.stdout and (tmp_path / 'out/spare').exists(), done.stdout[-2000:]
 
 
 # ---- The last look
