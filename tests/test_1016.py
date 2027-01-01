@@ -785,6 +785,25 @@ def test_what_a_read_only_folder_refuses_is_made_in_the_second_round(tmp_path, m
 
 
 @pytest.mark.skipif(os.name == 'nt' or os.geteuid() == 0, reason='a user may not write in a read-only folder; root may')
+def test_the_folder_step_has_a_second_round(tmp_path, monkeypatch, reset_hpcp_globals):
+	# (The order two workers can come to them in, made certain: what is below first.)
+	(tmp_path / 'src/d/new').mkdir(parents=True)
+	(tmp_path / 'out/d').mkdir(parents=True)
+	source, out = str(tmp_path / 'src') + os.sep, str(tmp_path / 'out')
+	real = hpcp._folder_syncs
+	monkeypatch.setattr(hpcp, '_folder_syncs', lambda *args: real(*args)[::-1])
+	monkeypatch.setattr(hpcp, 'NAMED_DESTS', {out})
+	try:
+		for folder in ('src/d', 'out/d'):
+			os.chmod(str(tmp_path / folder), 0o555)
+		_quiet(hpcp.sync_directories_parallel_batch, [(source, [out])], 1)
+		assert (tmp_path / 'out/d/new').is_dir() and not hpcp.ERRORS
+	finally:
+		for folder in ('src/d', 'out/d'):
+			os.chmod(str(tmp_path / folder), 0o755)
+
+
+@pytest.mark.skipif(os.name == 'nt' or os.geteuid() == 0, reason='a user may not write in a read-only folder; root may')
 @pytest.mark.parametrize('how', [['-s'], ['-j', '4']], ids=['one', 'pool'])
 @pytest.mark.parametrize('sources, new, read_only, made', [(['a/', 'b/'], 'a/d/new', 'b/d', 'd/new'), (['new', 'b/'], 'new/x', 'b', 'new/x')], ids=['below', 'beside'])
 def test_what_a_source_brings_into_a_read_only_folder_of_another_is_made(tmp_path, how, sources, new, read_only, made):
@@ -826,8 +845,8 @@ def test_a_folder_that_shuts_its_owner_out_gets_its_mode_after_what_is_in_it(tmp
 			os.chmod(str(tmp_path / name), 0o755)
 
 
-def test_a_stop_is_acted_on_while_a_rate_limit_waits_between_two_depths(tmp_path):
-	# (The few folders of a depth are made in the first process, which waited there for -F's rate without a look at the stop: with 80 folders above them and -F 4, 20 s.)
+def test_a_stop_is_acted_on_while_a_rate_limit_waits(tmp_path):
+	# (With -F 4 the folder step of this tree takes some 27 s, nearly all of it the parent's wait for the rate before its last job, with no job running: a stop is only recorded there, and is looked at each time round.)
 	_folders(tmp_path, 80)
 	for n in range(30):
 		(tmp_path / 'src/a0' / ('d%d' % n) / 'in').mkdir()

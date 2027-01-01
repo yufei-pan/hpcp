@@ -8997,10 +8997,11 @@ def sync_directory_metadata_bulk_batch(jobs, last=True):
 	return total_count, total_time, symLinks, records, refused or []
 
 def _folder_syncs(jobs, list_folders, copy_link_or_file, exclude):
-	"""The folder syncs of a batch of (src, dests) jobs: (src, folder, dests) for each job's root, then each folder its listing
-	has (list_folders(src); the root among them) in path order (_path_order), in job order, one per destination directory:
-	the last, as merged sources' files go (a later source's replaces an earlier one's), so a directory several jobs share is
-	synced once, from the later source; and the root once. Several sources: by destination path (neighbours share the door's way). A job whose src is no directory is handed to
+	"""The folder syncs of a batch of (src, dests) jobs: (src, folder, dests) for each job's root and for each folder its listing
+	has (list_folders(src); the root among them), one per destination directory: the last job's, as merged sources' files go (a
+	later source's replaces an earlier one's), so a directory several jobs share is synced once, from the later source; and the
+	root once. One source: its root, then its folders in path order (_path_order). Several: by destination path (neighbours share
+	the door's way). A job whose src is no directory is handed to
 	copy_link_or_file(src, dests), as before; one excluded or with no valid destination is left out. One source shares
 	nothing but its root, and is not keyed: a key a folder (made absolute) cost 8 to 28 s per million folders on 3.14 to 3.6,
 	in this process, before any sync starts (9.87 0.7 to 1.8 s)."""
