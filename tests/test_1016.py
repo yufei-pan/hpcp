@@ -331,6 +331,31 @@ def _files(top):
 	return [os.path.join(folder, name) for folder, _, names in os.walk(str(top)) for name in names]
 
 
+def _the_quick_look_at(src, out):
+	'''_SameAlready's answer for the file src, of the folder listed as its own, and its copy out.'''
+	return hpcp._SameAlready(False, 100)(str(src), [str(out)], hpcp._place_of(os.path.dirname(str(src))) + (os.path.basename(str(src)),))
+
+
+def _as(out, src):
+	'''out with src's mode and times: what a copy that is there and right has.'''
+	st = os.stat(str(src))
+	os.chmod(str(out), stat.S_IMODE(st.st_mode))
+	os.utime(str(out), ns=(st.st_atime_ns, st.st_mtime_ns))
+
+
+@by_descriptors
+def test_a_file_that_says_no_size_and_has_content_is_not_taken_for_an_empty_one(a_run):
+	# (A file of /proc: 0 bytes by its stat, and a page of text. The empty copy of its mode and time was taken for right, where 10.15 reads it and copies.)
+	src = '/proc/%d/limits' % os.getpid()
+	write(a_run / 'out/limits', '')
+	_as(a_run / 'out/limits', src)
+	assert os.stat(src).st_size == 0 and not _the_quick_look_at(src, a_run / 'out/limits')
+	write(a_run / 'src/none', '')
+	write(a_run / 'out/none', '')
+	_as(a_run / 'out/none', a_run / 'src/none')
+	assert _the_quick_look_at(a_run / 'src/none', a_run / 'out/none')
+
+
 @by_descriptors
 @pytest.mark.parametrize('hash_size', [65536, 0])
 def test_a_file_that_is_right_costs_a_rerun_few_calls(tmp_path, monkeypatch, reset_hpcp_globals, hash_size):
