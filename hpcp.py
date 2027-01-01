@@ -8715,12 +8715,17 @@ def _synced_at_finish(mode):
 	first = _first_mode(mode)
 	return first is not None and hasattr(os, 'geteuid') and os.geteuid() != 0 and not first & stat.S_IRUSR
 
+def _by_place(records):
+	"""{place: record} of the records that have a mode, one for each place: two source folders can have one place (one -d in another), and the later record
+	alone says what the finish sets, what a move fsyncs and what its late pass puts back."""
+	return {os.path.abspath(record[1]): record for record in records if record[2] is not None}
+
 def _finish_late(records):
 	"""After a non-root move's removal step (ran, skipped, stopped, or ended by an error): the exact mode of each directory
 	_first_mode left open to its owner,
 	deepest first (each parent still searchable while its children are set), each fsynced through its own descriptor
 	(_finish_directory, late)."""
-	late = [record for record in records if record[2] is not None and _first_mode(record[2]) != record[2]]
+	late = [record for record in _by_place(records).values() if _first_mode(record[2]) != record[2]]
 	for record in sorted(late, key=lambda record: -os.path.abspath(record[1]).count(os.sep)):
 		_finish_directory(record, sync=True, late=True)
 
@@ -8820,10 +8825,10 @@ def finish_directories(records, max_workers, sync=False):
 	(its files, links, subdirectories and -rme's removals) is in: a directory written into after its times were set keeps the
 	write's time, and a 0555 one would refuse its files. In path order (neighbours share the door's way), none waiting for
 	another: what is done to one changes no other's times. But one whose mode shuts its owner out is the way to what is below
-	it: those go last, deepest first, in this process. Two records for one place (one -d in another): the later one's alone. The
+	it: those go last, deepest first, in this process. Two records for one place: the later one's alone (_by_place). The
 	rest in a pool, but for the first (_FOLDERS_ALONE) and under -s. sync (a move, M2): a directory its mode shuts to its owner is fsynced through the
 	descriptor that set it (_finish_directory); _sync_moved_directories fsyncs the rest."""
-	places = {os.path.abspath(record[1]): record for record in records if record[2] is not None}
+	places = _by_place(records)
 	records = [places[path] for path in _path_order(places)]
 	shut = [record for record in records if not _first_mode(record[2]) & stat.S_IXUSR]
 	left = deque(record for record in records if _first_mode(record[2]) & stat.S_IXUSR)
@@ -8873,7 +8878,7 @@ def _sync_moved_directories(files, link_dirs, src_paths, dests, dest_image, reco
 	by_source = _by_source(_src_to_dest_map(src_paths, dests, dest_image))
 	directories = set(link_dirs or ())
 	directories.update(record[1] for record in records)
-	finished = {os.path.abspath(record[1]) for record in records if _synced_at_finish(record[2])}
+	finished = {place for place, record in _by_place(records).items() if _synced_at_finish(record[2])}
 	for parent in {os.path.dirname(path) for path in files}:
 		directories.update(_landings(parent, by_source))
 	for _, landings in _src_to_dest_map(src_paths, dests, dest_image):

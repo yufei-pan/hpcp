@@ -15,6 +15,7 @@ import pytest
 
 import hpcp
 from test_998 import _FrozenClock
+from test_directories import _log_fsyncs
 from test_landings import HPCP, run, write
 
 pytestmark = pytest.mark.skipif(os.name != 'posix', reason='POSIX')
@@ -870,6 +871,28 @@ def test_the_shut_folders_go_deepest_first_also_where_one_d_is_a_link_into_anoth
 	finally:
 		os.chmod(str(a_run / 'out/a'), 0o700)
 		os.chmod(str(a_run / 'out/a/b'), 0o700)
+
+
+@by_descriptors
+@pytest.mark.skipif(os.name == 'nt' or os.geteuid() == 0, reason="a root move's folders are all opened again later")
+@pytest.mark.parametrize('earlier, later, fsyncs', [(0o311, 0o755, 1), (0o755, 0o311, 1), (0o600, 0o755, 1), (0o755, 0o600, 2)],
+	ids=['the earlier has no read', 'the later has no read', 'the earlier has no search', 'the later has no search'])
+def test_a_move_goes_by_the_later_of_two_source_folders_with_one_place(tmp_path, monkeypatch, reset_hpcp_globals, earlier, later, fsyncs):
+	# (One -d in another. The last pass finished the later record alone, but a move's fsyncs and its late modes went by every record: not fsynced where the
+	# earlier one had no read right for its owner, and the earlier one's mode, set after the removal, where it had no search right.)
+	out = tmp_path / 'out'
+	(out / 'd').mkdir(parents=True)
+	events = []
+	_log_fsyncs(monkeypatch, events, tmp_path / 'src')
+	monkeypatch.setattr(hpcp, 'SYNC_COPIES', True)
+	records = [(name, str(out / 'd'), mode, 10**18, 10**18, None) for name, mode in (('one/d', earlier), ('two/d', later))]
+	try:
+		_quiet(hpcp.finish_directories, records, 1, True)
+		_quiet(hpcp._sync_moved_directories, [], set(), [str(tmp_path / 'src') + os.sep], [str(out) + os.sep], False, records, 1)
+		_quiet(hpcp._finish_late, records)
+		assert events.count(('fsync', str(out / 'd'))) == fsyncs and stat.S_IMODE(os.lstat(str(out / 'd')).st_mode) == later and not hpcp.ERRORS, events
+	finally:
+		os.chmod(str(out / 'd'), 0o755)
 
 
 def test_a_stop_is_acted_on_while_a_rate_limit_waits(tmp_path):
