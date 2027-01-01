@@ -877,11 +877,15 @@ options:
                         Do not sync directory metadata (owner, mode, times,
                         xattrs): every directory is made, with the defaults.
                         Useful for verification
-  -fh, --full_hash      Checks the full hash of files
+  -fh, --full_hash      Compare all of both files before a copy skips one, not
+                        their ends (--hash_size); lists and patches hash all
+                        of each file
   -hs, --hash_size HASH_SIZE
-                        Hash size in bytes, default is 65536. This means hpcp
-                        will only check the last 64 KiB (about 1 page in a
-                        SSD) of the file.
+                        How many bytes at the ends of both files a copy
+                        compares, where size and time are the same, before it
+                        skips one; lists and patches hash as many of each
+                        file. Default is 65536; 0: size and time alone tell,
+                        with -fh too
   -fpj, --files_per_job FILES_PER_JOB
                         Base number of files per job, will be adjusted
                         dynamically. Default is 1
