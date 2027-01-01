@@ -145,6 +145,13 @@ def _record(path):
 	return ('src/' + os.path.basename(path), path, 0o755, 0, 0, None)
 
 
+def test_of_two_source_folders_at_one_place_the_later_one_gives_its_mode(tmp_path, monkeypatch, reset_hpcp_globals):
+	# (One -d in another: the first one's 0300 shut the second's open out, "Permission denied", 193.)
+	(tmp_path / 'e').mkdir()
+	hpcp.finish_directories([_record(str(tmp_path / 'e'))[:2] + (mode, 0, 0, None) for mode in (0o300, 0o711)], 1)
+	assert stat.S_IMODE(os.lstat(str(tmp_path / 'e')).st_mode) == 0o711 and not hpcp.ERRORS
+
+
 def test_the_finish_goes_deepest_first(tmp_path, monkeypatch):
 	order = []
 	monkeypatch.setattr(hpcp, '_finish_directory', lambda record, sync=False: order.append(record[1]))
@@ -753,9 +760,9 @@ def test_the_folder_sync_batches_give_one_record_per_destination(tmp_path, monke
 	jobs = [(str(tmp_path / 'a'), [out]), (str(tmp_path / 'b'), [out])]
 	syncs = []
 	real = hpcp._sync_directory
-	def sync(src_path, dest_paths):
+	def sync(src_path, dest_paths, refused=None):
 		syncs.append((src_path, tuple(dest_paths)))
-		return real(src_path, dest_paths)
+		return real(src_path, dest_paths, refused)
 	monkeypatch.setattr(hpcp, '_sync_directory', sync)
 	if batch == 'parallel':
 		_, records = hpcp.sync_directories_parallel_batch(jobs, 2)

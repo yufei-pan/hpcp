@@ -833,6 +833,7 @@ def test_997_a_job_done_when_a_stop_is_raised_has_its_lines_printed(kind, tmp_pa
 		before.append(capsys.readouterr().out)  # what is on the screen when the pool tells its workers to end
 		real(signum)
 	monkeypatch.setattr(hpcp, '_pass_stop_on', pass_on)
+	monkeypatch.setattr(hpcp, '_FOLDERS_ALONE', 0)  # (a small tree of folders starts no pool)
 	_stopped_loop(lambda: loops[kind](tmp_path))
 	shown = [text.count('LINE-OF-A-JOB\n') for text in before]
 	assert a_stop_with_a_job_done and shown and shown[0] >= a_stop_with_a_job_done[0], (kind, a_stop_with_a_job_done, shown)

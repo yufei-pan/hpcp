@@ -21,11 +21,18 @@ hpcp.bat available on github: simple old tk based GUI intended for basic windows
 
 Scripts need no change, but for one rare case: with `-nds` and several sources, where one holds a link and a later one a folder of links by that name (`a/d -> x`, `b/d/l -> y`), the link that the run has just put there stays, and the run ends with 213 and `Destination clash`. Until now it was replaced by the folder, with a `Note:` and exit code 0. Copy the two to two places.
 
-**Trees of many folders are copied faster** (20,000 in memory with `-j 8`: 0.55 s in place of 0.85, a first copy and a rerun): the folders go to one worker for each 2,000 of them where that is more than a quarter of `-j`, which it always was. A tree without files, of links or folders alone, ends 0.1 s sooner.
+**Trees of many folders are copied faster,** by far the most where each call waits for a file server (NFS, Lustre). A folder takes 5 calls in place of 9, in a rerun 3 in place of 8; a small tree starts no worker for its folders, and a large one as many as its work pays for, up to `-j` (until now always a quarter of it):
 
-**Deep trees take longer,** because the folders are now made level by level: 4 chains of 500 folders in memory take 2.3 s in place of 1.8. Where each call waits for a file server (NFS, Lustre) the folder step of a deep tree, or of a tree with a high `-j`, can take several times as long as in 10.16.
+| the folder step of a first copy, in s | 10.16, `-j 8` | 10.17, `-j 8` | 10.16, `-j 128` | 10.17, `-j 128` |
+|---|---|---|---|---|
+| 30 folders in memory | 0.015 | 0.001 | 0.072 | 0.001 |
+| 20,000 folders in memory | 0.41 | 0.15 | 0.22 | 0.16 |
+| 2,000 folders, 0.5 ms added to each call | 3.7 | 0.64 | 0.32 | 0.28 |
+| 2,000 folders, 2 ms added to each call | 12.8 | 2.2 | 0.94 | 0.56 |
 
-**A rerun by a user** could end with `Permission denied` and a folder missing where the copy has a read-only folder (0555) with something new in it: now and then with one source of more than 64 folders, and every time where two sources share that folder or one source is copied into a folder of another. Each folder is now opened to its owner before what is in it is made.
+A tree without files, of links or folders alone, ends 0.1 s sooner too.
+
+**A rerun by a user** could end with `Permission denied` and a folder missing where the copy has a read-only folder (0555) with something new in it: now and then with one source of more than 64 folders, and every time where two sources share that folder or one source is copied into a folder of another. What such a folder refuses is now made once more when all the others are done, and the folder's own turn has opened it to its owner.
 
 A program that imports hpcp: `is_file_identical()` takes no `compare_metadata`, and `hash_file()` keeps no answers (`hash_file.cache_clear()` is gone).
 

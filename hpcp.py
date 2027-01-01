@@ -838,7 +838,6 @@ class Adaptive_Progress_Bar:
 			self.last_frame = now
 			self.print_progress()
 		while not self.under_rate_limit():
-			_check_stop()  # (in a pool's region a stop is only recorded)
 			# sleep for 0.1 seconds
 			time.sleep(self.refresh_interval)
 			self.print_progress()
@@ -6197,7 +6196,7 @@ def _door_step(base, name, current, make, source, below, first=None):
 		except OSError as e:
 			parent = os.path.dirname(current)
 			raise _Refused(f'cannot replace the {kind} {current}' + (f' (to {link})' if link is not None else '') +
-				f' by a directory ({parent}: {e.strerror}): not copying ', f' below it; make {parent} writable, or remove {current}')
+				f' by a directory ({parent}: {e.strerror}): not copying ', f' below it; make {parent} writable, or remove {current}') from e
 		try:
 			os.mkdir(*_at(base, name), **how)
 		except FileExistsError:
@@ -8433,18 +8432,15 @@ def _make_dest_directory(src_path, dest_path):
 	"""dest_path as the directory src_path lands on, made if missing, through the one door (_dest_directory): below a
 	named destination a link, FIFO or node there is replaced by the directory. Returns the door's answer for it (a
 	descriptor the door lends, valid until its next call below the same destination, or its path); None when a file is in
-	the way, or what is there cannot be replaced, which is reported."""
+	the way, which is reported. _Refused where what is there cannot be replaced."""
 	named = _landing_path(dest_path)[1]
-	if os.path.lexists(dest_path) and not os.path.isdir(dest_path) and (named or stat.S_ISREG(os.lstat(dest_path).st_mode)):
-		# A file (or a link to one the operator named) is no directory's to take: its mode and owner stay, and nothing can be
-		# made below it.
-		eprint(f'Destination clash: {dest_path} is not a directory, not syncing the directory {src_path} onto it')
-		return None
 	try:
-		return _dest_directory(dest_path, source=src_path)
-	except _Refused as e:
-		_say_refused(e, f'the directory {src_path}')
-		return None
+		if not named or os.path.isdir(dest_path) or not os.path.lexists(dest_path):
+			return _dest_directory(dest_path, source=src_path)
+	except NotADirectoryError as e:
+		# (Below a named destination its door alone looks: what another worker makes of a link there between a look and the door is no error.)
+		if named or e.filename != os.path.abspath(dest_path):
+			raise
 	except FileExistsError as e:
 		# What is in the way (the path the error names: dest_path, or a directory on its way, which _makedirs names whole) that
 		# the door did not take for a directory: a file, a FIFO or a link to no directory is left to what comes after, which
@@ -8457,6 +8453,10 @@ def _make_dest_directory(src_path, dest_path):
 		if there is None or stat.S_ISDIR(there.st_mode):
 			_line(f"Destination path {dest_path} maybe a mounted dir, known issue with os.path.exists\nContinuing without creating dest folder...\n")
 		return dest_path
+	# A file (or a link to one the operator named) is no directory's to take: its mode and owner stay, and nothing can be
+	# made below it.
+	eprint(f'Destination clash: {dest_path} is not a directory, not syncing the directory {src_path} onto it')
+	return None
 
 # Before Linux 4.5 (CentOS 7 has 3.10) a tmpfs does not name the POSIX ACLs of what it holds in listxattr; getxattr has them.
 _ACLS_UNLISTED = sys.platform.startswith('linux') and tuple(map(int, re.findall('[0-9]+', os.uname().release)[:2])) < (4, 5)
@@ -8636,10 +8636,11 @@ def _start_directory(src_path, dest_path, st, held=None):
 		# the error names the directory by what the call was given (its /proc/self/fd entry, or the descriptor): its path, as 9.87's did
 		raise _shown_directory(e, directory, dest_path)
 
-def _sync_directory(src_path, dest_paths):
+def _sync_directory(src_path, dest_paths, refused=None):
 	"""The directory sync of src_path onto dest_paths: each made (_make_dest_directory) and given its start
 	(_start_directory). (count, seconds, {link: dests} for a source that is a link, the finish's records); a source that is
-	no directory any more is an error, with no records."""
+	no directory any more is an error, with no records. refused (a list): what the directory above dest_path does not let the
+	runner make goes there, as a job for the folder step's second round (_sync_folders), and nothing is said."""
 	start_time = time.monotonic()
 	dest_paths = _validate_paths(src_path, dest_paths)
 	if dest_paths is None:
@@ -8664,8 +8665,13 @@ def _sync_directory(src_path, dest_paths):
 			held = _make_dest_directory(src_path, dest_path)
 			if held is not None:
 				records.append(_start_directory(src_path, dest_path, st, held))
-		except OSError as e:
-			eprint(f'Directory sync error: {src_path} to {dest_path}: {e}')
+		except (OSError, _Refused) as e:
+			if refused is not None and getattr(e.__cause__ or e, 'errno', None) == errno.EACCES:
+				refused.append((src_path, src_path, [dest_path]))
+			elif isinstance(e, _Refused):
+				_say_refused(e, f'the directory {src_path}')
+			else:
+				eprint(f'Directory sync error: {src_path} to {dest_path}: {e}')
 	return 1, time.monotonic() - start_time, {}, records
 
 def _make_bare_directories(src, dests, exclude=None, max_workers=1, parallel_file_listing=False, every=False):
@@ -8681,6 +8687,8 @@ def _make_bare_directories(src, dests, exclude=None, max_workers=1, parallel_fil
 			try:
 				if _make_dest_directory(folder, landing) is not None:
 					records.append((folder, landing, None, None, None, None))
+			except _Refused as e:
+				_say_refused(e, f'the directory {folder}')
 			except OSError as e:
 				eprint(f'Directory sync error: {folder} to {landing}: {e}')
 	return records
@@ -8802,12 +8810,13 @@ def finish_directories(records, max_workers, sync=False):
 	so a child's times are set through its parent while the parent's own mode still lets its owner search it; in the parent
 	under -s or for one job's worth. sync (a move, M2): a directory its mode shuts to its owner is fsynced through the
 	descriptor that set it (_finish_directory); _sync_moved_directories fsyncs the rest."""
-	records = [record for record in records if record[2] is not None]
+	# (Two for one place, one -d in another: the later one's alone. The first one's mode could shut its owner out of the second's.)
+	records = {os.path.abspath(record[1]): record for record in records if record[2] is not None}
 	if not records:
 		return
 	by_depth = {}
-	for record in records:
-		by_depth.setdefault(os.path.abspath(record[1]).count(os.sep), []).append(record)
+	for path, record in records.items():
+		by_depth.setdefault(path.count(os.sep), []).append(record)
 	depths = sorted(by_depth, reverse=True)
 	if max_workers <= 1 or len(records) <= _FINISH_PER_JOB:
 		for depth in depths:
@@ -8958,29 +8967,28 @@ def _flush_drives(files, directories, src_paths, dests, dest_image):
 			else:
 				eprint(f'Copy failed: the drive under {where} could not flush its cache ({_why(e)})')
 
-def sync_directory_metadata_bulk_batch(jobs):
+def sync_directory_metadata_bulk_batch(jobs, last=True):
 	"""_sync_directory for (src_path, folder, dest_paths) jobs, each folder (below src_path) onto its place below each of dest_paths:
-	(count, seconds, {link: dests}, the finish's records)."""
+	(count, seconds, {link: dests}, the finish's records, the jobs for a second round: none where last is true)."""
 	total_count = 0
 	total_time = 0
 	symLinks = {}
-	records = []
+	records, refused = [], None if last else []
 	for (src_path,folder,dest_paths) in jobs:
 		source_relative_path = _path_below(folder, src_path)
 		dests = [_below(dest_path, source_relative_path) for dest_path in dest_paths]
-		count, cpTime, rtnSymLinks, done = _sync_directory(folder, dests)
+		count, cpTime, rtnSymLinks, done = _sync_directory(folder, dests, refused)
 		total_count += count
 		total_time += cpTime
 		symLinks.update(rtnSymLinks)
 		records += done
-	return total_count, total_time, symLinks, records
+	return total_count, total_time, symLinks, records, refused or []
 
 def _folder_syncs(jobs, list_folders, copy_link_or_file, exclude):
 	"""The folder syncs of a batch of (src, dests) jobs: (src, folder, dests) for each job's root, then each folder its listing
 	has (list_folders(src); the root among them) in path order (_path_order), in job order, one per destination directory:
 	the last, as merged sources' files go (a later source's replaces an earlier one's), so a directory several jobs share is
-	synced once, from the later source; and the root once. Several sources: by destination path, so that a directory comes
-	before what another source has in it (its own sync opens a read-only copy of it to its owner). A job whose src is no directory is handed to
+	synced once, from the later source; and the root once. Several sources: by destination path (neighbours share the door's way). A job whose src is no directory is handed to
 	copy_link_or_file(src, dests), as before; one excluded or with no valid destination is left out. One source shares
 	nothing but its root, and is not keyed: a key a folder (made absolute) cost 8 to 28 s per million folders on 3.14 to 3.6,
 	in this process, before any sync starts (9.87 0.7 to 1.8 s)."""
@@ -9010,91 +9018,80 @@ def _folder_syncs(jobs, list_folders, copy_link_or_file, exclude):
 			syncs.append((src, folder, dests))
 			keys.append(tuple(os.path.join(base, below) if below else base for base in bases))
 	last = {key: index for index, key in enumerate(keys)}
-	return [syncs[index] for index in sorted(last.values(), key=keys.__getitem__)]  # (by place: a folder before what another source has in it, and neighbours stay together for the door)
+	return [syncs[index] for index in sorted(last.values(), key=keys.__getitem__)]
 
-def sync_directories_parallel_batch(jobs, max_workers, verbose=False,folder_per_job=64,exclude=None,parallel_file_listing=False):
-	"""Sync the directories of (src, dests) jobs (a pool of max_workers / 4, at least 2; more, up to all of them, where there are many folders): ({link: dests}, the finish's records).
-	A destination directory that several jobs share (merged sources), or a job's root and its listing, is synced once, from
-	the last job that has it (_folder_syncs), and gives one record. The roots are synced here first, the rest in the pool."""
-	global FILES_RATE_LIMIT
-	global BYTES_RATE_LIMIT
-	if FILES_RATE_LIMIT or BYTES_RATE_LIMIT:
-		max_scheduled_jobs = max_workers
-	else:
-		max_scheduled_jobs = max_workers * 1.1
-	symLinks = {}
-	records = []
-	def copy_link_or_file(src, dests):
-		symLinks.update(copy_file(src, dests)[2])
-	syncs = _folder_syncs(jobs, lambda src: get_file_list(src, max_workers=max_workers,exclude=exclude,parallel_file_listing=parallel_file_listing)[3],
-		copy_link_or_file, exclude)
-	# Destinations are unique: which runs first decides nothing.
-	for src, folder, dests in syncs:
-		if folder == src:
-			records += _sync_directory(src, dests)[3]
-	allFolderToSync = [sync for sync in syncs if sync[1] != sync[0]]
-	if not allFolderToSync:
-		return symLinks, records
-	print(f"Syncing Dir for {len(allFolderToSync)} folders with {max_workers} workers")
-	# By the depth of the place, each depth done before the next starts, as in the finish: a folder's own sync has opened it to its owner (a copy of a read-only one, met again) before another worker makes what is in it.
-	levels, above = {}, {}
-	for sync in allFolderToSync:
-		src, folder, dests = sync
-		if (src, dests[0]) not in above:
-			above[src, dests[0]] = os.path.abspath(dests[0]).rstrip(os.sep).count(os.sep) - src.rstrip(os.sep).count(os.sep)
-		levels.setdefault(above[src, dests[0]] + folder.count(os.sep), deque()).append(sync)
-	levels = deque(levels[depth] for depth in sorted(levels))
-	apb = Adaptive_Progress_Bar(total_count=len(allFolderToSync),total_size=len(allFolderToSync),suppress_all_output=verbose,process_word='Synced',bytes_rate_limit=BYTES_RATE_LIMIT,files_rate_limit=FILES_RATE_LIMIT)
+# The seconds of a folder step that the first process works alone: they tell how long a folder takes here (0.02 to 0.1 ms in memory, several
+# where a file server answers each call), so whether a pool pays, and how large a one.
+_FOLDERS_ALONE = 0.01
+
+def _pool_pays(start_time, done, left):
+	"""Whether the first process, which has made done folders since start_time, hands the rest (left) to a pool: after _FOLDERS_ALONE, where they
+	would take it longer than a pool takes to start. Measured: 20 ms forked, 0.35 s from a fork server (Python 3.14 on Linux) or spawned, whose workers import hpcp first."""
+	spent = time.monotonic() - start_time
+	return spent >= _FOLDERS_ALONE and spent * left >= (0.02 if multiprocessing.get_start_method() == 'fork' else 0.35) * done
+
+def _sync_folders(left, last, max_workers, folder_per_job, verbose, symLinks, records):
+	"""One round of the folder step: the syncs left (_folder_syncs'), in path order, the first of them in this process, the rest in a
+	pool of up to max_workers (1: all of them here). No sync waits for another: the door makes what is missing on the way. Only a
+	copy of a read-only directory (0555), which its own sync opens to its owner, can refuse what goes in it until then (another
+	worker, or an earlier source, was there first): that is returned for a second round, where it is made or said (last). Links
+	and the finish's records go to symLinks and records."""
+	if not left:
+		return []
+	left = deque(left)
+	print(f"Syncing Dir for {len(left)} folders with {max_workers} workers")
+	apb = Adaptive_Progress_Bar(total_count=len(left),total_size=len(left),suppress_all_output=verbose,process_word='Synced',bytes_rate_limit=BYTES_RATE_LIMIT,files_rate_limit=FILES_RATE_LIMIT)
 	futures = {}
 	start_time = time.monotonic()
 	last_refresh_time = start_time
 	folder_per_job = max(1,folder_per_job)
-	max_workers = min(max_workers, max(2, max_workers // 4, len(allFolderToSync) // 2000))  # (2000: some 170 ms of work, for the 5 ms (forked) to 100 ms (from a fork server) of processor time that a worker takes to start)
-	num_folders_copied_this_job = 0
+	def alone():
+		while left and (max_workers == 1 or not _pool_pays(start_time, apb.item_counter, len(left))):
+			yield left.popleft()
+			apb.update(num_files=1, cpSize=1)
+			apb.rate_limit()
+	count, seconds, links, done_records, refused = sync_directory_metadata_bulk_batch(alone(), last)
+	symLinks.update(links)
+	records += done_records
+	if not left:
+		apb.stop()
+		return refused
+	# n workers take n * 5 ms to start (forked, one after the other) and an n-th of the time that the work takes one: together least at the root of work / 5 ms.
+	max_scheduled_jobs = max_workers if FILES_RATE_LIMIT or BYTES_RATE_LIMIT else max_workers * 1.1
+	max_workers = min(max_workers, max(2, round((len(left) * seconds / max(1, count) / 0.005) ** 0.5)))
 	
 	with _copy_pool(max_workers) as executor:
-		while levels or futures:
-			if not futures and len(levels[0]) <= min(folder_per_job, _FINISH_PER_JOB):  # (one job's worth, which one worker would do while the others wait: here, as in the finish)
-				# (For 10 ms: 64 take 5 in memory. Where a file server answers each call one alone can take that long: the rest goes to the workers.)
-				until = time.monotonic() + 0.01
-				while levels[0] and time.monotonic() < until:
-					_check_stop()
-					cpSize, cpTime, rtnSymLinks, done_records = sync_directory_metadata_bulk_batch([levels[0].popleft()])
-					apb.update(num_files=1, cpSize=cpSize, cpTime=cpTime, files_per_job=1)
-					apb.rate_limit()
-					symLinks.update(rtnSymLinks)
-					records += done_records
-				if not levels[0]:
-					levels.popleft()
-					continue
-			while levels and levels[0] and len(futures) < max_scheduled_jobs and apb.under_rate_limit():
-				# (As for the files: once few are left the jobs are small again, so that no worker has a long one while the others have none. 8: some 0.7 ms of work in memory, for 0.2 ms to hand it out.)
-				currentJobs = [levels[0].popleft() for _ in range(min(folder_per_job, len(levels[0]), max(8, len(levels[0]) // max_workers // 2)))]
-				futures[_submit_task(executor, sync_directory_metadata_bulk_batch, currentJobs)] = currentJobs
+		while left or futures:
+			while left and len(futures) < max_scheduled_jobs and apb.under_rate_limit():
+				# (Few left: small jobs again, as for the files, so that no worker has a long one while the others have none. 8: some 0.7 ms of work in memory, for 0.2 ms to hand it out.)
+				currentJobs = [left.popleft() for _ in range(min(folder_per_job, len(left), max(8, len(left) // max_workers // 2)))]
+				# (Not cut between a folder and the first one in it, as far as a worker's share goes: the next worker would make it, and each one above it, too.)
+				while left and len(currentJobs) < max(folder_per_job, len(left) // max_workers) and left[0][1].startswith(currentJobs[-1][1] + os.sep):
+					currentJobs.append(left.popleft())
+				futures[_submit_task(executor, sync_directory_metadata_bulk_batch, currentJobs, last)] = currentJobs
 
 			done = _wait(futures, executor)
 			time_spent_this_iter = 0
 			for future in done:
 				currentJobs = futures.pop(future)
 				num_folders_copied_this_job = len(currentJobs)
-				cpSize, cpTime, rtnSymLinks, done_records = _task_result(future, (0, 0, {}, []), 'Copy process crashed')
+				cpSize, cpTime, rtnSymLinks, done_records, again = _task_result(future, (0, 0, {}, [], []), 'Copy process crashed')
 				time_spent_this_iter += cpTime
 				apb.update(num_files=num_folders_copied_this_job, cpSize=cpSize, cpTime=cpTime , files_per_job=folder_per_job)
 				symLinks.update(rtnSymLinks)
 				records += done_records
-			if not futures and not levels[0]:
-				levels.popleft()
+				refused += again
 			apb.scheduled_jobs = len(futures)
 			apb.print_progress()
 			if done:
 				if verbose:
 						print(f'\nAverage cptime is {time_spent_this_iter / len(done):0.2f} for {len(done)} jobs with {num_folders_copied_this_job} folders each')
-				if levels and num_folders_copied_this_job == folder_per_job and (time_spent_this_iter / len(done) > 5 or time.monotonic() - last_refresh_time > 5):
+				if left and num_folders_copied_this_job == folder_per_job and (time_spent_this_iter / len(done) > 5 or time.monotonic() - last_refresh_time > 5):
 					folder_per_job //= MAGIC_NUMBER
 					folder_per_job = round(folder_per_job)
 					if verbose:
 						print(f'\nCompletion time is long, changing folders per job to {folder_per_job}')
-				elif levels and num_folders_copied_this_job == folder_per_job and time_spent_this_iter / len(done) < 1:
+				elif left and num_folders_copied_this_job == folder_per_job and time_spent_this_iter / len(done) < 1:
 					folder_per_job *= MAGIC_NUMBER
 					folder_per_job = round(folder_per_job)
 					if verbose:
@@ -9112,30 +9109,24 @@ def sync_directories_parallel_batch(jobs, max_workers, verbose=False,folder_per_
 	endTime = time.monotonic()
 	apb.stop()
 	_print_operation_summary(apb, endTime - start_time, unit='folder', show_bandwidth=True)
+	return refused
+
+def sync_directories_parallel_batch(jobs, max_workers, verbose=False,folder_per_job=64,exclude=None,parallel_file_listing=False):
+	"""Sync the directories of (src, dests) jobs: ({link: dests}, the finish's records).
+	A destination directory that several jobs share (merged sources), or a job's root and its listing, is synced once, from
+	the last job that has it (_folder_syncs), and gives one record."""
+	symLinks, records = {}, []
+	def copy_link_or_file(src, dests):
+		symLinks.update(copy_file(src, dests)[2])
+	left = _folder_syncs(jobs, lambda src: get_file_list(src, max_workers=max_workers,exclude=exclude,parallel_file_listing=parallel_file_listing)[3],
+		copy_link_or_file, exclude)
+	for last in (False, True):
+		left = _sync_folders(left, last, max_workers, folder_per_job, verbose, symLinks, records)
 	return symLinks, records
 
 def sync_directories_serial_batch(jobs,exclude=None):
-	"""sync_directories_parallel_batch in this process: ({link: dests}, the finish's records), one sync and one record per
-	destination directory (_folder_syncs), in job order."""
-	global FILES_RATE_LIMIT
-	global BYTES_RATE_LIMIT
-	symLinks = {}
-	records = []
-	def copy_link_or_file(src, dests):
-		symLinks.update(copy_file(src, dests)[2])
-	syncs = _folder_syncs(jobs, lambda src: get_file_list(src,exclude=exclude,parallel_file_listing=False)[3], copy_link_or_file, exclude)
-	if not syncs:
-		return symLinks, records
-	print(f"Syncing Dir from {len({(src, tuple(dests)) for src, _, dests in syncs})} in single thread")
-	apb = Adaptive_Progress_Bar(total_count=len(syncs),total_size=len(syncs),process_word='Synced',bytes_rate_limit=BYTES_RATE_LIMIT,files_rate_limit=FILES_RATE_LIMIT)
-	for src, folder, dests in syncs:
-		source_relative_path = _path_below(folder, src)
-		count, cpTime, _, done = _sync_directory(folder, [_below(dest, source_relative_path) for dest in dests])
-		records += done
-		apb.update(num_files=1, cpSize=count, cpTime=cpTime , files_per_job=1)
-		apb.rate_limit()
-	apb.stop()
-	return symLinks, records
+	"""sync_directories_parallel_batch in this process."""
+	return sync_directories_parallel_batch(jobs, 1, exclude=exclude)
 
 #%% ---- Compare Files ----
 def _compare_file_lists(file_list, file_list2, diff_file_list=None, tar_diff_file_list = False):

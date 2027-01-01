@@ -667,44 +667,77 @@ def _folders(top, number):
 	return [(str(top / 'src') + os.sep, [str(top / 'out') + os.sep])]
 
 
-@pytest.mark.parametrize('number, workers, expected', [(6000, 8, 3), (600, 8, 2), (600, 32, 8), (30, 2, 2)])
-def test_many_folders_get_more_workers(tmp_path, monkeypatch, reset_hpcp_globals, number, workers, expected):
-	# (Always a quarter of them up to 10.16: 20,000 folders with -j 8 waited for two.)
+@pytest.mark.parametrize('number, each, workers, expected', [(20000, 0.0001, 32, 20), (20000, 0.0001, 8, 8), (1000, 0.0001, 128, 4), (1000, 0.01, 128, 45), (20, 0.0001, 8, 2)])
+def test_folders_get_as_many_workers_as_their_work_pays_for(tmp_path, monkeypatch, reset_hpcp_globals, number, each, workers, expected):
+	# (A quarter of -j up to 10.16: 20,000 folders with -j 8 waited for two, and 1,000 with -j 128 for the start of 32.)
 	class Asked(Exception):
 		pass
 	def pool(max_workers):
 		raise Asked(max_workers)
+	def alone(folders, last):
+		next(folders)
+		return 1, each, {}, [], []
 	monkeypatch.setattr(hpcp, '_copy_pool', pool)
-	jobs = _folders(tmp_path, number)
+	monkeypatch.setattr(hpcp, 'sync_directory_metadata_bulk_batch', alone)
 	with pytest.raises(Asked) as asked:
-		_quiet(hpcp.sync_directories_parallel_batch, jobs, workers)
+		_quiet(hpcp._sync_folders, [('src', 'src/d%d' % n, ['out']) for n in range(number + 1)], False, workers, 64, False, {}, [])
 	assert asked.value.args == (expected,)
 
 
+def _jobs_of(monkeypatch):
+	jobs, real = [], hpcp._submit_task
+	monkeypatch.setattr(hpcp, '_submit_task', lambda executor, job, folders, last: jobs.append([folder for _, folder, _ in folders]) or real(executor, job, folders, last))
+	return jobs
+
+
 def test_the_last_folder_jobs_are_small(tmp_path, monkeypatch, reset_hpcp_globals):
-	sizes, real = [], hpcp._submit_task
-	monkeypatch.setattr(hpcp, '_submit_task', lambda executor, job, folders: sizes.append(len(folders)) or real(executor, job, folders))
+	jobs = _jobs_of(monkeypatch)
+	monkeypatch.setattr(hpcp, '_FOLDERS_ALONE', 0)
 	_quiet(hpcp.sync_directories_parallel_batch, _folders(tmp_path, 2100), 8, folder_per_job=1000)
-	# (2100: all but the 21 above, which go too where making them takes this process more than its 10 ms)
-	assert 2100 <= sum(sizes) <= 2121 and max(sizes) <= 2100 // 4 and max(sizes[-2:]) <= 64 and not hpcp.ERRORS, sizes
+	sizes = [len(job) for job in jobs]
+	assert sum(sizes) == 2122 and max(sizes) <= 2122 // 4 and max(sizes[-2:]) <= 64 and not hpcp.ERRORS, sizes  # (the 21 above and the source's own too; two workers)
 	assert sum(len(folders) for _, folders, _ in os.walk(str(tmp_path / 'out'))) == 2121
 
 
-def test_folders_that_take_long_are_left_to_the_workers(tmp_path, monkeypatch, reset_hpcp_globals):
-	# (Where a mkdir takes a round trip, a depth of up to 64 folders made one by one here took up to 6 times as long as with the workers.)
+def test_a_job_is_not_cut_within_a_chain_of_folders(tmp_path, monkeypatch, reset_hpcp_globals):
+	# (The next worker would make the chain's first part too, on its way: where a mkdir takes a round trip, 60 chains of 33 took twice as long.)
+	for n in range(20):
+		(tmp_path / ('src/c%02d' % n) / 'd/d/d/d/d').mkdir(parents=True)
+	(tmp_path / 'out').mkdir()
+	jobs = _jobs_of(monkeypatch)
+	monkeypatch.setattr(hpcp, '_FOLDERS_ALONE', 0)
+	_quiet(hpcp.sync_directories_parallel_batch, [(str(tmp_path / 'src') + os.sep, [str(tmp_path / 'out') + os.sep])], 8)
+	assert len(jobs) > 4 and all(job[-1].endswith('/d/d/d/d/d') for job in jobs) and not hpcp.ERRORS, jobs
+
+
+@pytest.mark.parametrize('method, spent, done, left, pays', [('fork', 0.005, 1, 10**6, False), ('fork', 0.011, 100, 150, False), ('fork', 0.011, 100, 250, True), ('forkserver', 0.011, 100, 250, False),
+	('spawn', 0.011, 100, 4000, True), ('fork', 0.021, 2, 4, True)])
+def test_a_pool_is_started_where_the_rest_takes_longer_than_its_start(monkeypatch, method, spent, done, left, pays):
+	# (Python 3.14's workers come from a fork server and import hpcp first: 0.35 s, in which the first process makes some 10,000 folders in memory.)
+	monkeypatch.setattr(hpcp.multiprocessing, 'get_start_method', lambda: method)
+	monkeypatch.setattr(hpcp, 'time', _FrozenClock())
+	assert hpcp._pool_pays(hpcp.time.monotonic() - spent, done, left) is pays
+
+
+def test_a_small_tree_of_folders_starts_no_worker_and_a_slow_one_does(tmp_path, monkeypatch, reset_hpcp_globals):
+	jobs = _jobs_of(monkeypatch)
 	for n in range(30):
 		(tmp_path / ('src/d%d' % n)).mkdir(parents=True)
-	(tmp_path / 'out').mkdir()
+	for name in ('out', 'slow'):
+		(tmp_path / name).mkdir()
+	monkeypatch.setattr(hpcp, '_FOLDERS_ALONE', 60)  # (however slow the machine is)
+	_quiet(hpcp.sync_directories_parallel_batch, [(str(tmp_path / 'src') + os.sep, [str(tmp_path / 'out') + os.sep])], 8)
+	assert not jobs and len(list((tmp_path / 'out').iterdir())) == 30 and not hpcp.ERRORS
+	monkeypatch.undo()
+	jobs = _jobs_of(monkeypatch)
 	first, real = os.getpid(), os.mkdir
 	def mkdir(*args, **how):
 		if os.getpid() == first:  # (a forked worker is not slowed)
 			time.sleep(0.02)
 		return real(*args, **how)
-	sizes, submit = [], hpcp._submit_task
 	monkeypatch.setattr(os, 'mkdir', mkdir)
-	monkeypatch.setattr(hpcp, '_submit_task', lambda executor, job, folders: sizes.append(len(folders)) or submit(executor, job, folders))
-	_quiet(hpcp.sync_directories_parallel_batch, [(str(tmp_path / 'src') + os.sep, [str(tmp_path / 'out') + os.sep])], 8)
-	assert sum(sizes) >= 25 and len(list((tmp_path / 'out').iterdir())) == 30 and not hpcp.ERRORS, sizes
+	_quiet(hpcp.sync_directories_parallel_batch, [(str(tmp_path / 'src') + os.sep, [str(tmp_path / 'slow') + os.sep])], 8)
+	assert sum(map(len, jobs)) >= 25 and len(list((tmp_path / 'slow').iterdir())) == 30 and not hpcp.ERRORS, jobs
 
 
 @by_descriptors
@@ -728,23 +761,27 @@ def test_a_copy_of_no_files_does_not_wait_for_them(tmp_path, monkeypatch, reset_
 	assert done == (0, 0, {})
 
 
-def test_a_folder_is_synced_before_what_is_in_it(tmp_path, monkeypatch, reset_hpcp_globals):
-	# (In path order, a worker could come to d/new before another had opened a copy of a read-only d to its owner again: Permission denied, 193, in a rerun by a user, now and then.)
-	(tmp_path / 'src/a/b/c/d').mkdir(parents=True)
-	(tmp_path / 'src/a/b/e').mkdir()
-	(tmp_path / 'src/f/g').mkdir(parents=True)
-	for folder in ('a', 'a/b', 'f'):
-		os.chmod(str(tmp_path / 'src' / folder), 0o710)
-	(tmp_path / 'out').mkdir()
-	real = hpcp._submit_task
-	def submit(executor, job, folders):
-		for _, folder, _ in folders:
-			above = os.path.dirname(str(tmp_path / 'out' / os.path.relpath(folder, str(tmp_path / 'src'))))
-			assert os.path.isdir(above) and (above.endswith(('out', 'c')) or stat.S_IMODE(os.stat(above).st_mode) == 0o710), folder
-		return real(executor, job, folders)
-	monkeypatch.setattr(hpcp, '_submit_task', submit)
-	_quiet(hpcp.sync_directories_parallel_batch, [(str(tmp_path / 'src') + os.sep, [str(tmp_path / 'out') + os.sep])], 8, folder_per_job=1)
-	assert sorted(os.path.relpath(path, str(tmp_path / 'out')) for path, _, _ in os.walk(str(tmp_path / 'out'))) == ['.', 'a', 'a/b', 'a/b/c', 'a/b/c/d', 'a/b/e', 'f', 'f/g'] and not hpcp.ERRORS
+@pytest.mark.skipif(os.name == 'nt' or os.geteuid() == 0, reason='a user may not write in a read-only folder; root may')
+@pytest.mark.parametrize('there', [None, 'link'])
+def test_what_a_read_only_folder_refuses_is_made_in_the_second_round(tmp_path, monkeypatch, reset_hpcp_globals, there):
+	# (A worker could come to d/new before another had opened a copy of a read-only d to its owner again: Permission denied, 193, in a rerun by a user, now and then; 213 for a link there.)
+	(tmp_path / 'src/d/new/in').mkdir(parents=True)
+	(tmp_path / 'out/d').mkdir(parents=True)
+	if there:
+		os.symlink('..', str(tmp_path / 'out/d/new'))
+	source, out = str(tmp_path / 'src'), str(tmp_path / 'out')
+	monkeypatch.setattr(hpcp, 'NAMED_DESTS', {out})
+	try:
+		for folder in ('src/d', 'out/d'):
+			os.chmod(str(tmp_path / folder), 0o555)
+		left, records = [(source, source + name, [out]) for name in ('/d/new', '/d/new/in', '/d')], []
+		refused, _ = _quiet(hpcp._sync_folders, left, False, 1, 64, False, {}, records)
+		assert [job[1] for job in refused] == [source + '/d/new', source + '/d/new/in'] and not hpcp.ERRORS and len(records) == 1
+		assert _quiet(hpcp._sync_folders, refused, True, 1, 64, False, {}, records)[0] == []
+		assert (tmp_path / 'out/d/new/in').is_dir() and not (tmp_path / 'out/d/new').is_symlink() and not hpcp.ERRORS and len(records) == 3
+	finally:
+		for folder in ('src/d', 'out/d'):
+			os.chmod(str(tmp_path / folder), 0o755)
 
 
 @pytest.mark.skipif(os.name == 'nt' or os.geteuid() == 0, reason='a user may not write in a read-only folder; root may')
@@ -781,6 +818,22 @@ def test_a_stop_is_acted_on_while_a_rate_limit_waits_between_two_depths(tmp_path
 	finally:
 		done.kill()
 		done.wait()
+
+
+@by_descriptors
+def test_a_folder_step_looks_at_no_place_that_the_door_looks_at(a_run, monkeypatch):
+	# (Three looks at a folder's place before its door's: a link there that another worker replaced between two of them was "No such file or directory", 193, and two of the
+	# five calls that a file server answered for each folder were these.)
+	(a_run / 'src/d').mkdir(parents=True, exist_ok=True)
+	(a_run / 'src/f').mkdir()
+	(a_run / 'out/f').write_text('in the way')
+	os.symlink('x', str(a_run / 'out/d'))
+	looks, real = [], os.lstat
+	monkeypatch.setattr(os, 'lstat', lambda path, *args, **how: looks.append(path) or real(path, *args, **how))
+	_quiet(hpcp._sync_directory, str(a_run / 'src/d'), [str(a_run / 'out/d')])
+	assert (a_run / 'out/d').is_dir() and not (a_run / 'out/d').is_symlink() and str(a_run / 'out/d') not in looks and not hpcp.ERRORS, looks
+	_quiet(hpcp._sync_directory, str(a_run / 'src/f'), [str(a_run / 'out/f')])
+	assert (a_run / 'out/f').read_text() == 'in the way' and [error.partition(':')[0] for error in hpcp.ERRORS] == ['Destination clash']
 
 
 @by_descriptors
