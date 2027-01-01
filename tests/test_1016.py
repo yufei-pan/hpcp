@@ -233,9 +233,11 @@ def _last_look(top, entries):
 def test_the_last_look_lists_each_folder_and_looks_at_no_file(tmp_path, monkeypatch):
 	entries = _entries(tmp_path)
 	monkeypatch.setattr(hpcp, '_visible_mount_points', lambda: {os.sep})  # (a Mac has no table to ask: see below)
+	with _counted(monkeypatch) as way:
+		os.path.realpath(str(tmp_path / 'out'))  # (an lstat a component: the more, the deeper the test's own folder lies)
 	with _counted(monkeypatch) as calls:
 		assert _last_look(tmp_path, entries) == {}
-	assert sum(calls[name] for name in ('stat', 'lstat')) < len(entries) / 2, calls
+	assert calls['stat'] + calls['lstat'] - way['stat'] - way['lstat'] < len(entries) / 2, calls
 	# (A mount below the destination can show one file under two names: each is looked at. So where the mounts cannot be asked, as in a chroot without /proc, where 10.15 said 213 and this 0.)
 	for mounts in ({os.sep, os.path.realpath(str(tmp_path / 'out/a/f03'))}, set()):
 		monkeypatch.setattr(hpcp, '_visible_mount_points', lambda: mounts)
@@ -320,14 +322,15 @@ def test_a_rerun_mends_what_differs_and_leaves_the_rest(tmp_path, change, worker
 		for n in range(12):
 			write(tmp_path / 'src' / folder / ('f%02d' % n), 'x')
 	assert run(['src/', '-d', 'out/'], tmp_path)[0] == 0
+	copy_of = lambda path: str(tmp_path / 'out') + path[len(str(tmp_path / 'src')):]  # (a folder of the run's own can be named src too)
 	changed = [str(tmp_path / 'src/b/f03'), str(tmp_path / 'src/b/f04'), str(tmp_path / 'src/b/f09')]
 	for path in changed:
-		_CHANGES[change](path, path.replace('/src/', '/out/'))
-	before = {path: os.lstat(path.replace('/src/', '/out/')) for path in _files(tmp_path / 'src') if path not in changed or change == 'nothing'}
+		_CHANGES[change](path, copy_of(path))
+	before = {path: os.lstat(copy_of(path)) for path in _files(tmp_path / 'src') if path not in changed or change == 'nothing'}
 	rc, output = run(['src/', '-d', 'out/'] + workers, tmp_path)
 	assert rc == 0 or change == 'unreadable', output[-2000:]
 	for path in _files(tmp_path / 'src'):
-		copy = path.replace('/src/', '/out/')
+		copy = copy_of(path)
 		st, there = os.lstat(path), os.lstat(copy)
 		assert (st.st_mode, st.st_size, st.st_mtime_ns) == (there.st_mode, there.st_size, there.st_mtime_ns), (path, output[-2000:])
 		if change != 'unreadable':
@@ -337,7 +340,7 @@ def test_a_rerun_mends_what_differs_and_leaves_the_rest(tmp_path, change, worker
 			notes, theirs = [{name: os.getxattr(each, name) for name in os.listxattr(each) if name.startswith('user.')} for each in (path, copy)]
 			assert notes == theirs, path
 	for path, st in before.items():
-		now = os.lstat(path.replace('/src/', '/out/'))
+		now = os.lstat(copy_of(path))
 		assert (now.st_ino, now.st_ctime_ns) == (st.st_ino, st.st_ctime_ns), path
 
 @pytest.mark.skipif(os.name != 'posix' or os.geteuid() == 0, reason='root reads any file')
