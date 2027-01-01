@@ -369,7 +369,7 @@ finally:
 	if _IMPORT_MASK is not None and _signal.SIGINT not in _IMPORT_MASK:
 		_signal.pthread_sigmask(_signal.SIG_UNBLOCK, (_signal.SIGINT,))
 
-version = '10.15'
+version = '10.16'
 __version__ = version
 COMMIT_DATE = '2026-12-31'
 
@@ -3788,27 +3788,110 @@ def _sync_tracked(source, landings, exclude):
 		records += sync_directories_serial_batch([(source, landings)], exclude=exclude)[1]
 	return records
 
-def _settle_link(base, name, src, st, text=None):
+def _link_os_error(error, src, dests):
+	eprint(f"""Create symlink os error:
+Exception caught! Possibly file name too long!
+{error}
+{src} -> {dests}
+Skipping...""")
+
+def _settle_link(base, name, src, st, text=None, quick=False):
 	"""Give the link at name in base (the door's result for its directory: _at) the owner and group (as cp -a keeps them,
 	_chown_like_cp), the SELinux label and the times of its source (src, st its lstat), each only where it differs, on Linux with /proc:
 	through a descriptor of it (O_PATH), and nothing where something else stands at the name by then. Elsewhere, and under -co, none are
-	given; where they cannot be, the link is as it was made. text: what the link says where it was there already: another one by then is an error."""
+	given; where they cannot be, the link is as it was made. text: what the link says where it was there already: another one by then is an error.
+	Returns whether a link is there (with that text): what it cannot be given is left out without a word, so that is all there is to do.
+	quick (_make_links asking whether the link is there already): a hardware error (EIO) in the asking is raised, not taken for a no."""
 	if not _PATH_FDS or CONTENT_ONLY:
-		return
-	with contextlib.suppress(OSError):
+		return False
+	there = False
+	try:
 		fd = os.open(*_at(base, name), _CARRY_PATH_FLAGS, **_fd_of(base))
 		try:
 			now = os.fstat(fd)
 			if stat.S_ISLNK(now.st_mode):
 				if text is not None and os.readlink('', dir_fd=fd) != text:
 					raise RuntimeError(f'another link has the name {name} by now')
-				path = '/proc/self/fd/%d' % fd  # leads to the link itself, and no further
+				there, path = True, '/proc/self/fd/%d' % fd  # leads to the link itself, and no further
 				if (now.st_uid, now.st_gid) != (st.st_uid, st.st_gid):
 					_chown_like_cp(path, st, base)
 				_label_like(src, path)
 				_give_times(now, st.st_atime_ns, st.st_mtime_ns, path, functools.partial(os.utime, path), functools.partial(os.fstat, fd))
 		finally:
 			os.close(fd)
+	except OSError as e:
+		if quick and not there and e.errno == errno.EIO:
+			raise
+	return there
+
+def _make_links(jobs, exclude=None):
+	"""Make those links of jobs ([(link, [its place])], a folder's one after another) that need no more than that, or are there already; the others are returned, for create_sym_links to do one by
+	one and to say what is wrong: something else is at the place, its folder is missing, an exclude names the link or what it leads to, or a call failed. (But a hardware error, EIO, fails the link here.)"""
+	left, there, folder, base = [], True, None, None  # (there: the last one was there already, as in a rerun. A first copy looks at the first of jobs before it makes it, and at no other.)
+	for job in jobs:
+		src, (place,) = job
+		above, name = os.path.split(place)
+		try:
+			st, text = os.lstat(src), os.readlink(src)
+			if exclude:
+				beside = os.path.abspath(os.path.dirname(src))
+				target = os.path.normpath(os.path.join(beside, text))
+				# (Not above the folder that they share, as the full way asks: a name left out that a folder above the source has, is not this link's.)
+				if is_excluded(src, exclude) or not os.path.isabs(text) and _excluded_or_below(target, exclude, stop=os.path.commonpath([target, beside])):
+					left.append(job)
+					continue
+			if above != folder:
+				folder, base = above, _door_look(above, src)
+			if base is None:
+				left.append(job)
+				continue
+			there = there and _settle_link(base, name, src, st, text, quick=True)
+			if not there:
+				try:
+					os.symlink(text, name, dir_fd=base)
+					_settle_link(base, name, src, st)
+				except FileExistsError:
+					there = _settle_link(base, name, src, st, text, quick=True)
+					if not there:
+						left.append(job)
+				except OSError as e:
+					if e.errno != errno.EIO:
+						raise
+					_line(f'Could not create symbolic link from {text} to {place}\n')
+					eprint("Failed to create symbolic link: All destinations failed, skipping...")
+		except (OSError, RuntimeError) as e:
+			if getattr(e, 'errno', None) != errno.EIO:
+				left.append(job)
+			else:  # (a hardware error: the link has failed, said as create_sym_links says it, and is not tried again, as 10.15 did not: the next try can go through and hide it)
+				_link_os_error(e, src, [place])
+	return left
+
+# From how many seconds of work in this process on the links go to a pool: that starts in 25 ms (forked) to 0.1 s (from a fork server).
+_POOL_PAYS = 0.2
+
+def _links_at_once(order, exclude, max_workers, done):
+	"""_make_links for order (create_sym_links'): the links left to do. done(jobs): these are made. By a pool where that pays (_POOL_PAYS), told by what the first ones took: where nothing waits
+	from some ten thousand links on, where each call goes to a server from a few dozen."""
+	left, at, began = [], 0, time.monotonic()
+	def took(part, rest):
+		left.extend(rest)
+		undone = {src for src, _ in rest}
+		done([job for job in part if job[0] not in undone] if rest else part)
+	while at < len(order) and (max_workers < 2 or not at or (time.monotonic() - began) / at * (len(order) - at) < _POOL_PAYS):
+		_check_stop()
+		part = order[at:at + 32]
+		at += len(part)
+		took(part, _make_links(part, exclude))
+	if at < len(order):
+		max_workers = min(max_workers, max(2, int((time.monotonic() - began) / at * (len(order) - at) / .025)))  # (a worker takes 5 to 25 ms to start: one for each 25 ms of the work estimated, so that many do not eat what they bring)
+		size = max(16, min(256, (len(order) - at) // max_workers // 2))  # (256: some 5 ms of work; and each worker gets a second job, so that none waits long for the last)
+		with _pool(min(max_workers, -(-(len(order) - at) // size))) as executor:
+			futures = {_submit_task(executor, _make_links, part, exclude): part for part in (order[n:n + size] for n in range(at, len(order), size))}
+			while futures:
+				for future in _wait(futures, executor):
+					part = futures.pop(future)
+					took(part, _task_result(future, part, 'Create symlink general error'))
+	return sorted(left)
 
 def _targets_first(jobs):
 	"""jobs ([(link, its places)]), each behind those of the links that the kernel meets on the way to its target; else in the order given."""
@@ -3942,7 +4025,7 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 	topmost folder that each made on its way: a link to one, or to a folder in it, finds it there, but not whole. _placed: {the place of a link they made: all of its places}.
 	dir_records (a list, the run's directory records): each tracked target's directories are synced first (_sync_tracked), and
 	their records added for the run's finish; None: not synced. max_workers: for a linked folder (_copy_linked). had: with -lt, _note_names'."""
-	global RANDOM_DESTINATION_SELECTION, _BAR_DRAWN
+	global RANDOM_DESTINATION_SELECTION
 	tracked_targets = set()
 	_tracked = set() if _tracked is None else _tracked
 	_placed = {} if _placed is None else _placed
@@ -3952,12 +4035,38 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 	if not symLinks and not also:
 		return tracked_targets
 	nestedSymLinks = {}  # {(link, its places): the pair}: a linked folder that is copied to two places has its links at both
-	counter = 0
 	order = sorted([*symLinks.items(), *also])  # (one for every run)
-	print(f"\nFound Symbolic Links:   {len(order)}")
+	total, counter, drawn, frame_due = len(order), 0, 0, 0
+	print(f"\nFound Symbolic Links:   {total}")
 	if link_tracking:
 		print("Link tracking: copying the missing targets of relative links ...\n")
 	start_time = time.monotonic()
+	def count(made, last=False):
+		"""made more links are there: the progress bar, drawn ten times a second at the most (what an eye takes in; a frame costs more than a link), and with the last one."""
+		global _BAR_DRAWN
+		nonlocal counter, drawn, frame_due
+		counter += made
+		now = time.monotonic()
+		if counter == drawn or now < frame_due and not last and counter < total:
+			return
+		drawn, frame_due, elapsed = counter, now + 0.1, now - start_time
+		# print the progress bar with the total count and the speed in F/s (none where the clock has not moved: Windows's
+		# ticked every 15.6 ms before Python 3.13, and the first links made inside one tick divided by zero)
+		multiCMD.print_progress_bar(counter, total, prefix=f'{counter} Symbolic Links Created', suffix=f'{counter / elapsed:.2f} F/s' if elapsed > 0 else '')
+		# Its line is open for the next frame, and an error line starts off it (_error_line), as the copy bar's: the frame at
+		# the total ends it (9.96 kept no mark here, and an error landed on the frame).
+		_BAR_DRAWN = counter < total
+	alone = _PATH_FDS and not (link_tracking or also or CONTENT_ONLY or NO_DIRECTORY_SYNC) and all(len(dests) == 1 for _, dests in order)
+	if alone and any(os.path.normpath(dests[0]) != dests[0] for _, dests in order):
+		order = [(src, [os.path.normpath(dests[0])]) for src, dests in order]
+	if alone and len({dests[0] for _, dests in order}) == total:
+		# One place each and no two the same: no link hangs on another, so they are made many at a time, and what is not that simple comes here after them. (Not under -nds: no folder is made first,
+		# so one link's place can be on another's way, also by a name that only the volume takes for the same, D for d.)
+		def done(jobs):
+			if link_dirs is not None:
+				link_dirs.update(map(os.path.abspath, {os.path.dirname(dests[0]) for _, dests in jobs}))
+			count(len(jobs))
+		order = _links_at_once(order, exclude, max_workers, done)
 	if link_tracking or any(len(dests) > 1 for _, dests in order):
 		# A link goes where its target is, and tracking copies a target that is not there: lib64 -> lib has to be made before share/x -> ../lib64/x.
 		order = _targets_first(order)
@@ -4144,23 +4253,10 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 					else:
 						eprint("Failed to create symbolic link: All destinations failed, skipping...")
 						break
-			counter += 1
-			# print the progress bar with the total count and the speed in F/s (none where the clock has not moved: Windows's
-			# ticked every 15.6 ms before Python 3.13, and the first links made inside one tick divided by zero)
-			prefix = f'{counter} Symbolic Links Created'
-			elapsed = time.monotonic() - start_time
-			suffix = f'{counter / elapsed:.2f} F/s' if elapsed > 0 else ''
-			multiCMD.print_progress_bar(counter, len(order), prefix=prefix, suffix=suffix)
-			# Its line is open for the next frame, and an error line starts off it (_error_line), as the copy bar's: the frame at
-			# the total ends it (9.96 kept no mark here, and an error landed on the frame).
-			_BAR_DRAWN = counter < len(order)
+			count(1)
 			# we catch the file name too long exception
 		except OSError as e:
-			eprint(f"""Create symlink os error:
-Exception caught! Possibly file name too long!
-{e}
-{src} -> {dests}
-Skipping...""")
+			_link_os_error(e, src, dests)
 			continue
 		except Exception as e:
 			eprint(f"""Create symlink general error:
@@ -4174,6 +4270,7 @@ Skipping...""")
 
 
 	endTime = time.monotonic()
+	count(0, last=True)
 	# A bar that did not reach its total (a link skipped) left its line open.
 	_end_line()
 	print(f"Time taken:             {endTime-start_time:0.4f} seconds")
@@ -4399,16 +4496,16 @@ def _hash_stream(f, size, full_hash):
 	"""hash_file's hash of f, an open binary file of size bytes: its last HASH_SIZE bytes, or all of it (full_hash)."""
 	hasher = xxhash.xxh64() if xxhash_available else hashlib.blake2b()
 	if not full_hash:
-		# Only hash the last hash_size bytes, of the file as long as it is now: another copy of the run may be writing it anew, and a log may be emptied.
+		# Only hash the last hash_size bytes, of the file as long as it is now: a log may have grown or been emptied since its look.
 		f.seek(max(0, f.seek(0, os.SEEK_END) - HASH_SIZE))
-	for chunk in iter(lambda: f.read(65536), b''):  # (the default HASH_SIZE: one read, also where f is not buffered)
+	for chunk in iter(lambda: f.read(65536), b''):  # (the default HASH_SIZE: one read)
 		hasher.update(chunk)
 	return hasher.hexdigest()
 
 def is_file_identical(src_path, dest_path,src_size,full_hash=False,compare_metadata=False,src_st=None,dest_st=None,dest_open=None,src_open=None):
 	"""src_st, dest_st: their stats, when the caller has them (copy_file's looks): nothing is stat'ed again. src_open, dest_open:
 	callables that open the source, the destination unbuffered (io.FileIO; copy_file's: the file it holds, and relative to the
-	directory the door holds), read uncached; without one that side is read by its path, through hash_file's cache."""
+	directory the door holds); without one that side is read by its path."""
 	dst_size = dest_st.st_size if dest_st is not None else os.path.getsize(dest_path)
 	# try to find the mtime are different
 	if src_size != dst_size:
@@ -4427,10 +4524,10 @@ def is_file_identical(src_path, dest_path,src_size,full_hash=False,compare_metad
 	# the same device are the same, and a changed device number is not.
 	if not (stat.S_ISREG(src_st.st_mode) and stat.S_ISREG(dst_st.st_mode)):
 		return not floored and stat.S_IFMT(src_st.st_mode) == stat.S_IFMT(dst_st.st_mode) and src_st.st_rdev == dst_st.st_rdev
-	if whole:
+	if whole or full_hash and HASH_SIZE > 0:
 		if not _same_contents(src_path, dest_path, dest_open, src_open):
 			return False
-	elif _hash_side(src_path, src_open, src_size, full_hash) != _hash_side(dest_path, dest_open, dst_size, full_hash):
+	elif HASH_SIZE > 0 and not _same_from(max(0, src_size - HASH_SIZE), src_path, dest_path, dest_open, src_open):
 		return False
 	if compare_metadata:
 		src_st = os.lstat(src_path)
@@ -4442,16 +4539,6 @@ def is_file_identical(src_path, dest_path,src_size,full_hash=False,compare_metad
 		if src_xattr is not None and dst_xattr is not None and src_xattr != dst_xattr:
 			return False
 	return True
-
-def _hash_side(path, opener, size, full_hash):
-	"""hash_file's hash of path, or, with an opener, of the file opener() opens: not cached then, as what it opens is not named
-	by a path (a key of /proc/self/fd/D/NAME would come back for another file once D is reused)."""
-	if opener is None:
-		return hash_file(path, size, full_hash)
-	if HASH_SIZE <= 0:
-		return ''
-	with opener() as f:
-		return _hash_stream(f, size, full_hash)
 
 #%% -- Path --
 def trim_paths(paths, baseDir):
@@ -6332,6 +6419,18 @@ def _dest_directory(path, make=True, source=None, source_file=None):
 		names.append(parts[index])
 	return fd
 
+def _door_look(path, source_file):
+	"""The descriptor that the door lends for path (_dest_directory), nothing made where nothing is (a link on the way becomes a folder, as always); None where it gives none, or fails: for a quick step, behind which the full one asks again and says what is wrong."""
+	try:
+		base = _dest_directory(path, make=False, source_file=source_file)
+		return base if base.__class__ is int else None
+	except OSError:
+		return None
+	except _Refused as e:
+		for root in [root for root, held in _CURSORS.items() if held is e]:
+			del _CURSORS[root]  # (the door says a refusal once, at its first answer: not here)
+		return None
+
 def _read_through(path):
 	"""None when path, a regular file, reads to its end now (1 MiB reads, discarded), else the error: under -rbw a source that
 	fails on read keeps the old copy a rewrite in place would truncate. Anything but a regular file is never read (cp -a makes
@@ -7379,8 +7478,8 @@ def _known_identical(src_path, dest_path, src_size, full_hash, src_st=None, dest
 	stops at _can_open, its old copy kept. Only that: any other read error stays a crash, because cp would truncate first.
 
 	Under -co, which carries no times, a regular landing of the source's size is the same when it reads the same to the end
-	(_same_contents), whatever its time: the time test never matched there, so every rerun rewrote every file, and the hash
-	reads only the last HASH_SIZE bytes, missing a change before them. Under -hs 0 ("file attributes only") it is rewritten.
+	(_same_contents), whatever its time: the time test never matched there, so every rerun rewrote every file, and a look
+	at the last HASH_SIZE bytes alone misses a change before them. Under -hs 0 ("file attributes only") it is rewritten.
 
 	base: the door's result for the landing's directory (copy_file's): the landing is read by its name there, never through
 	a link put at it since the look (O_NOFOLLOW; one there, or the name gone, is not known to be the same). src_fd: the
@@ -7431,6 +7530,15 @@ _XATTR_NOT_REMOVED = _XATTR_SKIPPED | {errno.ENOENT}
 # How _settle_identical opens an identical landing: O_PATH on Linux with /proc (_PATH_FDS), elsewhere a regular file for reading.
 _SETTLE_PATH_FLAGS = getattr(os, 'O_PATH', 0) | _O_NOFOLLOW | getattr(os, 'O_CLOEXEC', 0)
 _SETTLE_READ_FLAGS = os.O_RDONLY | _O_NOFOLLOW | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_CLOEXEC', 0)
+
+def _xattr_there(getxattr, path, name, how):
+	"""The value of path's xattr name, None where it has none; an OSError where it cannot be asked for, or its filesystem has no such thing."""
+	try:
+		return getxattr(path, name, **how)
+	except OSError as e:
+		if e.errno not in (errno.ENODATA, _ENOATTR, errno.EACCES):
+			raise
+		return None
 
 def _settle_identical(src_path, src_st, dest, look, base=None, src_fd=None, read_fd=None, written=False):
 	"""Give dest, a landing the skip check found identical to src_path (look: its lstat then; src_st: the source's, taken before
@@ -7519,8 +7627,10 @@ def _settle_identical(src_path, src_st, dest, look, base=None, src_fd=None, read
 							raise
 			for name in src_names:
 				try:
+					# (The copy is asked first: where its filesystem has no place for the name, as for one that only a server gives (system.nfs4_acl), this ends here, and the source's server is not asked for it at every rerun.)
+					there = _xattr_there(getxattr, xpath, name, xhow)
 					value = getxattr(src, name, **src_how)
-					if name not in dest_names or getxattr(xpath, name, **xhow) != value:
+					if there != value:
 						setxattr(xpath, name, value, **xhow)
 				except OSError as e:
 					if e.errno not in _XATTR_SKIPPED:
@@ -7643,7 +7753,7 @@ def copy_file(src_path, dest_paths, full_hash=False, verbose=False, concurrent_p
 	Args:
 		src_path (str): The path of the source file.
 		dest_paths (list): The list of paths of the destination file.
-		full_hash (bool, optional): Whether to perform a full hash comparison to determine if the files are identical. Defaults to False.
+		full_hash (bool, optional): Whether to compare the whole of both files, not their last HASH_SIZE bytes, to tell whether they are identical. Defaults to False.
 		verbose (bool, optional): Whether to print verbose output. Defaults to False.
 		concurrent_processes (int, optional): The number of concurrent processes running in parralle. Used to calculate preemptive back-off to next dest threashold. Defaults to 0 ( Do not back-off ).
 		listed (tuple, optional): For a file a listing found (_as_listed): it is copied only from the directory it was listed in. Defaults to None (src_path is followed as named).
@@ -8291,12 +8401,10 @@ class copy_scheduler:
 			self.dir_sync_job = []
 		if self.copy_job:
 			global HASH_SIZE
-			if HASH_SIZE == 0:
+			if HASH_SIZE <= 0:
 				print("Using file attributes only for skipping")
-			elif xxhash_available:
-				print("Using xxhash for skipping")
 			else:
-				print("Using blake2b for skipping")
+				print(f"Comparing {'all' if self.full_hash or CONTENT_ONLY else f'the last {format_bytes(HASH_SIZE)}B'} of both files for skipping")
 			if self.max_workers == 1:
 				copy_counter, copy_size_counter , rtnSymLinks , file_list = copy_files_serial_batch(self.copy_job, full_hash = self.full_hash,verbose=self.verbose,exclude=self.exclude,exit_not_enough_space=self.exit_not_enough_space,dropped=self.dropped)
 			else:
@@ -16834,15 +16942,22 @@ def _rmdir_below(root, root_id, rel):
 	return None
 
 def _same_contents(first, second, second_open=None, first_open=None):
-	"""True when two regular files hold the same bytes, read to the end; an OSError is the caller's. first_open, second_open:
-	callables that open them unbuffered (is_file_identical's src_open, dest_open)."""
+	"""True when two regular files hold the same bytes, read to the end; an OSError is the caller's."""
+	return _same_from(0, first, second, second_open, first_open)
+
+def _same_from(at, first, second, second_open=None, first_open=None):
+	"""Whether two regular files give the same bytes from at on, each read to where it gives no more: one that grows or is emptied meanwhile, or that holds more than it says (/proc), is not the same.
+	first_open, second_open: callables that open them unbuffered (is_file_identical's src_open, dest_open)."""
 	with (open(first, 'rb') if first_open is None else io.BufferedReader(first_open())) as one, (
 			open(second, 'rb') if second_open is None else io.BufferedReader(second_open())) as other:
+		if at:
+			one.seek(at)
+			other.seek(at)
 		while True:
 			chunk = one.read(1 << 20)
 			if chunk != other.read(1 << 20):
 				return False
-			if not chunk:
+			if len(chunk) < 1 << 20:  # (a buffered read gives less at the end alone)
 				return True
 
 # Filesystems where a stat by name is a round trip to a server for each part of the path the client checks again: there
@@ -16903,6 +17018,47 @@ def _lstat_below(path, opened):
 		return os.lstat(path)
 	return os.lstat(name, dir_fd=fd)
 
+def _all_listed(entries, by_source, dest, max_workers):
+	"""Whether the folders of a copy's one destination (dest: its real path, ending in a separator) list each of entries (source paths: _not_held's) by its very name, each folder once: then each has a
+	file of its own there, as one listing holds no name twice, and no look at any of them is needed (_not_held). False where that is not so, or not known: a name that is not listed as it is spelled
+	(it is not there, or the folder takes another one for it), one folder for two sources or by two ways, a mount below dest, no mount table to ask (a chroot without /proc, macOS, Windows), a source that
+	is itself an entry; and where the folders hold few files each, or many that are not of this copy, so that a look at each is less work."""
+	folders = {}
+	for index, path in enumerate(entries):
+		folder = path.rpartition(os.sep)[0]
+		if folder not in folders:
+			folders[folder] = array.array('q')
+		folders[folder].append(index)
+	if len(entries) < 8 * len(folders) or any(src.rpartition(os.sep)[0] in folders for src in by_source):
+		return False
+	mounts = _visible_mount_points()  # (none: they cannot be asked, as there is always /, and one below dest can show one file under two names)
+	if not mounts or any(point.startswith(dest) for point in mounts):
+		return False
+	def chunks():
+		chunk = []  # (whole folders, some 1024 entries: _looked_at's)
+		for positions in folders.values():
+			chunk.extend(positions)
+			if len(chunk) >= 1024:
+				yield chunk
+				chunk = []
+		if chunk:
+			yield chunk
+	def look(chunk):
+		found = []
+		for folder, paths in itertools.groupby((entries[index] for index in chunk), lambda path: path.rpartition(os.sep)[0]):
+			names = {path[len(folder) + 1:] for path in paths}
+			places = list(_landings(folder or os.sep, by_source))
+			try:
+				st = os.stat(places[0])
+				with os.scandir(places[0]) as there:  # (ends where a stop has come, also in a thread, and the caller of this raises it: a folder can hold millions of names)
+					names.difference_update(entry.name for entry in itertools.takewhile(lambda _: _STOPPED_PID is None, itertools.islice(there, 4 * len(names) + 64)))
+			except (OSError, IndexError):
+				pass
+			found.append(None if names or len(places) > 1 else (st.st_dev, st.st_ino))
+		return found
+	found = list(itertools.chain.from_iterable(_looked_at(chunks(), look, max_workers)))
+	return None not in found and len(set(found)) == len(found)
+
 def _not_held(entries, src_paths, dests, dest_image=False, max_workers=1, move=True, began_ns=None, dropped=None):
 	"""The files and links of a copy (entries: absolute source paths) that no landing holds, as {path: why}: a move keeps
 	them. A backstop that needs no rule on names: whatever the destination took for one name (an 8.3 alias, a legacy
@@ -16949,6 +17105,9 @@ def _not_held(entries, src_paths, dests, dest_image=False, max_workers=1, move=T
 		if parent not in in_directory:
 			in_directory[parent] = list(dict.fromkeys(_landings(parent, by_source)))
 		return [os.path.join(landing, name) for landing in in_directory[parent]]
+	entries = entries if isinstance(entries, list) else list(entries)
+	if not move and len(dests) == 1 and not others and _all_listed(entries, by_source, os.path.join(os.path.realpath(dests[0]), ''), max_workers):
+		return {}
 	directory_ids = {}
 	def one_name(path, landing):
 		# Whether landing is path's own name, reached another way: a bind mount below the destination shows path's directory there.
@@ -17057,7 +17216,6 @@ def _not_held(entries, src_paths, dests, dest_image=False, max_workers=1, move=T
 					ask.setdefault(os.path.dirname(path), []).extend(pairs)
 					held[path] = mine
 		return prints, owners, not_held, ask, held
-	entries = entries if isinstance(entries, list) else list(entries)
 	grouped = _on_network_fs(dests)
 	if grouped:
 		# The entries by source directory (a source directory's files share their landing directories, each opened once a

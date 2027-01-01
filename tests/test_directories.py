@@ -387,6 +387,8 @@ def test_a_move_fsyncs_each_directory_once(tmp_path, monkeypatch, reset_hpcp_glo
 	# name of a file outside ext4 and XFS could be lost to a power cut with the source gone
 	src = tmp_path / 'src'
 	_move_tree(src)
+	for folder, _, _ in os.walk(str(src)):
+		os.utime(folder, (1, 1))  # (a copy made within one step of the clock, 4 ms on some kernels, has the time already, and none is set)
 	events = []
 	_log_fsyncs(monkeypatch, events, src)
 	# each directory's times set at the finish: every fsync comes after the last of them (one journal commit, not one each)

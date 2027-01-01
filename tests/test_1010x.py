@@ -273,7 +273,7 @@ def test_an_acl_is_not_given_a_second_time_by_the_name_that_xfs_has_for_it(tmp_p
 	write(landing)
 	def listed(path, **how):
 		return list(held) if path == source else []
-	monkeypatch.setattr(hpcp, '_XATTRS', (listed, lambda path, name, **how: b'v', lambda path, name, value, **how: given.append(name), lambda *args, **how: None))
+	monkeypatch.setattr(hpcp, '_XATTRS', (listed, lambda path, name, **how: b'v' if path == source else None, lambda path, name, value, **how: given.append(name), lambda *args, **how: None))
 	for held, wanted in ((['user.a'] + own + acls, ['user.a'] + acls), (['user.a'] + own, ['user.a'] + own)):  # (one that stands alone is an xattr as any other)
 		del given[:]
 		give(source, landing)

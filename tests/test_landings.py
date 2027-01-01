@@ -2126,7 +2126,7 @@ _base._AcquireFutures.__enter__ = enter
 	assert code == 130, output[-3000:]
 	# Within the loop's next pass (1 s), the workers' end (they had the stop at once), and slack for a loaded host.
 	assert ended - float((tmp_path / 'mark').read_text()) < 1 + _GRACE + 2 + 3, output[-3000:]
-	assert b'Traceback' not in output, output[-3000:]
+	assert b'Traceback' not in _expected_old_blocks(output), output.decode('utf8', 'replace')
 
 
 _GRACE = 4  # hpcp._WATCH_GRACE

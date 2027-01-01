@@ -17,6 +17,27 @@ Block-image functionality is in **beta**. Only available on Linux. Possible use 
 
 hpcp.bat available on github: simple old tk based GUI intended for basic windows functionality.
 
+## Upgrading to 10.16 from 10.15
+
+Scripts need no change. Three things look different: errors about links come after the links that could be made, the bar of the links is drawn ten times a second at the most, and the line `Using xxhash for skipping` is now `Comparing the last 64.00 KiB of both files for skipping`.
+
+**On Linux, links take a fifth of the time (with `-s` about a third), and a copy of many small files, the first or a rerun, about a sixth less:**
+
+| 100,000, `-j 8`, 32 cores under load, the best of 5 | 10.15 | 10.16 | `cp -a` | `rsync -a` |
+|---|---|---|---|---|
+| links, in memory | 3.7 s | 0.7 s | 0.4 s | 0.5 s |
+| links, again | 3.2 s | 0.6 s | 0.7 s | 0.3 s |
+| links, on XFS | 4.1 s | 0.8 s | 0.7 s | 0.8 s |
+| files of 4 KiB, in memory | 1.3 s | 1.1 s | 0.6 s | 1.3 s |
+| files, again | 1.0 s | 0.9 s | 0.6 s | 0.3 s |
+| files, again, on XFS | 1.6 s | 1.4 s | 2.0 s | 0.3 s |
+
+These are local disks. Over NFS (a CentOS 7 client) links take a quarter to a half of the time, on a first copy and a rerun, and a half to nine tenths where a link's text has changed. A rerun over files there takes about as long as before, but from an NFS 4.1 share with `-hs 0` less than half: 0.8 s in place of 2.2 for 20,000 files (a Rocky 8 client).
+
+- **Links** are made by the workers where there are many or each takes long. With `-lt`, `-co`, `-nds`, several `-d`, or where two sources have a link of one name, they are still made one by one.
+- **The check at a copy's end** lists each folder of the destination and no longer looks at each file. That is what small files gain on a local disk. A move, several `-d` and files that are named (by a list too) gain nothing, nor does a tree with fewer than eight files to a folder, a destination with something mounted below it, or a system where the mounts cannot be asked (macOS, Windows, a chroot without `/proc`).
+- **A rerun** compares the ends of the two files and no longer hashes them. Without [xxhash](#installation) (`pip` installs none on Python 3.6) that is much faster for larger files: 20,000 of 100 KiB in memory take 0.2 s in place of 0.5, and with `-s` 0.7 s in place of 2.1. What makes a file right has not changed: its size, its time and the last 64 KiB (`-hs`). `rsync` does not read that end; with `-hs 0` neither does hpcp. `-fh` reads the two files by turns now, 1 MiB each: where both lie on one spinning disk that can take longer than before (not measured).
+
 ## Upgrading to 10.15 from 10.14
 
 Check your scripts:
@@ -657,7 +678,7 @@ Nothing below a destination is followed. A file that hpcp finds by listing a sou
 
 Symlinks are recreated as symlinks, as `cp -a` does, on Linux with their owner, group, SELinux label and times (not under `-co`); one that is there and says the same stays. A source that is a link is copied as the link; with a slash behind it (`current/`) a copy, a mirror and a comparison take the folder that it leads to, as `cp` and `rsync` do. What it holds goes by the name you typed, in messages and for excludes (`-e 'current/*.key'`). If the link is led elsewhere while the run goes (a deploy), the run says so and ends with 190 (212 with `-rme`): run it again. A move (as `mv`), a copy into an image (`-di`) and a removal take the link itself: for what it leads to, name that folder (`hpcp -rm "$(realpath current)/" -d out/`). A link whose target is outside the copied tree (say `../shared/lib`) is copied as it is and does not resolve at the destination unless the target is already there. With `-lt --link_tracking`, a relative symlink whose target is missing at the destination gets its target copied to the same relative place, which can be outside the destination directory (and can be a whole tree: `data -> ../../scratch`), so the link resolves there too. It brings what is missing, once, and keeps nothing up to date: what is there is taken as it is, a folder for whole, with exit code 0. Name a linked folder that changes as a source too (`hpcp srv/app srv/rel -d backup/`): then it is copied as any source, and what lies behind links of the copy comes with it ([limitations](docs/limitations.md#-lt-brings-what-is-missing-once-and-follows-no-link-of-the-copy)). What an exclude names, or lies in a destination that the source holds, is not brought, and is no error; any other link of the copy that leads somewhere at the source and nowhere at the destination is named, and the run ends with 162 (212 with `-rm` or `-rme`). `-rme` cleans after that and can still remove what a link needs, and a move takes away what a link of the copy leads back to (`hpcp -rm srv/app/ -d srv/app2/`, with `app/l -> ../app/x`), as `mv` does. The directories made for it have their sources' owner, mode and times (not under `-nds`, `-ncd` or `-co`). The link names that place as seen from its new place, so whoever owns the link chooses it, outside of every destination too, also when root copies their tree (a `Note` says so once in a run by root). `-nlt --no_link_tracking` (the default) overrides `-lt`, and `-lt` does not apply with `-dd` (each partition's links are copied as they are). A new `-di` image is sized for the sources alone, not for what link tracking adds: a tracked tree that does not fit is reported as copy errors. With several destinations a relative link goes to the destination that holds its target. A link whose path is taken by a real file or directory in the destination is not created and is reported.
 
-Setting `-hs --hash_size` to `0` disables hash checks entirely. This can be helpful on HDDs, as they usually have suboptimal seek performance. However, HDDs are also more prone to bit rot. If the operator can accept that risk, it is possible to rely solely on mtime checks for file comparison by setting `hash_size` to `0`. (Though on a single HDD, the standard `cp` command is already well-optimized.)
+With `-hs --hash_size` `0` a rerun goes by size and time and does not read the files' ends. This can be helpful on HDDs, as they usually have suboptimal seek performance. However, HDDs are also more prone to bit rot. If the operator can accept that risk, it is possible to rely solely on mtime checks for file comparison by setting `hash_size` to `0`. (Though on a single HDD, the standard `cp` command is already well-optimized.)
 
 ## Installation
 
@@ -679,7 +700,7 @@ It is recommended to install via **pip**, but **hpcp** can also function as a si
 On EL7 and EL8, run `python3 -m pip install --user -U pip` once before a `--user` install or upgrade: the stock pip there leaves the old version's record behind on `pip3 install --user -U`, so a later `pip3 uninstall hpcp` leaves it listed and `pip3 install --user hpcp` then does nothing (cas-toolbox's README, Installation, has the details and the way back). A venv, a system-wide install and a pinned `hpcp==9.85` are not affected.
 
 **Note**:  
-- On Python 3.7 and later `pip` also installs the hashing library [xxhash](https://github.com/Cyan4973/xxHash), which can reduce CPU usage for partial hashing and increase performance when using `-fh --full_hash`. On Python 3.6 (EL7 and EL8) it does not, because building it there needs a compiler: hpcp uses blake2b instead. To add it, upgrade pip first (`pip3 install -U pip`, then `pip3 install xxhash`): on stock pip 9.0.3 it fails there.  
+- On Python 3.7 and later `pip` also installs the hashing library [xxhash](https://github.com/Cyan4973/xxHash), which makes lists of files (`-fl`, `-cfl`, `-dfl`) and patches (`-diff`) faster; a copy and its rerun hash nothing. On Python 3.6 (EL7 and EL8) it does not, because building it there needs a compiler: hpcp uses blake2b instead. To add it, upgrade pip first (`pip3 install -U pip`, then `pip3 install xxhash`): on stock pip 9.0.3 it fails there.  
 - hpcp carries [multiCMD](https://github.com/yufei-pan/multiCMD), used to issue commands and provide helper functions: its built-in copy is the full multiCMD (1.88 in 10.13). An installed multiCMD is used when it is at least as new as that copy, and the built-in one otherwise (older, missing, or one that does not import). Since 9.89 `pip` installs none for hpcp.
 
 ## Disk Imaging Feature Note
