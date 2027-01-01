@@ -605,3 +605,48 @@ def test_a_refusal_is_said_where_the_quick_look_meets_it_first(a_run, monkeypatc
 	src = str(a_run / 'src')
 	_, said = _quiet(hpcp.copy_files_bulk_batch, [(src, [str(a_run / 'out')], src + '/f', hpcp._place_of(src))])
 	assert 'now leads to another directory' in said and len(hpcp.ERRORS) == 1, (said, hpcp.ERRORS)
+
+
+# ---- A hardware error: the run fails as 10.15's did, though a second try would go through
+
+def _once(monkeypatch, name, code, fits=lambda args: True):
+	'''os.<name> raises OSError(code) at the first call that fits, and works after.'''
+	real, left = getattr(os, name), [code]
+	def failing(*args, **how):
+		if left and fits(args):
+			number = left.pop()
+			raise OSError(number, os.strerror(number))
+		return real(*args, **how)
+	monkeypatch.setattr(os, name, failing)
+	return left
+
+
+@by_descriptors
+@pytest.mark.parametrize('code, failed', [(errno.EIO, True), (errno.ESTALE, False)], ids=['eio', 'estale'])
+def test_a_hardware_error_as_a_rerun_reads_a_file_fails_it_and_stops_the_clean(tmp_path, monkeypatch, reset_hpcp_globals, code, failed):
+	# (The user's words: "report the error if there is some hardware error". 10.15 read once: 'Copy process crashed', 212 with -rme. Other errors are the long way's to say, where they stay.)
+	for n in range(12):
+		write(tmp_path / 'src/a' / ('f%02d' % n), 'abc')
+	words = [str(tmp_path / 'src') + os.sep], [str(tmp_path / 'out') + os.sep]
+	_quiet(hpcp.hpcp, *words, single_thread=True)
+	write(tmp_path / 'out/spare')
+	left = _once(monkeypatch, 'pread', code)
+	rc, said = _quiet(hpcp.hpcp, *words, single_thread=True, remove_extra=True, remove_force=True)
+	told = 'Copy process crashed: Fatal Error copying %s to' % (tmp_path / 'src/a/f00') in said
+	assert not left and (rc, told, (tmp_path / 'out/spare').exists()) == ((212, True, True) if failed else (0, False, False)), (rc, said[-1500:])
+
+
+@by_descriptors
+@pytest.mark.parametrize('name, fits, there, told', [
+	('symlink', lambda args: True, False, 'Failed to create symbolic link: All destinations failed'),
+	('readlink', lambda args: args[0] == '', True, 'Create symlink os error'),
+	('readlink', lambda args: str(args[0]).endswith('l03'), False, 'Create symlink os error'),
+], ids=['made', 'there', 'source'])
+def test_a_hardware_error_at_a_link_fails_it_and_a_move_keeps_its_source(tmp_path, monkeypatch, reset_hpcp_globals, name, fits, there, told):
+	for root in ('src', 'out')[:1 + there]:
+		(tmp_path / root).mkdir()
+		for n in range(12):
+			os.symlink('x%d' % n, str(tmp_path / root / ('l%02d' % n)))
+	left = _once(monkeypatch, name, errno.EIO, fits)
+	rc, said = _quiet(hpcp.hpcp, [str(tmp_path / 'src') + os.sep], [str(tmp_path / 'out') + os.sep], single_thread=True, remove=True, remove_force=True)
+	assert not left and rc == 212 and told in said and len(os.listdir(str(tmp_path / 'src'))) == 12, (rc, said[-1500:])

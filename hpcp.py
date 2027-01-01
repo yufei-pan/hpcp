@@ -3788,16 +3788,24 @@ def _sync_tracked(source, landings, exclude):
 		records += sync_directories_serial_batch([(source, landings)], exclude=exclude)[1]
 	return records
 
-def _settle_link(base, name, src, st, text=None):
+def _link_os_error(error, src, dests):
+	eprint(f"""Create symlink os error:
+Exception caught! Possibly file name too long!
+{error}
+{src} -> {dests}
+Skipping...""")
+
+def _settle_link(base, name, src, st, text=None, quick=False):
 	"""Give the link at name in base (the door's result for its directory: _at) the owner and group (as cp -a keeps them,
 	_chown_like_cp), the SELinux label and the times of its source (src, st its lstat), each only where it differs, on Linux with /proc:
 	through a descriptor of it (O_PATH), and nothing where something else stands at the name by then. Elsewhere, and under -co, none are
 	given; where they cannot be, the link is as it was made. text: what the link says where it was there already: another one by then is an error.
-	Returns whether a link is there (with that text): what it cannot be given is left out without a word, so that is all there is to do."""
+	Returns whether a link is there (with that text): what it cannot be given is left out without a word, so that is all there is to do.
+	quick (_make_links asking whether the link is there already): a hardware error (EIO) in the asking is raised, not taken for a no."""
 	if not _PATH_FDS or CONTENT_ONLY:
 		return False
 	there = False
-	with contextlib.suppress(OSError):
+	try:
 		fd = os.open(*_at(base, name), _CARRY_PATH_FLAGS, **_fd_of(base))
 		try:
 			now = os.fstat(fd)
@@ -3811,11 +3819,14 @@ def _settle_link(base, name, src, st, text=None):
 				_give_times(now, st.st_atime_ns, st.st_mtime_ns, path, functools.partial(os.utime, path), functools.partial(os.fstat, fd))
 		finally:
 			os.close(fd)
+	except OSError as e:
+		if quick and not there and e.errno == errno.EIO:
+			raise
 	return there
 
 def _make_links(jobs, exclude=None):
 	"""Make those links of jobs ([(link, [its place])], a folder's one after another) that need no more than that, or are there already; the others are returned, for create_sym_links to do one by
-	one and to say what is wrong: something else is at the place, its folder is missing, an exclude names the link or what it leads to, or a call failed."""
+	one and to say what is wrong: something else is at the place, its folder is missing, an exclude names the link or what it leads to, or a call failed. (But a hardware error, EIO, fails the link here.)"""
 	left, there, folder, base = [], True, None, None  # (there: the last one was there already, as in a rerun. A first copy looks at none before it makes it.)
 	for job in jobs:
 		src, (place,) = job
@@ -3834,17 +3845,25 @@ def _make_links(jobs, exclude=None):
 			if base is None:
 				left.append(job)
 				continue
-			there = there and _settle_link(base, name, src, st, text)
+			there = there and _settle_link(base, name, src, st, text, quick=True)
 			if not there:
 				try:
 					os.symlink(text, name, dir_fd=base)
 					_settle_link(base, name, src, st)
 				except FileExistsError:
-					there = _settle_link(base, name, src, st, text)
+					there = _settle_link(base, name, src, st, text, quick=True)
 					if not there:
 						left.append(job)
-		except (OSError, RuntimeError):
-			left.append(job)
+				except OSError as e:
+					if e.errno != errno.EIO:
+						raise
+					_line(f'Could not create symbolic link from {text} to {place}\n')
+					eprint("Failed to create symbolic link: All destinations failed, skipping...")
+		except (OSError, RuntimeError) as e:
+			if getattr(e, 'errno', None) != errno.EIO:
+				left.append(job)
+			else:  # (a hardware error: the link has failed, said as create_sym_links says it, and is not tried again, as 10.15 did not: the next try can go through and hide it)
+				_link_os_error(e, src, [place])
 	return left
 
 # From how many seconds of work in this process on the links go to a pool: that starts in 25 ms (forked) to 0.1 s (from a fork server).
@@ -4237,11 +4256,7 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 			count(1)
 			# we catch the file name too long exception
 		except OSError as e:
-			eprint(f"""Create symlink os error:
-Exception caught! Possibly file name too long!
-{e}
-{src} -> {dests}
-Skipping...""")
+			_link_os_error(e, src, dests)
 			continue
 		except Exception as e:
 			eprint(f"""Create symlink general error:
@@ -8071,7 +8086,8 @@ class _SameAlready:
 	"""same(path, dests, listed): whether path, a file of a listed folder (listed: _as_listed's; None for any other), lies at its one place just as copy_file would leave it: then
 	copy_file has nothing to do for it, and what it asks and gives file by file is asked here with a few calls, the copy's below its folder, which the door is asked for once for the files in it. The tests are
 	copy_file's, but exact: the size, the time, the mode, the owner and the xattrs (but for those that a filesystem makes itself) are equal, and so is the end of the content (-hs). Whether a folder is where it was listed is asked of the first of its files alone. No means that copy_file is to look for itself, as it does for a
-	file with much to read. After a no the next files are not asked, twice as many each time, so that a first copy pays next to nothing."""
+	file with much to read. After a no the next files are not asked, twice as many each time, so that a first copy pays next to nothing. Yes too where the asking met a hardware error (EIO): the file has
+	failed then, and copy_file is not to try it again."""
 	def __init__(self, full_hash, files):
 		self.off = files < _QUICK_FROM or full_hash or not _PATH_FDS or CONTENT_ONLY or SYNC_COPIES or _XATTRS is None or HASH_SIZE < 0
 		self.pause = self.wait = 0
@@ -8084,8 +8100,12 @@ class _SameAlready:
 		elif listed and len(dests) == 1 and not self.off:
 			try:
 				same = self.looks_same(path, dests[0], listed)
-			except OSError:
+			except OSError as e:
 				same = False
+				if e.errno == errno.EIO:
+					# A hardware error: the file has failed, said and recorded as copy_file says it, and it is not read again, as 10.15 did not (a second read can go through and hide it).
+					_copy_failed(path, f'Copy process crashed: Fatal Error copying {path} to {dests}: {e}')
+					same = True  # (nothing more to do for it)
 			if same is not None:
 				self.pause = self.wait = 0 if same else min(2 * self.pause + 1, 1023)
 		if not same:
