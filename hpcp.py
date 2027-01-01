@@ -4505,7 +4505,7 @@ def _hash_stream(f, size, full_hash):
 def is_file_identical(src_path, dest_path,src_size,full_hash=False,compare_metadata=False,src_st=None,dest_st=None,dest_open=None,src_open=None):
 	"""src_st, dest_st: their stats, when the caller has them (copy_file's looks): nothing is stat'ed again. src_open, dest_open:
 	callables that open the source, the destination unbuffered (io.FileIO; copy_file's: the file it holds, and relative to the
-	directory the door holds), read uncached; without one that side is read by its path, through hash_file's cache."""
+	directory the door holds); without one that side is read by its path."""
 	dst_size = dest_st.st_size if dest_st is not None else os.path.getsize(dest_path)
 	# try to find the mtime are different
 	if src_size != dst_size:
@@ -4524,10 +4524,10 @@ def is_file_identical(src_path, dest_path,src_size,full_hash=False,compare_metad
 	# the same device are the same, and a changed device number is not.
 	if not (stat.S_ISREG(src_st.st_mode) and stat.S_ISREG(dst_st.st_mode)):
 		return not floored and stat.S_IFMT(src_st.st_mode) == stat.S_IFMT(dst_st.st_mode) and src_st.st_rdev == dst_st.st_rdev
-	if whole:
+	if whole or full_hash and HASH_SIZE > 0:
 		if not _same_contents(src_path, dest_path, dest_open, src_open):
 			return False
-	elif _hash_side(src_path, src_open, src_size, full_hash) != _hash_side(dest_path, dest_open, dst_size, full_hash):
+	elif HASH_SIZE > 0 and not _same_from(max(0, src_size - HASH_SIZE), src_path, dest_path, dest_open, src_open):
 		return False
 	if compare_metadata:
 		src_st = os.lstat(src_path)
@@ -4539,16 +4539,6 @@ def is_file_identical(src_path, dest_path,src_size,full_hash=False,compare_metad
 		if src_xattr is not None and dst_xattr is not None and src_xattr != dst_xattr:
 			return False
 	return True
-
-def _hash_side(path, opener, size, full_hash):
-	"""hash_file's hash of path, or, with an opener, of the file opener() opens: not cached then, as what it opens is not named
-	by a path (a key of /proc/self/fd/D/NAME would come back for another file once D is reused)."""
-	if opener is None:
-		return hash_file(path, size, full_hash)
-	if HASH_SIZE <= 0:
-		return ''
-	with opener() as f:
-		return _hash_stream(f, size, full_hash)
 
 #%% -- Path --
 def trim_paths(paths, baseDir):
@@ -7541,6 +7531,15 @@ _XATTR_NOT_REMOVED = _XATTR_SKIPPED | {errno.ENOENT}
 _SETTLE_PATH_FLAGS = getattr(os, 'O_PATH', 0) | _O_NOFOLLOW | getattr(os, 'O_CLOEXEC', 0)
 _SETTLE_READ_FLAGS = os.O_RDONLY | _O_NOFOLLOW | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_CLOEXEC', 0)
 
+def _xattr_there(getxattr, path, name, how):
+	"""The value of path's xattr name, None where it has none; an OSError where it cannot be asked for, or its filesystem has no such thing."""
+	try:
+		return getxattr(path, name, **how)
+	except OSError as e:
+		if e.errno not in (errno.ENODATA, _ENOATTR):
+			raise
+		return None
+
 def _settle_identical(src_path, src_st, dest, look, base=None, src_fd=None, read_fd=None, written=False):
 	"""Give dest, a landing the skip check found identical to src_path (look: its lstat then; src_st: the source's, taken before
 	the check read it), what the skip has always given it (9.86's _remove_stale_xattrs, copystat, _chown_like_cp, chmod and
@@ -7628,8 +7627,10 @@ def _settle_identical(src_path, src_st, dest, look, base=None, src_fd=None, read
 							raise
 			for name in src_names:
 				try:
+					# (The copy is asked first: where its filesystem has no place for the name, a server's own say (system.nfs4_acl), this ends, and the source's server is not asked for it at every rerun.)
+					there = _xattr_there(getxattr, xpath, name, xhow)
 					value = getxattr(src, name, **src_how)
-					if name not in dest_names or getxattr(xpath, name, **xhow) != value:
+					if there != value:
 						setxattr(xpath, name, value, **xhow)
 				except OSError as e:
 					if e.errno not in _XATTR_SKIPPED:
@@ -8079,119 +8080,17 @@ def _path_below(path, root):
 	head = os.path.join(root, '')
 	return path[len(head):] or os.curdir if path.startswith(head) else os.path.relpath(path, root)
 
-# How many files a job (or a serial copy) has at the least for _SameAlready to be asked: a small copy, or one where each file takes long, would pay for nothing.
-_QUICK_FROM = 8
-
-class _SameAlready:
-	"""same(path, dests, listed): whether path, a file of a listed folder (listed: _as_listed's; None for any other), lies at its one place just as copy_file would leave it: then
-	copy_file has nothing to do for it, and what it asks and gives file by file is asked here with a few calls, the copy's below its folder, which the door is asked for once for the files in it. The tests are
-	copy_file's, but exact: the size, the time, the mode, the owner and the xattrs (but for those that a filesystem makes itself) are equal, and so is the end of the content (-hs). Whether a folder is where it was listed is asked of the first of its files alone. No means that copy_file is to look for itself, as it does for a
-	file with much to read. After a no the next files are not asked, twice as many each time, so that a first copy pays next to nothing. Yes too where the asking met a hardware error (EIO): the file has
-	failed then, and copy_file is not to try it again."""
-	def __init__(self, full_hash, files):
-		self.off = files < _QUICK_FROM or full_hash or not _PATH_FDS or CONTENT_ONLY or SYNC_COPIES or _XATTRS is None or HASH_SIZE < 0
-		self.pause = self.wait = 0
-		self.folders = self.base = None  # (the last file's folder and its copy's, as one folder can go to two places; what the door lent for the second)
-
-	def __call__(self, path, dests, listed):
-		same = None
-		if self.wait:
-			self.wait -= 1
-		elif listed and len(dests) == 1 and not self.off:
-			try:
-				same = self.looks_same(path, dests[0], listed)
-			except OSError as e:
-				same = False
-				if e.errno == errno.EIO:
-					# A hardware error: the file has failed, said and recorded as copy_file says it, and it is not read again, as 10.15 did not (a second read can go through and hide it).
-					_copy_failed(path, f'Copy process crashed: Fatal Error copying {path} to {dests}: {e}')
-					same = True  # (nothing more to do for it)
-			if same is not None:
-				self.pause = self.wait = 0 if same else min(2 * self.pause + 1, 1023)
-		if not same:
-			self.folders = None  # (copy_file goes through the door too, which may close what it has lent)
-		return bool(same)
-
-	def looks_same(self, path, dest, listed):
-		if len(path) > 4096 or len(dest) > 4096:
-			return False  # (copy_file says so)
-		folders, name = (os.path.dirname(path), os.path.dirname(dest)), os.path.basename(dest)
-		first_of_folder = folders != self.folders
-		st = os.stat(path, follow_symlinks=False)
-		if not stat.S_ISREG(st.st_mode):
-			return False  # (gone, or no plain file any more: the full way says what it is)
-		# (-hs 0 reads neither file, so neither is opened to be read: a file server is asked for each such open, and told of its close. An empty file is opened else: one that cannot be read is told.)
-		how, at = (_LANDING_READ_FLAGS | os.O_NONBLOCK, int) if HASH_SIZE else (_CARRY_PATH_FLAGS, '/proc/self/fd/{}'.format)
-		first = second = None
-		try:
-			if first_of_folder:
-				first = os.open(path, how)
-				if not _as_listed(first, st, listed):
-					return False
-				# (Both asked of the source before the door, which makes a folder of a link on the way to the copy: for nothing where the source is not as listed.)
-				self.folders, self.base = folders, _door_look(folders[1], path)
-			if self.base is None:
-				return False
-			# (The source by its path, as copy_file takes it: of a folder that is replaced meanwhile, the one that is there now.)
-			there = os.stat(name, dir_fd=self.base, follow_symlinks=False)
-			if not (st.st_size == there.st_size and st.st_mtime_ns == there.st_mtime_ns and
-					(st.st_mode, st.st_uid, st.st_gid) == (there.st_mode, there.st_uid, there.st_gid)):
-				return False
-			size = min(st.st_size, HASH_SIZE)
-			if size > _PLAIN_BYTES:
-				return None
-			if first is None:
-				first = os.open(path, how)
-			second = os.open(name, how, dir_fd=self.base)
-			if HASH_SIZE:
-				# (One byte behind the size is asked for, of an empty one too: a file of /proc or /sys, and of some FUSE mounts, says 0 bytes and has some. What gives more or less than its
-				# size, as a mount that reads short does, says nothing of the rest.)
-				end = os.pread(first, size + 1, st.st_size - size)
-				if len(end) != size or end != os.pread(second, size + 1, st.st_size - size):
-					return False
-			# (As copy_file asks: each of the source's is given, and of what the copy alone has only a portable name is taken away: _settle_identical.)
-			names, theirs = _same_names(at(first), st.st_dev), _same_names(at(second), there.st_dev)
-			return not any(name not in names and _is_portable_xattr(name) for name in theirs) and all(_has_the_same(at(second), at(first), name) for name in names)
-		finally:
-			for fd in (first, second):
-				if fd is not None:
-					os.close(fd)
-
-def _has_the_same(fd, src, name):
-	"""Whether the copy fd has its source's xattr name, or lies where there is no place for one: a file server gives each of its files one of its own (system.nfs4_acl, lustre.lov)."""
-	try:
-		value = os.getxattr(fd, name)
-	except OSError as e:
-		if e.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
-			raise
-		return True
-	return value == os.getxattr(src, name)
-
-def _same_names(fd, dev):
-	"""The xattrs of the file fd is open on, or leads to (/proc/self/fd/N; dev: its st_dev); none where its filesystem has no such thing."""
-	try:
-		names = os.listxattr(fd)
-	except OSError as e:
-		if e.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
-			raise
-		names = []
-	return _with_acls(names, fd, dev) if names or _ACLS_UNLISTED else names
-
 def copy_files_bulk_batch(current_jobs, full_hash=False, verbose=False, concurrent_processes=0):
 	total_size = 0
 	start_time = time.monotonic()
 	symLinks = {}
-	same = _SameAlready(full_hash, len(current_jobs))
 	for (src_path, dest_paths, f, root) in current_jobs:
 		source_relative_path = _path_below(f, src_path)
 		if source_relative_path == '.':
 			dests = dest_paths
 		else:
 			dests = [os.path.join(dest_path, source_relative_path) for dest_path in dest_paths]
-		listed = root and root + (source_relative_path,)
-		if same(f, dests, listed):
-			continue
-		size , _ , rtnSymLinks = copy_file(f, dests, full_hash, verbose,concurrent_processes, listed=listed)
+		size , _ , rtnSymLinks = copy_file(f, dests, full_hash, verbose,concurrent_processes, listed=root and root + (source_relative_path,))
 		total_size += size
 		symLinks.update(rtnSymLinks)
 	return total_size , time.monotonic() - start_time, symLinks
@@ -8449,12 +8348,10 @@ def copy_files_serial_batch(jobs, full_hash=False, verbose=False,exclude=None,ex
 	apb.size_counter = copied_size
 	for src_path, dest_paths, file_list, links, init_size in newJobs:
 		root = _LISTED_ROOTS.get(src_path)
-		same = _SameAlready(full_hash, len(file_list))
 		for file in _path_order(file_list):
 			_check_stop()
 			srcRelativePath = _path_below(file, src_path)
-			dests, listed = [os.path.join(dest_path, srcRelativePath) for dest_path in dest_paths], root and root + (srcRelativePath,)
-			size, cpTime ,rtnSymLinks = (0, 0, {}) if same(file, dests, listed) else copy_file(file, dests,full_hash = full_hash, verbose=verbose, listed=listed)
+			size, cpTime ,rtnSymLinks = copy_file(file, [os.path.join(dest_path, srcRelativePath) for dest_path in dest_paths],full_hash = full_hash, verbose=verbose, listed=root and root + (srcRelativePath,))
 			apb.update(num_files=1,cpSize=size,cpTime=cpTime,files_per_job=1)
 			links.update(rtnSymLinks)
 			apb.rate_limit()
@@ -8502,12 +8399,10 @@ class copy_scheduler:
 			self.dir_sync_job = []
 		if self.copy_job:
 			global HASH_SIZE
-			if HASH_SIZE == 0:
+			if HASH_SIZE <= 0:
 				print("Using file attributes only for skipping")
-			elif xxhash_available:
-				print("Using xxhash for skipping")
 			else:
-				print("Using blake2b for skipping")
+				print(f"Comparing {'all' if self.full_hash else f'the last {format_bytes(HASH_SIZE)}B'} of both files for skipping")
 			if self.max_workers == 1:
 				copy_counter, copy_size_counter , rtnSymLinks , file_list = copy_files_serial_batch(self.copy_job, full_hash = self.full_hash,verbose=self.verbose,exclude=self.exclude,exit_not_enough_space=self.exit_not_enough_space,dropped=self.dropped)
 			else:
@@ -17045,10 +16940,17 @@ def _rmdir_below(root, root_id, rel):
 	return None
 
 def _same_contents(first, second, second_open=None, first_open=None):
-	"""True when two regular files hold the same bytes, read to the end; an OSError is the caller's. first_open, second_open:
-	callables that open them unbuffered (is_file_identical's src_open, dest_open)."""
+	"""True when two regular files hold the same bytes, read to the end; an OSError is the caller's."""
+	return _same_from(0, first, second, second_open, first_open)
+
+def _same_from(at, first, second, second_open=None, first_open=None):
+	"""Whether two regular files give the same bytes from at on, each read to where it gives no more: one that grows or is emptied meanwhile, or that holds more than it says (/proc), is not the same.
+	first_open, second_open: callables that open them unbuffered (is_file_identical's src_open, dest_open)."""
 	with (open(first, 'rb') if first_open is None else io.BufferedReader(first_open())) as one, (
 			open(second, 'rb') if second_open is None else io.BufferedReader(second_open())) as other:
+		if at:
+			one.seek(at)
+			other.seek(at)
 		while True:
 			chunk = one.read(1 << 20)
 			if chunk != other.read(1 << 20):

@@ -346,7 +346,7 @@ def test_a_rerun_mends_what_differs_and_leaves_the_rest(tmp_path, change, worker
 
 @pytest.mark.skipif(os.name != 'posix' or os.geteuid() == 0, reason='root reads any file')
 def test_an_empty_file_that_cannot_be_read_is_still_told(tmp_path):
-	# (An open by O_PATH asks no right to read: where the full way opens a file to read, the quick one does too, an empty one as well.)
+	# (An open by O_PATH asks no right to read: so a file is opened to be read, an empty one as well.)
 	for n in range(12):
 		write(tmp_path / 'src/a' / ('f%02d' % n), '')
 	assert run(['src/', '-d', 'out/'], tmp_path)[0] == 0
@@ -359,9 +359,13 @@ def _files(top):
 	return [os.path.join(folder, name) for folder, _, names in os.walk(str(top)) for name in names]
 
 
-def _the_quick_look_at(src, out):
-	'''_SameAlready's answer for the file src, of the folder listed as its own, and its copy out.'''
-	return hpcp._SameAlready(False, 100)(str(src), [str(out)], hpcp._place_of(os.path.dirname(str(src))) + (os.path.basename(str(src)),))
+def _left_alone(src, out):
+	'''Whether a rerun over the file src, of the folder listed as its own, leaves its copy out untouched.'''
+	was = os.stat(str(out))
+	said = _quiet(hpcp.copy_file, str(src), [str(out)], listed=hpcp._place_of(os.path.dirname(str(src))) + (os.path.basename(str(src)),))
+	assert not hpcp.ERRORS, said
+	now = os.stat(str(out))
+	return (was.st_ino, was.st_ctime_ns) == (now.st_ino, now.st_ctime_ns)
 
 
 def _as(out, src):
@@ -377,10 +381,14 @@ def test_a_short_read_is_not_taken_for_the_end_of_a_file(a_run, monkeypatch):
 	write(a_run / 'src/f', 'a' * 8192)
 	write(a_run / 'out/f', 'a' * 4096 + 'b' * 4096)
 	_as(a_run / 'out/f', a_run / 'src/f')
-	assert not _the_quick_look_at(a_run / 'src/f', a_run / 'out/f')
-	real = os.pread
-	monkeypatch.setattr(os, 'pread', lambda fd, number, at: real(fd, min(number, 4096), at))
-	assert not _the_quick_look_at(a_run / 'src/f', a_run / 'out/f')
+	class Short(io.FileIO):
+		def read(self, number=-1):
+			return super().read(min(number, 4096) if number > 0 else number)
+		def readinto(self, into):
+			return super().readinto(memoryview(into)[:4096])
+	monkeypatch.setattr(io, 'FileIO', Short)
+	assert not _left_alone(a_run / 'src/f', a_run / 'out/f') and (a_run / 'out/f').read_text() == 'a' * 8192
+	assert _left_alone(a_run / 'src/f', a_run / 'out/f')
 
 
 @by_descriptors
@@ -389,34 +397,32 @@ def test_a_file_that_says_no_size_and_has_content_is_not_taken_for_an_empty_one(
 	src = '/proc/%d/limits' % os.getpid()
 	write(a_run / 'out/limits', '')
 	_as(a_run / 'out/limits', src)
-	assert os.stat(src).st_size == 0 and not _the_quick_look_at(src, a_run / 'out/limits')
+	assert os.stat(src).st_size == 0 and not _left_alone(src, a_run / 'out/limits') and 'Max open files' in (a_run / 'out/limits').read_text()
 	write(a_run / 'src/none', '')
 	write(a_run / 'out/none', '')
 	_as(a_run / 'out/none', a_run / 'src/none')
-	assert _the_quick_look_at(a_run / 'src/none', a_run / 'out/none')
+	assert _left_alone(a_run / 'src/none', a_run / 'out/none')
 
 
 @by_descriptors
 @pytest.mark.parametrize('hash_size', [65536, 0])
-def test_a_file_that_is_right_costs_a_rerun_few_calls(tmp_path, monkeypatch, reset_hpcp_globals, hash_size):
-	# (Two looks, two files opened, read, asked for their xattrs and closed. With -hs 0 neither is opened to be read: a file server is asked for each such open.)
+def test_a_file_that_is_right_costs_few_calls(tmp_path, monkeypatch, reset_hpcp_globals, hash_size):
+	# (With -hs 0 no file is opened to be read: a file server is asked for each such open. Else the copy is, here, and its source, by a file object.)
 	monkeypatch.setattr(hpcp, 'HASH_SIZE', hash_size)
 	for n in range(200):
 		write(tmp_path / 'src/a' / ('f%03d' % n), 'x' * 100)
 	words = [str(tmp_path / 'src') + os.sep], [str(tmp_path / 'out') + os.sep]
 	_quiet(hpcp.hpcp, *words, single_thread=True)
-	asked, read = [], []
-	real, opened = hpcp.copy_file, os.open
+	read, opened = [], os.open
 	def opening(path, flags, *args, **how):
 		if not flags & os.O_PATH and os.path.basename(str(path)).startswith('f'):
 			read.append(path)
 		return opened(path, flags, *args, **how)
-	monkeypatch.setattr(hpcp, 'copy_file', lambda path, *args, **how: asked.append(path) or real(path, *args, **how))
 	monkeypatch.setattr(os, 'open', opening)
 	with _counted(monkeypatch) as calls:
 		rc, _ = _quiet(hpcp.hpcp, *words, single_thread=True)
-	assert rc == 0 and not asked and len(read) == (400 if hash_size else 0), read[:4]
-	assert sum(calls.values()) - calls['getxattr'] <= 11 * 200 + 300, calls  # (one more: its size, as it is listed; an SELinux label is asked for at both ends of each)
+	assert rc == 0 and len(read) == (200 if hash_size else 0), read[:4]
+	assert sum(calls.values()) - calls['getxattr'] <= 10 * 200 + 300, calls
 
 
 def _swap(top, how):
@@ -445,13 +451,13 @@ def test_a_folder_swapped_while_its_files_are_asked_is_judged_by_what_is_there_n
 		os.utime(str(tmp_path / 'src/a' / ('f%02d' % n)), ns=(1, 1))
 	words = [str(tmp_path / 'src') + os.sep], [str(tmp_path / 'out') + os.sep]
 	_quiet(hpcp.hpcp, *words, single_thread=True)
-	real, seen = hpcp._SameAlready.looks_same, []
-	def swapping(self, *args):
+	real, seen = hpcp.copy_file, []
+	def swapping(*args, **given):
 		seen.append(args)
 		if len(seen) == 5:
 			_swap(tmp_path, how)
-		return real(self, *args)
-	monkeypatch.setattr(hpcp._SameAlready, 'looks_same', swapping)
+		return real(*args, **given)
+	monkeypatch.setattr(hpcp, 'copy_file', swapping)
 	rc, said = _quiet(hpcp.hpcp, *words, single_thread=True)
 	now = [(tmp_path / 'out/a' / ('f%02d' % n)).read_text() for n in range(12)]
 	if how in ('rotated', 'grown'):
@@ -463,8 +469,7 @@ def test_a_folder_swapped_while_its_files_are_asked_is_judged_by_what_is_there_n
 @by_descriptors
 @pytest.mark.parametrize('to', [('a', 'b'), ('both', 'both')], ids=['own-places', 'one-place'])
 def test_each_folder_is_asked_whether_it_is_where_it_was_listed(a_run, monkeypatch, to):
-	# (Asked of its first file alone. src/b is a link by now, to what was listed: 190, as the full way says, also where its files go to the folder that src/a's went to.)
-	monkeypatch.setattr(hpcp, '_QUICK_FROM', 1)
+	# (src/b is a link by now, to what was listed: 190, as the full way says, also where its files go to the folder that src/a's went to.)
 	jobs = []
 	for folder, place in zip('ab', to):
 		src, out = a_run / 'src' / folder, a_run / 'out' / place
@@ -482,7 +487,6 @@ def test_each_folder_is_asked_whether_it_is_where_it_was_listed(a_run, monkeypat
 @pytest.mark.parametrize('now', ['gone', 'a-folder', 'moved'])
 def test_a_link_in_the_copy_s_place_stays_where_its_source_is_not_as_listed(a_run, monkeypatch, now):
 	# (The door makes a folder of a link on the way to a copy: an empty one here. So asked after the source.)
-	monkeypatch.setattr(hpcp, '_QUICK_FROM', 1)
 	for folder in ('src/a', 'keep'):
 		write(a_run / folder / 'f')
 		os.utime(str(a_run / folder / 'f'), (1, 1))
@@ -498,54 +502,33 @@ def test_a_link_in_the_copy_s_place_stays_where_its_source_is_not_as_listed(a_ru
 
 
 @by_descriptors
-def test_a_path_over_the_limit_is_left_to_the_full_way_whichever_file_of_its_folder_it_is(a_run):
-	# (10.15 ends 213 for it: asked of a folder's first file alone, a longer one after it was taken for right. The copy's path alone is over: a source's over it cannot be stat'ed at all.)
-	depth = 3400 - len(str(a_run / 'src/'))
-	deep = os.sep.join(['d' * 200] * (depth // 201) + ['d' * (depth % 201 or 1)])
-	long, far = 'g' * 250, 'out/' + 'o' * 250 + os.sep + 'p' * 250
-	for root in ('src', far):
-		os.makedirs(str(a_run / root / deep))
-		folder = os.open(str(a_run / root / deep), os.O_RDONLY)
-		for name in ('f', long):
-			os.close(os.open(name, os.O_CREAT | os.O_WRONLY, 0o644, dir_fd=folder))
-			os.utime(name, ns=(1, 1), dir_fd=folder)
-		os.close(folder)
-	src, out, place = str(a_run / 'src' / deep), str(a_run / far / deep), hpcp._place_of(str(a_run / 'src'))
-	same = hpcp._SameAlready(False, 100)
-	assert same(src + '/f', [out + '/f'], place + (deep + '/f',)) and len(out + '/f') <= 4096
-	assert len(src + '/' + long) <= 4096 < len(out + '/' + long) and not same(src + '/' + long, [out + '/' + long], place + (deep + '/' + long,))
-
-
-@by_descriptors
 @pytest.mark.parametrize('side', ['src', 'out'])
 def test_an_xattr_that_a_file_server_makes_does_not_slow_a_rerun(tmp_path, monkeypatch, reset_hpcp_globals, side):
-	# (NFSv4 gives each of its files a system.nfs4_acl, Lustre a lustre.lov, and the other side has no place for it: nothing to mend, at no rerun. A name that a program set is no such one.)
+	# (NFSv4 gives each of its files a system.nfs4_acl, Lustre a lustre.lov, and the other side has no place for it: nothing to mend, and its value is not asked of the server at each rerun.)
 	for n in range(20):
 		write(tmp_path / 'src/a' / ('f%02d' % n))
 	words = [str(tmp_path / 'src') + os.sep], [str(tmp_path / 'out') + os.sep]
 	_quiet(hpcp.hpcp, *words, single_thread=True)
-	names, value, real, asked, made = os.listxattr, os.getxattr, hpcp.copy_file, [], ['system.nfs4_acl']
+	names, value, asked, given = os.listxattr, os.getxattr, [], []
 	def on_the_server(path):
-		return '/%s/a/f' % side in os.readlink('/proc/self/fd/%d' % path if isinstance(path, int) else path)
+		return '/%s/a/f' % side in (os.readlink('/proc/self/fd/%d' % path) if isinstance(path, int) else os.path.realpath(path))
 	def listed(path, **how):
-		return names(path, **how) + (made if on_the_server(path) else [])
+		return names(path, **how) + (['system.nfs4_acl'] if on_the_server(path) else [])
 	def got(path, name, **how):
-		if name in made and not on_the_server(path):
+		if name != 'system.nfs4_acl':
+			return value(path, name, **how)
+		if not on_the_server(path):
 			raise OSError(errno.ENOTSUP, 'no place for it')
-		return b'its own' if name in made else value(path, name, **how)
-	monkeypatch.setattr(os, 'listxattr', listed)
-	monkeypatch.setattr(os, 'getxattr', got)
-	monkeypatch.setattr(hpcp, 'copy_file', lambda path, *args, **how: asked.append(path) or real(path, *args, **how))
-	assert _quiet(hpcp.hpcp, *words, single_thread=True)[0] == 0 and not asked, asked[:3]
-	if side == 'out':
-		made[:] = ['user.note']
-		assert _quiet(hpcp.hpcp, *words, single_thread=True)[0] == 0 and asked
+		asked.append(path)
+		return b'its own'
+	monkeypatch.setattr(hpcp, '_XATTRS', (listed, got, lambda path, name, *args, **how: given.append(name)) + tuple(hpcp._XATTRS[3:]))
+	assert _quiet(hpcp.hpcp, *words, single_thread=True)[0] == 0 and not asked and not given, (asked[:3], given[:3])
+
 
 
 @pytest.mark.parametrize('between', [False, True], ids=['next', 'one-between'])
 def test_one_folder_that_goes_to_two_places_is_asked_at_each(a_run, monkeypatch, between):
 	# (`src src/a -d out/`: src/a goes to out/src/a and to out/a. What holds in the one says nothing of the other. between: a file of its own takes the door to the other one meanwhile.)
-	monkeypatch.setattr(hpcp, '_QUICK_FROM', 1)
 	for folder in ('src/a', 'out/b'):
 		for n in range(4):
 			write(a_run / folder / ('f%d' % n))
@@ -562,48 +545,8 @@ def test_one_folder_that_goes_to_two_places_is_asked_at_each(a_run, monkeypatch,
 
 
 @by_descriptors
-def test_a_first_copy_looks_at_next_to_nothing_twice(a_run, monkeypatch):
-	# (What is not there is not asked for before each file: a few of a thousand.)
-	asked = []
-	same = hpcp._SameAlready(False, 1000)
-	monkeypatch.setattr(same, 'looks_same', lambda *args: asked.append(args) or False)
-	assert not any([same('src/f', ['out/f'], ('src', None, 'f')) for _ in range(1000)])
-	assert len(asked) <= 11, len(asked)
-
-
-@by_descriptors
-@pytest.mark.parametrize('what', ['owner', 'group', 'elsewhere', '-co', 'a move', '-fh'])
-def test_what_the_quick_look_leaves_to_the_full_one(a_run, monkeypatch, what):
-	# (The other tests of a rerun have fewer files than _QUICK_FROM.)
-	for top in ('src', 'out'):
-		write(a_run / top / 'f')
-		os.utime(str(a_run / top / 'f'), (1, 1))
-	place = hpcp._place_of(str(a_run / 'src'))
-	def right():
-		return hpcp._SameAlready(what == '-fh' and changed, 1000)(str(a_run / 'src/f'), [str(a_run / 'out/f')], place + ('f',))
-	changed = False
-	assert right()
-	changed = True
-	if what == 'elsewhere':  # (a link now stands where the folder was listed)
-		os.rename(str(a_run / 'src'), str(a_run / 'other'))
-		os.symlink('other', str(a_run / 'src'))
-	elif what in ('owner', 'group'):  # (the copy, looked at below its folder, as another's)
-		real, field = os.stat, 'st_uid' if what == 'owner' else 'st_gid'
-		def of_another(path, **how):
-			st = real(path, **how)
-			if 'dir_fd' not in how:
-				return st
-			return types.SimpleNamespace(**dict({name: getattr(st, name) for name in dir(st) if name.startswith('st_')}, **{field: getattr(st, field) + 1}))
-		monkeypatch.setattr(os, 'stat', of_another)
-	elif what != '-fh':
-		monkeypatch.setattr(hpcp, 'CONTENT_ONLY' if what == '-co' else 'SYNC_COPIES', True)
-	assert not right()
-
-
-@by_descriptors
-def test_a_refusal_is_said_where_the_quick_look_meets_it_first(a_run, monkeypatch):
-	# (The door says a refusal once a process: the destination here is another folder than the one that the run began with.)
-	monkeypatch.setattr(hpcp, '_QUICK_FROM', 1)
+def test_a_refusal_is_said(a_run, monkeypatch):
+	# (The destination here is another folder than the one that the run began with.)
 	monkeypatch.setattr(hpcp, 'NAMED_IDS', {str(a_run / 'out'): (0, 0)})
 	write(a_run / 'src/f')
 	src = str(a_run / 'src')
@@ -634,7 +577,15 @@ def test_a_hardware_error_as_a_rerun_reads_a_file_fails_it_and_stops_the_clean(t
 	words = [str(tmp_path / 'src') + os.sep], [str(tmp_path / 'out') + os.sep]
 	_quiet(hpcp.hpcp, *words, single_thread=True)
 	write(tmp_path / 'out/spare')
-	left = _once(monkeypatch, 'pread', code)
+	left, _FileIO = [code], io.FileIO
+	def failing(name):
+		def call(self, *args):
+			if left:
+				raise OSError(left[0], os.strerror(left.pop()))
+			return getattr(_FileIO, name)(self, *args)
+		return call
+	Failing = type('Failing', (_FileIO,), {name: failing(name) for name in ('read', 'readinto')})
+	monkeypatch.setattr(io, 'FileIO', Failing)
 	rc, said = _quiet(hpcp.hpcp, *words, single_thread=True, remove_extra=True, remove_force=True)
 	told = 'Copy process crashed: Fatal Error copying %s to' % (tmp_path / 'src/a/f00') in said
 	assert not left and (rc, told, (tmp_path / 'out/spare').exists()) == ((212, True, True) if failed else (0, False, False)), (rc, said[-1500:])
