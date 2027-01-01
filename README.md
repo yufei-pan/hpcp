@@ -21,16 +21,16 @@ hpcp.bat available on github: simple old tk based GUI intended for basic windows
 
 Scripts need no change. Three things look different: errors about links come after the links that could be made, the bar of the links is drawn ten times a second at the most, and the line `Using xxhash for skipping` is now `Comparing the last 64.00 KiB of both files for skipping`.
 
-**On Linux, links take a fifth of the time (with `-s` a third), and a copy of many small files, the first or a rerun, about a sixth less:**
+**On Linux, links take a fifth of the time (with `-s` about a third), and a copy of many small files, the first or a rerun, about a sixth less:**
 
 | 100,000, `-j 8`, 32 cores under load, the best of 5 | 10.15 | 10.16 | `cp -a` | `rsync -a` |
 |---|---|---|---|---|
 | links, in memory | 3.7 s | 0.7 s | 0.4 s | 0.5 s |
 | links, again | 3.2 s | 0.6 s | 0.7 s | 0.3 s |
-| links, on XFS | 4.9 s | 1.1 s | 1.1 s | 1.1 s |
+| links, on XFS | 4.1 s | 0.8 s | 0.7 s | 0.8 s |
 | files of 4 KiB, in memory | 1.3 s | 1.1 s | 0.6 s | 1.3 s |
 | files, again | 1.0 s | 0.9 s | 0.6 s | 0.3 s |
-| files, again, on XFS | 1.6 s | 1.3 s | 2.0 s | 0.3 s |
+| files, again, on XFS | 1.6 s | 1.4 s | 2.0 s | 0.3 s |
 
 These are local disks. Over NFS (a CentOS 7 client) links take a quarter to a half of the time, on a first copy and a rerun, and a half to nine tenths where a link's text has changed. @NFS@
 
