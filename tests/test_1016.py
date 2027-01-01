@@ -232,14 +232,16 @@ def _last_look(top, entries):
 
 def test_the_last_look_lists_each_folder_and_looks_at_no_file(tmp_path, monkeypatch):
 	entries = _entries(tmp_path)
+	monkeypatch.setattr(hpcp, '_visible_mount_points', lambda: {os.sep})  # (a Mac has no table to ask: see below)
 	with _counted(monkeypatch) as calls:
 		assert _last_look(tmp_path, entries) == {}
 	assert sum(calls[name] for name in ('stat', 'lstat')) < len(entries) / 2, calls
-	# (A mount below the destination can show one file under two names: each is looked at.)
-	monkeypatch.setattr(hpcp, '_visible_mount_points', lambda: {os.path.realpath(str(tmp_path / 'out/a/f03'))})
-	with _counted(monkeypatch) as calls:
-		assert _last_look(tmp_path, entries) == {}
-	assert calls['lstat'] >= len(entries), calls
+	# (A mount below the destination can show one file under two names: each is looked at. So where the mounts cannot be asked, as in a chroot without /proc, where 10.15 said 213 and this 0.)
+	for mounts in ({os.sep, os.path.realpath(str(tmp_path / 'out/a/f03'))}, set()):
+		monkeypatch.setattr(hpcp, '_visible_mount_points', lambda: mounts)
+		with _counted(monkeypatch) as calls:
+			assert _last_look(tmp_path, entries) == {}
+		assert calls['lstat'] >= len(entries), (mounts, calls)
 
 
 def test_the_last_look_names_what_is_lost_and_what_is_one_file(tmp_path):

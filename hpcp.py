@@ -17097,15 +17097,16 @@ def _lstat_below(path, opened):
 def _all_listed(entries, by_source, dest, max_workers):
 	"""Whether the folders of a copy's one destination (dest: its real path, ending in a separator) list each of entries (source paths: _not_held's) by its very name, each folder once: then each has a
 	file of its own there, as one listing holds no name twice, and no look at any of them is needed (_not_held). False where that is not so, or not known: a name that is not listed as it is spelled
-	(it is not there, or the folder takes another one for it), one folder for two sources or by two ways, a mount below dest, a source that is itself an entry; and where the folders hold
-	few files each, or many that are not of this copy, so that a look at each is less work."""
+	(it is not there, or the folder takes another one for it), one folder for two sources or by two ways, a mount below dest, no mount table to ask (a chroot without /proc, macOS, Windows), a source that
+	is itself an entry; and where the folders hold few files each, or many that are not of this copy, so that a look at each is less work."""
 	folders = {}
 	for index, path in enumerate(entries):
 		folder = path.rpartition(os.sep)[0]
 		if folder not in folders:
 			folders[folder] = array.array('q')
 		folders[folder].append(index)
-	if len(entries) < 8 * len(folders) or any(src.rpartition(os.sep)[0] in folders for src in by_source) or any(point.startswith(dest) for point in _visible_mount_points()):
+	mounts = _visible_mount_points()  # (none: they cannot be asked, as there is always /, and one below dest can show one file under two names)
+	if len(entries) < 8 * len(folders) or any(src.rpartition(os.sep)[0] in folders for src in by_source) or not mounts or any(point.startswith(dest) for point in mounts):
 		return False
 	def chunks():
 		chunk = []  # (whole folders, some 1024 entries: _looked_at's)
