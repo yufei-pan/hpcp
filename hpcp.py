@@ -8979,7 +8979,8 @@ def _folder_syncs(jobs, list_folders, copy_link_or_file, exclude):
 	"""The folder syncs of a batch of (src, dests) jobs: (src, folder, dests) for each job's root, then each folder its listing
 	has (list_folders(src); the root among them) in path order (_path_order), in job order, one per destination directory:
 	the last, as merged sources' files go (a later source's replaces an earlier one's), so a directory several jobs share is
-	synced once, from the later source; and the root once. A job whose src is no directory is handed to
+	synced once, from the later source; and the root once. Several sources: by destination path, so that a directory comes
+	before what another source has in it (its own sync opens a read-only copy of it to its owner). A job whose src is no directory is handed to
 	copy_link_or_file(src, dests), as before; one excluded or with no valid destination is left out. One source shares
 	nothing but its root, and is not keyed: a key a folder (made absolute) cost 8 to 28 s per million folders on 3.14 to 3.6,
 	in this process, before any sync starts (9.87 0.7 to 1.8 s)."""
@@ -9009,7 +9010,7 @@ def _folder_syncs(jobs, list_folders, copy_link_or_file, exclude):
 			syncs.append((src, folder, dests))
 			keys.append(tuple(os.path.join(base, below) if below else base for base in bases))
 	last = {key: index for index, key in enumerate(keys)}
-	return [sync for index, sync in enumerate(syncs) if last[keys[index]] == index]
+	return [syncs[index] for index in sorted(last.values(), key=keys.__getitem__)]  # (by place: a folder before what another source has in it, and neighbours stay together for the door)
 
 def sync_directories_parallel_batch(jobs, max_workers, verbose=False,folder_per_job=64,exclude=None,parallel_file_listing=False):
 	"""Sync the directories of (src, dests) jobs (a pool of max_workers / 4, at least 2; more, up to all of them, where there are many folders): ({link: dests}, the finish's records).
