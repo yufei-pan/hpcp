@@ -3827,7 +3827,7 @@ def _settle_link(base, name, src, st, text=None, quick=False):
 def _make_links(jobs, exclude=None):
 	"""Make those links of jobs ([(link, [its place])], a folder's one after another) that need no more than that, or are there already; the others are returned, for create_sym_links to do one by
 	one and to say what is wrong: something else is at the place, its folder is missing, an exclude names the link or what it leads to, or a call failed. (But a hardware error, EIO, fails the link here.)"""
-	left, there, folder, base = [], True, None, None  # (there: the last one was there already, as in a rerun. A first copy looks at none before it makes it.)
+	left, there, folder, base = [], True, None, None  # (there: the last one was there already, as in a rerun. A first copy looks at the first of jobs before it makes it, and at no other.)
 	for job in jobs:
 		src, (place,) = job
 		above, name = os.path.split(place)
@@ -4496,9 +4496,9 @@ def _hash_stream(f, size, full_hash):
 	"""hash_file's hash of f, an open binary file of size bytes: its last HASH_SIZE bytes, or all of it (full_hash)."""
 	hasher = xxhash.xxh64() if xxhash_available else hashlib.blake2b()
 	if not full_hash:
-		# Only hash the last hash_size bytes, of the file as long as it is now: another copy of the run may be writing it anew, and a log may be emptied.
+		# Only hash the last hash_size bytes, of the file as long as it is now: a log may have grown or been emptied since its look.
 		f.seek(max(0, f.seek(0, os.SEEK_END) - HASH_SIZE))
-	for chunk in iter(lambda: f.read(65536), b''):  # (the default HASH_SIZE: one read, also where f is not buffered)
+	for chunk in iter(lambda: f.read(65536), b''):  # (the default HASH_SIZE: one read)
 		hasher.update(chunk)
 	return hasher.hexdigest()
 
@@ -7478,8 +7478,8 @@ def _known_identical(src_path, dest_path, src_size, full_hash, src_st=None, dest
 	stops at _can_open, its old copy kept. Only that: any other read error stays a crash, because cp would truncate first.
 
 	Under -co, which carries no times, a regular landing of the source's size is the same when it reads the same to the end
-	(_same_contents), whatever its time: the time test never matched there, so every rerun rewrote every file, and the hash
-	reads only the last HASH_SIZE bytes, missing a change before them. Under -hs 0 ("file attributes only") it is rewritten.
+	(_same_contents), whatever its time: the time test never matched there, so every rerun rewrote every file, and a look
+	at the last HASH_SIZE bytes alone misses a change before them. Under -hs 0 ("file attributes only") it is rewritten.
 
 	base: the door's result for the landing's directory (copy_file's): the landing is read by its name there, never through
 	a link put at it since the look (O_NOFOLLOW; one there, or the name gone, is not known to be the same). src_fd: the
@@ -7627,7 +7627,7 @@ def _settle_identical(src_path, src_st, dest, look, base=None, src_fd=None, read
 							raise
 			for name in src_names:
 				try:
-					# (The copy is asked first: where its filesystem has no place for the name, a server's own say (system.nfs4_acl), this ends, and the source's server is not asked for it at every rerun.)
+					# (The copy is asked first: where its filesystem has no place for the name, as for one that only a server gives (system.nfs4_acl), this ends here, and the source's server is not asked for it at every rerun.)
 					there = _xattr_there(getxattr, xpath, name, xhow)
 					value = getxattr(src, name, **src_how)
 					if there != value:
@@ -7753,7 +7753,7 @@ def copy_file(src_path, dest_paths, full_hash=False, verbose=False, concurrent_p
 	Args:
 		src_path (str): The path of the source file.
 		dest_paths (list): The list of paths of the destination file.
-		full_hash (bool, optional): Whether to perform a full hash comparison to determine if the files are identical. Defaults to False.
+		full_hash (bool, optional): Whether to compare the whole of both files, not their last HASH_SIZE bytes, to tell whether they are identical. Defaults to False.
 		verbose (bool, optional): Whether to print verbose output. Defaults to False.
 		concurrent_processes (int, optional): The number of concurrent processes running in parralle. Used to calculate preemptive back-off to next dest threashold. Defaults to 0 ( Do not back-off ).
 		listed (tuple, optional): For a file a listing found (_as_listed): it is copied only from the directory it was listed in. Defaults to None (src_path is followed as named).
