@@ -3514,7 +3514,7 @@ def test_a_fifo_is_never_hashed_to_find_it_identical(tmp_path, hpcp_mod, monkeyp
 	os.utime(tmp_path / 'a/f', ns=(os.lstat(tmp_path / 'a/p').st_atime_ns, os.lstat(tmp_path / 'a/p').st_mtime_ns))
 	def no_hash(*args, **kwargs):
 		raise AssertionError('opened to hash: %r' % (args,))
-	monkeypatch.setattr(hpcp_mod, 'hash_file', no_hash)
+	monkeypatch.setattr(hpcp_mod, '_same_from', no_hash)
 	pair = (str(tmp_path / 'a/p'), str(tmp_path / 'a/f'))
 	assert hpcp_mod.is_file_identical(*(pair if fifo_is == 'source' else pair[::-1]), 0) is False
 
@@ -3526,7 +3526,7 @@ def test_two_fifos_are_identical_without_a_hash(tmp_path, hpcp_mod, monkeypatch)
 	os.utime(tmp_path / 'a/q', ns=(os.lstat(tmp_path / 'a/p').st_atime_ns, os.lstat(tmp_path / 'a/p').st_mtime_ns))
 	def no_hash(*args, **kwargs):
 		raise AssertionError('opened to hash: %r' % (args,))
-	monkeypatch.setattr(hpcp_mod, 'hash_file', no_hash)
+	monkeypatch.setattr(hpcp_mod, '_same_from', no_hash)
 	assert hpcp_mod.is_file_identical(str(tmp_path / 'a/p'), str(tmp_path / 'a/q'), 0) is True
 
 
@@ -3544,7 +3544,7 @@ def _device_node(path, minor, like):
 def test_two_nodes_for_one_device_are_identical_and_for_another_are_not(tmp_path, hpcp_mod, monkeypatch):
 	def no_hash(*args, **kwargs):
 		raise AssertionError('opened to hash: %r' % (args,))
-	monkeypatch.setattr(hpcp_mod, 'hash_file', no_hash)
+	monkeypatch.setattr(hpcp_mod, '_same_from', no_hash)
 	_device_node(str(tmp_path / 'null'), 3, str(tmp_path))
 	_device_node(str(tmp_path / 'null2'), 3, str(tmp_path / 'null'))
 	_device_node(str(tmp_path / 'zero'), 5, str(tmp_path / 'null'))
@@ -4340,14 +4340,14 @@ def test_a_rerun_with_a_destination_it_cannot_read_copies_again(tmp_path):
 	assert rc == 0 and b'crashed' not in output and (tmp_path / 'out/x').read_text() == 'x', output[-2000:]
 
 
-def test_another_read_error_on_the_hash_keeps_the_old_copy(tmp_path, hpcp_mod, reset_hpcp_globals, monkeypatch):
+def test_another_read_error_as_the_ends_are_compared_keeps_the_old_copy(tmp_path, hpcp_mod, reset_hpcp_globals, monkeypatch):
 	# cp truncates before its first read, so only a refused open may go on to it.
 	write(tmp_path / 'a/x', 'old')
 	write(tmp_path / 'out/x', 'old')
 	os.utime(tmp_path / 'out/x', ns=(os.stat(tmp_path / 'a/x').st_atime_ns, os.stat(tmp_path / 'a/x').st_mtime_ns))
 	def broken(*args):
 		raise OSError(5, 'Input/output error')
-	monkeypatch.setattr(hpcp_mod, '_hash_stream', broken)
+	monkeypatch.setattr(hpcp_mod, '_same_from', broken)
 	hpcp_mod.copy_file(str(tmp_path / 'a/x'), [str(tmp_path / 'out/x')])
 	assert hpcp_mod.ERRORS[-1].startswith('Copy process crashed:') and (tmp_path / 'out/x').read_text() == 'old'
 

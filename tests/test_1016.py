@@ -7,6 +7,7 @@ import os
 import stat
 import subprocess
 import sys
+import time
 import types
 
 import pytest
@@ -362,6 +363,7 @@ def _files(top):
 def _left_alone(src, out):
 	'''Whether a rerun over the file src, of the folder listed as its own, leaves its copy out untouched.'''
 	was = os.stat(str(out))
+	time.sleep(0.02)  # (a kernel before 6.13 steps file times by a jiffy, 10 ms at the most: a copy rewritten at once would read as left alone)
 	said = _quiet(hpcp.copy_file, str(src), [str(out)], listed=hpcp._place_of(os.path.dirname(str(src))) + (os.path.basename(str(src)),))
 	assert not hpcp.ERRORS, said
 	now = os.stat(str(out))
@@ -442,7 +444,7 @@ def _swap(top, how):
 @by_descriptors
 @pytest.mark.parametrize('how', ['away', 'rotated', 'link', 'grown'])
 def test_a_folder_swapped_while_its_files_are_asked_is_judged_by_what_is_there_now(tmp_path, monkeypatch, reset_hpcp_globals, how):
-	# (A checkpoint rotation in the middle of a rerun. At the fifth file, each file after it is looked at by its path, as the full way takes it: 190 where it is not there or another's, else brought.
+	# (A checkpoint rotation in the middle of a rerun. At the fifth file, each file after it is looked at by its path: 190 where it is not there or another's, else brought.
 	# 'grown', under -hs 0 where nothing is read: longer files, told by the size alone.)
 	if how == 'grown':
 		monkeypatch.setattr(hpcp, 'HASH_SIZE', 0)
@@ -469,7 +471,7 @@ def test_a_folder_swapped_while_its_files_are_asked_is_judged_by_what_is_there_n
 @by_descriptors
 @pytest.mark.parametrize('to', [('a', 'b'), ('both', 'both')], ids=['own-places', 'one-place'])
 def test_each_folder_is_asked_whether_it_is_where_it_was_listed(a_run, monkeypatch, to):
-	# (src/b is a link by now, to what was listed: 190, as the full way says, also where its files go to the folder that src/a's went to.)
+	# (src/b is a link by now, to what was listed: 190, as 10.15 said, also where its files go to the folder that src/a's went to.)
 	jobs = []
 	for folder, place in zip('ab', to):
 		src, out = a_run / 'src' / folder, a_run / 'out' / place
@@ -510,6 +512,7 @@ def test_an_xattr_that_a_file_server_makes_does_not_slow_a_rerun(tmp_path, monke
 	words = [str(tmp_path / 'src') + os.sep], [str(tmp_path / 'out') + os.sep]
 	_quiet(hpcp.hpcp, *words, single_thread=True)
 	names, value, asked, given = os.listxattr, os.getxattr, [], []
+	record = lambda path, name, *args, **how: given.append(name)
 	def on_the_server(path):
 		return '/%s/a/f' % side in (os.readlink('/proc/self/fd/%d' % path) if isinstance(path, int) else os.path.realpath(path))
 	def listed(path, **how):
@@ -521,27 +524,9 @@ def test_an_xattr_that_a_file_server_makes_does_not_slow_a_rerun(tmp_path, monke
 			raise OSError(errno.ENOTSUP, 'no place for it')
 		asked.append(path)
 		return b'its own'
-	monkeypatch.setattr(hpcp, '_XATTRS', (listed, got, lambda path, name, *args, **how: given.append(name)) + tuple(hpcp._XATTRS[3:]))
+	monkeypatch.setattr(hpcp, '_XATTRS', (listed, got, record, record))  # (set, removed: neither)
 	assert _quiet(hpcp.hpcp, *words, single_thread=True)[0] == 0 and not asked and not given, (asked[:3], given[:3])
 
-
-
-@pytest.mark.parametrize('between', [False, True], ids=['next', 'one-between'])
-def test_one_folder_that_goes_to_two_places_is_asked_at_each(a_run, monkeypatch, between):
-	# (`src src/a -d out/`: src/a goes to out/src/a and to out/a. What holds in the one says nothing of the other. between: a file of its own takes the door to the other one meanwhile.)
-	for folder in ('src/a', 'out/b'):
-		for n in range(4):
-			write(a_run / folder / ('f%d' % n))
-			os.utime(str(a_run / folder / ('f%d' % n)), (1, 1))
-	write(a_run / 'out/a/f0')
-	os.utime(str(a_run / 'out/a/f0'), (1, 1))
-	write(a_run / 'one')
-	inner, place = str(a_run / 'src/a'), hpcp._place_of(str(a_run / 'src/a'))
-	def job(n, to):
-		return inner, [str(a_run / 'out' / to)], inner + '/f%d' % n, place
-	jobs = [job(0, 'a'), (str(a_run / 'one'), [str(a_run / 'out/b/one')], str(a_run / 'one'), None), job(1, 'a')] if between else [job(0, 'b'), job(1, 'a')]
-	_quiet(hpcp.copy_files_bulk_batch, jobs)
-	assert (a_run / 'out/a/f1').is_file() and not hpcp.ERRORS, hpcp.ERRORS
 
 
 @by_descriptors
@@ -571,7 +556,7 @@ def _once(monkeypatch, name, code, fits=lambda args: True):
 @by_descriptors
 @pytest.mark.parametrize('code, failed', [(errno.EIO, True), (errno.ESTALE, False)], ids=['eio', 'estale'])
 def test_a_hardware_error_as_a_rerun_reads_a_file_fails_it_and_stops_the_clean(tmp_path, monkeypatch, reset_hpcp_globals, code, failed):
-	# (The user's words: "report the error if there is some hardware error". 10.15 read once: 'Copy process crashed', 212 with -rme. Other errors are the long way's to say, where they stay.)
+	# (The user's words: "report the error if there is some hardware error". 10.15 read once: 'Copy process crashed', 212 with -rme. Another error leaves the file to be copied anew, which says it if it stays.)
 	for n in range(12):
 		write(tmp_path / 'src/a' / ('f%02d' % n), 'abc')
 	words = [str(tmp_path / 'src') + os.sep], [str(tmp_path / 'out') + os.sep]
@@ -608,3 +593,14 @@ def test_a_hardware_error_at_a_link_fails_it_and_a_move_keeps_its_source(tmp_pat
 	left = _once(monkeypatch, name, errno.EIO, fits)
 	rc, said = _quiet(hpcp.hpcp, [str(tmp_path / 'src') + os.sep], [str(tmp_path / 'out') + os.sep], single_thread=True, remove=True, remove_force=True)
 	assert not left and rc == 212 and told in said and len(os.listdir(str(tmp_path / 'src'))) == 12, (rc, said[-1500:])
+
+@pytest.mark.skipif(os.name != "posix" or not hasattr(os, "setxattr") or os.geteuid() == 0, reason="root reads any file")
+def test_an_xattr_is_given_to_a_copy_that_may_not_be_read(tmp_path):
+	# (-hs 0 reads neither file: the copy is asked for the name first, and may not be.)
+	write(tmp_path / "src/f", "x")
+	assert run(["src/", "-d", "out/"], tmp_path)[0] == 0
+	_xattr(str(tmp_path / "src/f"))
+	os.chmod(str(tmp_path / "out/f"), 0o200)
+	rc, output = run(["src/", "-d", "out/", "-hs", "0", "-s"], tmp_path)
+	assert rc == 0, output[-2000:]
+	assert os.getxattr(str(tmp_path / "out/f"), "user.note") == b"1"

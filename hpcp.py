@@ -7536,7 +7536,7 @@ def _xattr_there(getxattr, path, name, how):
 	try:
 		return getxattr(path, name, **how)
 	except OSError as e:
-		if e.errno not in (errno.ENODATA, _ENOATTR):
+		if e.errno not in (errno.ENODATA, _ENOATTR, errno.EACCES):
 			raise
 		return None
 
@@ -8402,7 +8402,7 @@ class copy_scheduler:
 			if HASH_SIZE <= 0:
 				print("Using file attributes only for skipping")
 			else:
-				print(f"Comparing {'all' if self.full_hash else f'the last {format_bytes(HASH_SIZE)}B'} of both files for skipping")
+				print(f"Comparing {'all' if self.full_hash or CONTENT_ONLY else f'the last {format_bytes(HASH_SIZE)}B'} of both files for skipping")
 			if self.max_workers == 1:
 				copy_counter, copy_size_counter , rtnSymLinks , file_list = copy_files_serial_batch(self.copy_job, full_hash = self.full_hash,verbose=self.verbose,exclude=self.exclude,exit_not_enough_space=self.exit_not_enough_space,dropped=self.dropped)
 			else:
