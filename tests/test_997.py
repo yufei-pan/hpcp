@@ -793,9 +793,8 @@ def _sync_directories(tmp_path):
 
 
 def _finish(tmp_path):
-	# More directories than one job holds (_FINISH_PER_JOB), so the pass runs in a pool.
 	records = []
-	for number in range(hpcp._FINISH_PER_JOB * 3):
+	for number in range(192):
 		path = tmp_path / ('d%d' % number)
 		path.mkdir()
 		records.append(('src/d%d' % number, str(path), 0o755, 0, 0, None))

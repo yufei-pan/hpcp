@@ -30,7 +30,7 @@ Scripts need no change, but for one rare case: with `-nds` and several sources, 
 | 2,000 folders, 0.5 ms added to each call | 3.7 | 0.64 | 0.32 | 0.28 |
 | 2,000 folders, 2 ms added to each call | 12.8 | 2.2 | 0.94 | 0.56 |
 
-A tree without files, of links or folders alone, ends 0.1 s sooner too.
+The pass at the end that gives the folders their times and modes goes the same way, and no longer level by level: with 2 ms added to each call, the whole run over those 2,000 folders takes 8 s in place of 24 with `-j 8`, and 5.6 in place of 13 with `-j 128`. A tree without files, of links or folders alone, ends 0.1 s sooner too.
 
 **A rerun by a user** could end with `Permission denied` and a folder missing where the copy has a read-only folder (0555) with something new in it: now and then with one source of more than 64 folders, and every time where two sources share that folder or one source is copied into a folder of another. What such a folder refuses is now made once more when all the others are done, and the folder's own turn has opened it to its owner.
 

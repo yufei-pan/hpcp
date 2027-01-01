@@ -803,6 +803,29 @@ def test_what_a_source_brings_into_a_read_only_folder_of_another_is_made(tmp_pat
 				os.chmod(str(tmp_path / folder), 0o755)
 
 
+@pytest.mark.skipif(os.name == 'nt' or os.geteuid() == 0, reason='root goes through a folder without search permission')
+@pytest.mark.parametrize('workers', [1, 4])
+def test_a_folder_that_shuts_its_owner_out_gets_its_mode_after_what_is_in_it(tmp_path, monkeypatch, reset_hpcp_globals, workers):
+	# (The last pass goes in path order, none waiting for another, but for these. And two source folders can have one place, one -d in another: the later
+	# one's mode, set once, and not "Permission denied" for the second since the first shut it.)
+	monkeypatch.setattr(hpcp, '_FOLDERS_ALONE', 0)
+	modes = {'a': 0o070, 'a/b': 0o755, 'a/b/c': 0o000, 'a/b/c/d': 0o300, 'e': 0o711}
+	for name in modes:
+		(tmp_path / name).mkdir()
+	records = [('src/' + name, str(tmp_path / name), mode, 10**18, 10**18 + n, None) for n, (name, mode) in enumerate(modes.items())]
+	try:
+		_quiet(hpcp.finish_directories, [('two/e', str(tmp_path / 'e'), 0o300, 1, 1, None)] + records, workers)
+		found = {}
+		for name in modes:
+			st = os.lstat(str(tmp_path / name))
+			found[name] = stat.S_IMODE(st.st_mode), st.st_mtime_ns
+			os.chmod(str(tmp_path / name), 0o755)
+		assert found == {record[0][4:]: (record[2], record[4]) for record in records} and not hpcp.ERRORS
+	finally:
+		for name in modes:
+			os.chmod(str(tmp_path / name), 0o755)
+
+
 def test_a_stop_is_acted_on_while_a_rate_limit_waits_between_two_depths(tmp_path):
 	# (The few folders of a depth are made in the first process, which waited there for -F's rate without a look at the stop: with 80 folders above them and -F 4, 20 s.)
 	_folders(tmp_path, 80)

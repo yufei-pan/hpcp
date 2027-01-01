@@ -8799,40 +8799,52 @@ def _finish_directories_job(records, sync):
 		_finish_directory(record, sync)
 	return len(records), 0, {}
 
-# A finish job's directories: the folder sync's folder_per_job default, for the same per-job overhead. A pass of at most one
-# job's directories runs in the parent: a pool would run it in one worker, after a pool start (about 23 ms).
-_FINISH_PER_JOB = 64
+# The seconds of a folder step, and of its finish, that the first process works alone: they tell how long a folder takes here (0.02 to 0.1 ms in memory, several
+# where a file server answers each call), so whether a pool pays, and how large a one.
+_FOLDERS_ALONE = 0.01
+
+def _pool_pays(start_time, done, left):
+	"""Whether the first process, which has made done folders since start_time, hands the rest (left) to a pool: after _FOLDERS_ALONE, where they
+	would take it longer than a pool takes to start. Measured: 20 ms forked, 0.35 s from a fork server (Python 3.14 on Linux) or spawned, whose workers import hpcp first."""
+	spent = time.monotonic() - start_time
+	return spent >= _FOLDERS_ALONE and spent * left >= (0.02 if multiprocessing.get_start_method() == 'fork' else 0.35) * done
+
+def _folder_workers(number, seconds, max_workers):
+	"""How many workers for number folders that take seconds each: n take n * 5 ms to start (forked, one after the other) and an n-th of the time that
+	the work takes one: together least at the root of work / 5 ms."""
+	return min(max_workers, max(2, round((number * seconds / 0.005) ** 0.5)))
 
 def finish_directories(records, max_workers, sync=False):
-	"""Give each directory the copy synced the rest of its metadata (_finish_directory), deepest first, once what goes in it
+	"""Give each directory the copy synced the rest of its metadata (_finish_directory), once what goes in it
 	(its files, links, subdirectories and -rme's removals) is in: a directory written into after its times were set keeps the
-	write's time, and a 0555 one would refuse its files. One pool for the whole pass, each depth done before the next starts,
-	so a child's times are set through its parent while the parent's own mode still lets its owner search it; in the parent
-	under -s or for one job's worth. sync (a move, M2): a directory its mode shuts to its owner is fsynced through the
+	write's time, and a 0555 one would refuse its files. In path order (neighbours share the door's way), none waiting for
+	another: what is done to one changes no other's times. But one whose mode shuts its owner out is the way to what is below
+	it: those go last, deepest first, in this process. Two records for one place (one -d in another): the later one's alone. The
+	rest in a pool, but for the first (_FOLDERS_ALONE) and under -s. sync (a move, M2): a directory its mode shuts to its owner is fsynced through the
 	descriptor that set it (_finish_directory); _sync_moved_directories fsyncs the rest."""
-	# (Two for one place, one -d in another: the later one's alone. The first one's mode could shut its owner out of the second's.)
-	records = {os.path.abspath(record[1]): record for record in records if record[2] is not None}
-	if not records:
-		return
-	by_depth = {}
-	for path, record in records.items():
-		by_depth.setdefault(path.count(os.sep), []).append(record)
-	depths = sorted(by_depth, reverse=True)
-	if max_workers <= 1 or len(records) <= _FINISH_PER_JOB:
-		for depth in depths:
-			for record in by_depth[depth]:
-				_check_stop()
-				_finish_directory(record, sync)
-		return
-	with _pool(max(1, min(max_workers, -(-len(records) // _FINISH_PER_JOB)))) as executor:
-		for depth in depths:
-			level = by_depth[depth]
-			futures = {_submit_task(executor, _finish_directories_job, level[i:i + _FINISH_PER_JOB], sync)
-				for i in range(0, len(level), _FINISH_PER_JOB)}
+	places = {os.path.abspath(record[1]): record for record in records if record[2] is not None}
+	records = [places[path] for path in _path_order(places)]
+	shut = [record for record in records if not _first_mode(record[2]) & stat.S_IXUSR]
+	left = deque(record for record in records if _first_mode(record[2]) & stat.S_IXUSR)
+	start_time = time.monotonic()
+	number = len(left)
+	while left and (max_workers <= 1 or not _pool_pays(start_time, number - len(left), len(left))):
+		_check_stop()
+		_finish_directory(left.popleft(), sync)
+	if left:
+		max_workers = _folder_workers(len(left), (time.monotonic() - start_time) / max(1, number - len(left)), max_workers)
+		with _pool(max_workers) as executor:
+			futures = set()
+			while left:
+				# (Smaller and smaller, as the folder step's.)
+				futures.add(_submit_task(executor, _finish_directories_job, [left.popleft() for _ in range(min(len(left), max(8, len(left) // max_workers // 2)))], sync))
 			while futures:
 				for future in _wait(futures, executor):
 					futures.discard(future)
 					_task_result(future, (0, 0, {}), 'Copy process crashed')
+	for record in reversed(shut):
+		_check_stop()
+		_finish_directory(record, sync)
 
 def _first_missing(path):
 	"""The topmost directory on the way to path (made absolute) that is not there yet, path itself when only it is missing;
@@ -9020,16 +9032,6 @@ def _folder_syncs(jobs, list_folders, copy_link_or_file, exclude):
 	last = {key: index for index, key in enumerate(keys)}
 	return [syncs[index] for index in sorted(last.values(), key=keys.__getitem__)]
 
-# The seconds of a folder step that the first process works alone: they tell how long a folder takes here (0.02 to 0.1 ms in memory, several
-# where a file server answers each call), so whether a pool pays, and how large a one.
-_FOLDERS_ALONE = 0.01
-
-def _pool_pays(start_time, done, left):
-	"""Whether the first process, which has made done folders since start_time, hands the rest (left) to a pool: after _FOLDERS_ALONE, where they
-	would take it longer than a pool takes to start. Measured: 20 ms forked, 0.35 s from a fork server (Python 3.14 on Linux) or spawned, whose workers import hpcp first."""
-	spent = time.monotonic() - start_time
-	return spent >= _FOLDERS_ALONE and spent * left >= (0.02 if multiprocessing.get_start_method() == 'fork' else 0.35) * done
-
 def _sync_folders(left, last, max_workers, folder_per_job, verbose, symLinks, records):
 	"""One round of the folder step: the syncs left (_folder_syncs'), in path order, the first of them in this process, the rest in a
 	pool of up to max_workers (1: all of them here). No sync waits for another: the door makes what is missing on the way. Only a
@@ -9056,9 +9058,8 @@ def _sync_folders(left, last, max_workers, folder_per_job, verbose, symLinks, re
 	if not left:
 		apb.stop()
 		return refused
-	# n workers take n * 5 ms to start (forked, one after the other) and an n-th of the time that the work takes one: together least at the root of work / 5 ms.
 	max_scheduled_jobs = max_workers if FILES_RATE_LIMIT or BYTES_RATE_LIMIT else max_workers * 1.1
-	max_workers = min(max_workers, max(2, round((len(left) * seconds / max(1, count) / 0.005) ** 0.5)))
+	max_workers = _folder_workers(len(left), seconds / max(1, count), max_workers)
 	
 	with _copy_pool(max_workers) as executor:
 		while left or futures:

@@ -145,53 +145,13 @@ def _record(path):
 	return ('src/' + os.path.basename(path), path, 0o755, 0, 0, None)
 
 
-def test_of_two_source_folders_at_one_place_the_later_one_gives_its_mode(tmp_path, monkeypatch, reset_hpcp_globals):
-	# (One -d in another: the first one's 0300 shut the second's open out, "Permission denied", 193.)
-	(tmp_path / 'e').mkdir()
-	hpcp.finish_directories([_record(str(tmp_path / 'e'))[:2] + (mode, 0, 0, None) for mode in (0o300, 0o711)], 1)
-	assert stat.S_IMODE(os.lstat(str(tmp_path / 'e')).st_mode) == 0o711 and not hpcp.ERRORS
-
-
-def test_the_finish_goes_deepest_first(tmp_path, monkeypatch):
+def test_the_finish_goes_in_path_order_and_folders_that_shut_their_owner_out_last(tmp_path, monkeypatch):
+	# (One that its owner cannot search is the way to what is below it: those go last, deepest first.)
 	order = []
-	monkeypatch.setattr(hpcp, '_finish_directory', lambda record, sync=False: order.append(record[1]))
-	paths = [str(tmp_path / 'a'), str(tmp_path / 'a' / 'b' / 'c'), str(tmp_path / 'x'), str(tmp_path / 'a' / 'b')]
-	hpcp.finish_directories([_record(p) for p in paths], 1)
-	depths = [p.count(os.sep) for p in order]
-	assert sorted(order) == sorted(paths) and depths == sorted(depths, reverse=True)
-
-
-_LOG = None
-
-
-def _logging_finish(record, sync=False):
-	with open(_LOG, 'a') as f:
-		f.write('%d %r\n' % (record[1].count(os.sep), time.monotonic()))
-
-
-@posix_only
-@pytest.mark.skipif('fork' not in __import__('multiprocessing').get_all_start_methods(), reason='forked workers see the patch')
-def test_a_pooled_finish_ends_each_depth_before_the_next(tmp_path, monkeypatch, reset_hpcp_globals):
-	# one pool for the pass, a barrier per depth: a child's times go on while its parent still lets its owner search it
-	import multiprocessing
-	global _LOG
-	_LOG = str(tmp_path / 'log')
-	monkeypatch.setattr(hpcp, '_finish_directory', _logging_finish)
-	records = [_record(str(tmp_path.joinpath(*(['d'] * depth)) / str(i))) for depth in (1, 2, 3) for i in range(70)]
-	method = multiprocessing.get_start_method()
-	multiprocessing.set_start_method('fork', force=True)
-	try:
-		hpcp.finish_directories(records, 4)
-	finally:
-		multiprocessing.set_start_method(method, force=True)
-	lines = [line.split() for line in open(_LOG)]
-	assert len(lines) == len(records)
-	ends = {}
-	for depth, when in lines:
-		ends.setdefault(int(depth), []).append(float(when))
-	depths = sorted(ends, reverse=True)
-	for deeper, shallower in zip(depths, depths[1:]):
-		assert max(ends[deeper]) <= min(ends[shallower])
+	monkeypatch.setattr(hpcp, '_finish_directory', lambda record, sync=False: order.append(os.path.relpath(record[1], str(tmp_path))))
+	shut = {'a', 'a/b', 'x'}
+	hpcp.finish_directories([_record(str(tmp_path / p))[:2] + (0o607 if p in shut else 0o755, 0, 0, None) for p in ('x', 'a', 'a/b/c', 'y', 'a/b', 'a/b/c/d')], 1)
+	assert order == ['a/b/c', 'a/b/c/d', 'y', 'x', 'a/b', 'a']
 
 
 _SETTERS = ('chmod', 'fchmod', 'utime', 'setxattr', 'removexattr', 'chown', 'fchown', 'chflags')
