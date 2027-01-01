@@ -21,7 +21,7 @@ hpcp.bat available on github: simple old tk based GUI intended for basic windows
 
 Scripts need no change, but for one rare case: with `-nds` and several sources, where one holds a link and a later one a folder of links by that name (`a/d -> x`, `b/d/l -> y`), the link that the run has just put there stays, and the run ends with 213 and `Destination clash`. Until now it was replaced by the folder, with a `Note:` and exit code 0. Copy the two to two places. (What the run prints has changed too: below.)
 
-**Trees of many folders are copied faster,** by far the most where each call waits for a file server (NFS, Lustre). A folder takes 5 calls in place of 9, in a rerun 3 in place of 8; a small tree starts no worker for its folders, and a large one as many as its work pays for, from a quarter of `-j` (until now always that) up to all of it:
+**Trees of many folders are copied faster,** by far the most where each call waits for a file server (NFS, Lustre). A folder takes 5 calls in place of 9, in a rerun 3 in place of 8; a small tree starts no worker for its folders, and a large one as many as its work pays for, from a quarter of `-j` (until now always that) up to all of it, but no more than about one for every 8 folders:
 
 | the folder step of a first copy, in s | 10.16, `-j 8` | 10.17, `-j 8` | 10.16, `-j 128` | 10.17, `-j 128` |
 |---|---|---|---|---|
@@ -34,9 +34,9 @@ The pass at the end that gives the folders their times and modes goes the same w
 
 The waits above are simulated, on a local disk. On a real NFS share (CentOS 7, NFSv3, `-j 8`) a first copy of 60 chains of 33 folders took 1.2 s in place of 2.0, one of `/usr/include` 14.4 in place of 19.2, and one of 2,000 folders side by side as long as before (1.2 and 1.1).
 
-**A script that reads what hpcp prints** sees the folder step say other things. `Syncing Dir for N folders with J workers` (J is `-j`) now counts the sources' own folders too, and comes for a source without a subfolder as well (`for 1 folders`); with `-s` it takes the place of `Syncing Dir from N in single thread`; where several sources have a folder of their own at the destination (`a b`, not `a/ b/`) it comes for those first and again for what is below them. The speeds under it (`Time taken:`, `folder/s`) come only where workers were started.
+**A script that reads what hpcp prints** sees the folder step say other things. `Syncing Dir for N folders with J workers` (J is `-j`) now counts the sources' own folders too, and comes for a source without a subfolder as well (`for 1 folders`); with `-s` it takes the place of `Syncing Dir from N in single thread`; where several sources have a folder of their own at the destination (`a b`, not `a/ b/`) it comes for those first and again for what is below them, and once more for what a folder refused. The speeds under it (`Time taken:`, `folder/s`) come only where workers were started.
 
-**With `-F`,** the folder step of a large tree can take longer: it waits for the rate where 10.16 had handed all of it out at once (3,000 folders with `-F 500 -j 128`: 6 s in place of 0.2).
+**With `-F`,** the folder step keeps to the rate too, as it did with `-s`; with workers 10.16 handed out its first 64 folders for each of `-j` at once (3,000 folders with `-F 500 -j 128`: 6 s in place of 0.2; 300 with `-F 100 -j 8`: 3 s in place of 0.05).
 
 **A rerun by a user** could end with `Permission denied` and a folder missing where the copy has a read-only folder (0555) with something new in it: now and then with one source of more than 64 folders, and every time where two sources share that folder or one source is copied into a folder of another. What such a folder refuses is now made once more when all the others are done, and the folder's own turn has opened it to its owner.
 
