@@ -4,6 +4,7 @@ import contextlib
 import errno
 import io
 import os
+import signal
 import stat
 import subprocess
 import sys
@@ -684,8 +685,26 @@ def test_the_last_folder_jobs_are_small(tmp_path, monkeypatch, reset_hpcp_global
 	sizes, real = [], hpcp._submit_task
 	monkeypatch.setattr(hpcp, '_submit_task', lambda executor, job, folders: sizes.append(len(folders)) or real(executor, job, folders))
 	_quiet(hpcp.sync_directories_parallel_batch, _folders(tmp_path, 2100), 8, folder_per_job=1000)
-	assert sum(sizes) == 2100 and max(sizes) <= 2100 // 4 and max(sizes[-2:]) <= 64 and not hpcp.ERRORS, sizes
+	# (2100: all but the 21 above, which go too where making them takes this process more than its 10 ms)
+	assert 2100 <= sum(sizes) <= 2121 and max(sizes) <= 2100 // 4 and max(sizes[-2:]) <= 64 and not hpcp.ERRORS, sizes
 	assert sum(len(folders) for _, folders, _ in os.walk(str(tmp_path / 'out'))) == 2121
+
+
+def test_folders_that_take_long_are_left_to_the_workers(tmp_path, monkeypatch, reset_hpcp_globals):
+	# (Where a mkdir takes a round trip, a depth of up to 64 folders made one by one here took up to 6 times as long as with the workers.)
+	for n in range(30):
+		(tmp_path / ('src/d%d' % n)).mkdir(parents=True)
+	(tmp_path / 'out').mkdir()
+	first, real = os.getpid(), os.mkdir
+	def mkdir(*args, **how):
+		if os.getpid() == first:  # (a forked worker is not slowed)
+			time.sleep(0.02)
+		return real(*args, **how)
+	sizes, submit = [], hpcp._submit_task
+	monkeypatch.setattr(os, 'mkdir', mkdir)
+	monkeypatch.setattr(hpcp, '_submit_task', lambda executor, job, folders: sizes.append(len(folders)) or submit(executor, job, folders))
+	_quiet(hpcp.sync_directories_parallel_batch, [(str(tmp_path / 'src') + os.sep, [str(tmp_path / 'out') + os.sep])], 8)
+	assert sum(sizes) >= 25 and len(list((tmp_path / 'out').iterdir())) == 30 and not hpcp.ERRORS, sizes
 
 
 @by_descriptors
@@ -701,6 +720,7 @@ def test_a_source_folder_is_looked_at_once(tmp_path, monkeypatch, reset_hpcp_glo
 
 def test_a_copy_of_no_files_does_not_wait_for_them(tmp_path, monkeypatch, reset_hpcp_globals):
 	# (The loop that hands them out slept once, 0.1 s, before it saw that there are none: a tree of links or folders alone.)
+	hpcp._held_route()  # (asked once a process, by a cp that multiCMD waits for with a sleep)
 	monkeypatch.setattr(time, 'sleep', lambda seconds: pytest.fail('slept'))
 	(tmp_path / 'src').mkdir()
 	(tmp_path / 'out').mkdir()
@@ -725,6 +745,42 @@ def test_a_folder_is_synced_before_what_is_in_it(tmp_path, monkeypatch, reset_hp
 	monkeypatch.setattr(hpcp, '_submit_task', submit)
 	_quiet(hpcp.sync_directories_parallel_batch, [(str(tmp_path / 'src') + os.sep, [str(tmp_path / 'out') + os.sep])], 8, folder_per_job=1)
 	assert sorted(os.path.relpath(path, str(tmp_path / 'out')) for path, _, _ in os.walk(str(tmp_path / 'out'))) == ['.', 'a', 'a/b', 'a/b/c', 'a/b/c/d', 'a/b/e', 'f', 'f/g'] and not hpcp.ERRORS
+
+
+@pytest.mark.skipif(os.name == 'nt' or os.geteuid() == 0, reason='a user may not write in a read-only folder; root may')
+@pytest.mark.parametrize('how', [['-s'], ['-j', '4']], ids=['one', 'pool'])
+@pytest.mark.parametrize('sources, new, read_only, made', [(['a/', 'b/'], 'a/d/new', 'b/d', 'd/new'), (['new', 'b/'], 'new/x', 'b', 'new/x')], ids=['below', 'beside'])
+def test_what_a_source_brings_into_a_read_only_folder_of_another_is_made(tmp_path, how, sources, new, read_only, made):
+	# (The folder was opened to its owner by its own sync, which came after what goes into it: Permission denied, 193, in every rerun by a user; with -s in 10.17's first build, and for a folder given by its name in every way.)
+	(tmp_path / read_only).mkdir(parents=True)
+	(tmp_path / 'out').mkdir()
+	os.chmod(str(tmp_path / read_only), 0o555)
+	try:
+		assert run(['b/', '-d', 'out/'] + how, tmp_path)[0] == 0
+		(tmp_path / new).mkdir(parents=True)
+		rc, output = run(sources + ['-d', 'out/'] + how, tmp_path)
+		assert rc == 0 and (tmp_path / 'out' / made).is_dir(), output[-2000:]
+	finally:
+		for folder in (read_only, 'out', 'out/d'):
+			if (tmp_path / folder).is_dir():
+				os.chmod(str(tmp_path / folder), 0o755)
+
+
+def test_a_stop_is_acted_on_while_a_rate_limit_waits_between_two_depths(tmp_path):
+	# (The few folders of a depth are made in the first process, which waited there for -F's rate without a look at the stop: with 80 folders above them and -F 4, 20 s.)
+	_folders(tmp_path, 80)
+	for n in range(30):
+		(tmp_path / 'src/a0' / ('d%d' % n) / 'in').mkdir()
+	done = subprocess.Popen([sys.executable, HPCP, 'src/', '-d', 'out/', '-F', '4', '-j', '8'], cwd=str(tmp_path), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+	try:
+		began = time.monotonic()
+		while not (tmp_path / 'out/a0/d0/in').is_dir() and time.monotonic() - began < 60:
+			time.sleep(0.05)
+		done.send_signal(signal.SIGINT)
+		assert done.wait(timeout=10) == 130
+	finally:
+		done.kill()
+		done.wait()
 
 
 @by_descriptors
