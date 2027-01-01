@@ -261,6 +261,7 @@ def test_a_stop_is_not_waited_out_in_a_folder_of_very_many_names(tmp_path, monke
 			yield names()
 	monkeypatch.setattr(os, 'scandir', stopped_at_the_third)
 	monkeypatch.setattr(hpcp, '_visible_mount_points', lambda: {os.sep})
+	monkeypatch.setattr(hpcp, '_MAIN_PID', os.getpid())  # (main() sets it: a stop is raised by that process alone)
 	monkeypatch.setattr(hpcp, '_STOPPED_PID', None)
 	monkeypatch.setattr(hpcp, '_STOP_ACTED', False)
 	with pytest.raises(KeyboardInterrupt):
