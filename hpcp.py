@@ -17124,8 +17124,8 @@ def _all_listed(entries, by_source, dest, max_workers):
 			places = list(_landings(folder or os.sep, by_source))
 			try:
 				st = os.stat(places[0])
-				with os.scandir(places[0]) as there:
-					names.difference_update(entry.name for entry in itertools.islice(there, 4 * len(names) + 64))
+				with os.scandir(places[0]) as there:  # (ends where a stop has come, also in a thread, and the caller of this raises it: a folder can hold millions of names)
+					names.difference_update(entry.name for entry in itertools.takewhile(lambda _: _STOPPED_PID is None, itertools.islice(there, 4 * len(names) + 64)))
 			except (OSError, IndexError):
 				pass
 			found.append(None if names or len(places) > 1 else (st.st_dev, st.st_ino))

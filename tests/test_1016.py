@@ -244,6 +244,28 @@ def test_the_last_look_lists_each_folder_and_looks_at_no_file(tmp_path, monkeypa
 		assert calls['lstat'] >= len(entries), (mounts, calls)
 
 
+def test_a_stop_is_not_waited_out_in_a_folder_of_very_many_names(tmp_path, monkeypatch):
+	entries = _entries(tmp_path, 'a', 100)
+	real, listed = os.scandir, []
+	@contextlib.contextmanager
+	def stopped_at_the_third(path):
+		with real(path) as there:
+			def names():
+				for entry in there:
+					listed.append(entry.name)
+					if len(listed) == 3:
+						monkeypatch.setattr(hpcp, '_STOPPED_PID', os.getpid())  # (what the handler of a Ctrl-C records)
+					yield entry
+			yield names()
+	monkeypatch.setattr(os, 'scandir', stopped_at_the_third)
+	monkeypatch.setattr(hpcp, '_visible_mount_points', lambda: {os.sep})
+	monkeypatch.setattr(hpcp, '_STOPPED_PID', None)
+	monkeypatch.setattr(hpcp, '_STOP_ACTED', False)
+	with pytest.raises(KeyboardInterrupt):
+		_last_look(tmp_path, entries)
+	assert len(listed) == 3, len(listed)
+
+
 def test_the_last_look_names_what_is_lost_and_what_is_one_file(tmp_path):
 	# (Each file is looked at then, as in 10.15.)
 	entries = _entries(tmp_path)
