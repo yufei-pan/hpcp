@@ -21,7 +21,7 @@ hpcp.bat available on github: simple old tk based GUI intended for basic windows
 
 Scripts need no change. Three things look different: errors about links come after the links that could be made, the bar of the links is drawn ten times a second at the most, and the line `Using xxhash for skipping` is now `Comparing the last 64.00 KiB of both files for skipping`.
 
-**On Linux, links take a fifth to a third of the time, and a copy of many small files, the first or a rerun, about a sixth less:**
+**On Linux, links take a fifth of the time (with `-s` a third), and a copy of many small files, the first or a rerun, about a sixth less:**
 
 | 100,000, `-j 8`, 32 cores under load, the best of 5 | 10.15 | 10.16 | `cp -a` | `rsync -a` |
 |---|---|---|---|---|
@@ -36,7 +36,7 @@ These are local disks. Over NFS (a CentOS 7 client) links take a quarter to a ha
 
 - **Links** are made by the workers where there are many or each takes long. With `-lt`, `-co`, `-nds`, several `-d`, or where two sources have a link of one name, they are still made one by one.
 - **The check at a copy's end** lists each folder of the destination and no longer looks at each file. That is what small files gain on a local disk. A move, several `-d` and files that are named (by a list too) gain nothing, nor does a tree with fewer than eight files to a folder, a destination with something mounted below it, or a system where the mounts cannot be asked (macOS, Windows, a chroot without `/proc`).
-- **A rerun** compares the ends of the two files and no longer hashes them. What makes a file right has not changed: its size, its time and the last 64 KiB (`-hs`). `rsync` does not read that end; with `-hs 0` neither does hpcp.
+- **A rerun** compares the ends of the two files and no longer hashes them. Without [xxhash](#installation) (`pip` installs none on Python 3.6) that is much faster for larger files: 20,000 of 100 KiB in memory take 0.2 s in place of 0.5, and with `-s` 0.7 s in place of 2.1. What makes a file right has not changed: its size, its time and the last 64 KiB (`-hs`). `rsync` does not read that end; with `-hs 0` neither does hpcp.
 
 ## Upgrading to 10.15 from 10.14
 
