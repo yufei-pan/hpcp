@@ -32,7 +32,7 @@ Scripts need no change, but for one rare case: with `-nds` and several sources, 
 
 The pass at the end that gives the folders their times and modes goes the same way, and no longer level by level: with 2 ms added to each call, the whole run over those 2,000 folders takes 8 s in place of 24 with `-j 8`, and 6.1 in place of 13 with `-j 128`. A tree without files, of links or folders alone, ends 0.1 s sooner too.
 
-The waits above are simulated, on a local disk. @NFS17@
+The waits above are simulated, on a local disk. On a real NFS share (CentOS 7, NFSv3, `-j 8`) a first copy of 60 chains of 33 folders took 1.2 s in place of 2.0, one of `/usr/include` 14.4 in place of 19.2, and one of 2,000 folders side by side as long as before (1.2 and 1.1).
 
 **A script that reads what hpcp prints** sees the folder step say other things. `Syncing Dir for N folders with J workers` (J is `-j`) now counts the sources' own folders too, and comes for a source without a subfolder as well (`for 1 folders`); with `-s` it takes the place of `Syncing Dir from N in single thread`; where several sources have a folder of their own at the destination (`a b`, not `a/ b/`) it comes for those first and again for what is below them. The speeds under it (`Time taken:`, `folder/s`) come only where workers were started.
 
