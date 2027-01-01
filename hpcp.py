@@ -838,6 +838,7 @@ class Adaptive_Progress_Bar:
 			self.last_frame = now
 			self.print_progress()
 		while not self.under_rate_limit():
+			_check_stop()  # (in a pool's region a stop is only recorded)
 			# sleep for 0.1 seconds
 			time.sleep(self.refresh_interval)
 			self.print_progress()
@@ -9053,17 +9054,21 @@ def sync_directories_parallel_batch(jobs, max_workers, verbose=False,folder_per_
 	with _copy_pool(max_workers) as executor:
 		while levels or futures:
 			if not futures and len(levels[0]) <= min(folder_per_job, _FINISH_PER_JOB):  # (one job's worth, which one worker would do while the others wait: here, as in the finish)
-				for sync in levels.popleft():
+				# (For 10 ms: 64 take 5 in memory. Where a file server answers each call one alone can take that long: the rest goes to the workers.)
+				until = time.monotonic() + 0.01
+				while levels[0] and time.monotonic() < until:
 					_check_stop()
-					cpSize, cpTime, rtnSymLinks, done_records = sync_directory_metadata_bulk_batch([sync])
+					cpSize, cpTime, rtnSymLinks, done_records = sync_directory_metadata_bulk_batch([levels[0].popleft()])
 					apb.update(num_files=1, cpSize=cpSize, cpTime=cpTime, files_per_job=1)
 					apb.rate_limit()
 					symLinks.update(rtnSymLinks)
 					records += done_records
-				continue
+				if not levels[0]:
+					levels.popleft()
+					continue
 			while levels and levels[0] and len(futures) < max_scheduled_jobs and apb.under_rate_limit():
-				# (As for the files: once few are left the jobs are small again, so that no worker has a long one while the others have none.)
-				currentJobs = [levels[0].popleft() for _ in range(min(folder_per_job, len(levels[0]), max(_FINISH_PER_JOB, len(levels[0]) // max_workers // 2)))]
+				# (As for the files: once few are left the jobs are small again, so that no worker has a long one while the others have none. 8: some 0.7 ms of work in memory, for 0.2 ms to hand it out.)
+				currentJobs = [levels[0].popleft() for _ in range(min(folder_per_job, len(levels[0]), max(8, len(levels[0]) // max_workers // 2)))]
 				futures[_submit_task(executor, sync_directory_metadata_bulk_batch, currentJobs)] = currentJobs
 
 			done = _wait(futures, executor)
