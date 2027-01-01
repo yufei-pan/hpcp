@@ -4025,7 +4025,6 @@ def create_sym_links(symLinks,exclude=None,link_tracking=False,link_dirs=None,_t
 	topmost folder that each made on its way: a link to one, or to a folder in it, finds it there, but not whole. _placed: {the place of a link they made: all of its places}.
 	dir_records (a list, the run's directory records): each tracked target's directories are synced first (_sync_tracked), and
 	their records added for the run's finish; None: not synced. max_workers: for a linked folder (_copy_linked). had: with -lt, _note_names'."""
-	global RANDOM_DESTINATION_SELECTION
 	tracked_targets = set()
 	_tracked = set() if _tracked is None else _tracked
 	_placed = {} if _placed is None else _placed
@@ -4480,29 +4479,20 @@ def format_time(seconds):
 	return "".join(parts)
 
 #%% -- Hash --
-@functools.lru_cache(maxsize=None)
 def hash_file(path,size = ...,full_hash=False):
-	global xxhash_available
-	global HASH_SIZE
+	"""The hash of path's last HASH_SIZE bytes, or of all of it (full_hash); '' under -hs 0. size is not used."""
 	if HASH_SIZE <= 0:
-		# Do not hash
 		return ''
-	if size == ...:
-		size = os.path.getsize(path)
-	with open(path, 'rb') as f:
-		return _hash_stream(f, size, full_hash)
-
-def _hash_stream(f, size, full_hash):
-	"""hash_file's hash of f, an open binary file of size bytes: its last HASH_SIZE bytes, or all of it (full_hash)."""
 	hasher = xxhash.xxh64() if xxhash_available else hashlib.blake2b()
-	if not full_hash:
-		# Only hash the last hash_size bytes, of the file as long as it is now: a log may have grown or been emptied since its look.
-		f.seek(max(0, f.seek(0, os.SEEK_END) - HASH_SIZE))
-	for chunk in iter(lambda: f.read(65536), b''):  # (the default HASH_SIZE: one read)
-		hasher.update(chunk)
+	with open(path, 'rb') as f:
+		if not full_hash:
+			# Of the file as long as it is now: a log may have grown or been emptied since its look.
+			f.seek(max(0, f.seek(0, os.SEEK_END) - HASH_SIZE))
+		for chunk in iter(lambda: f.read(65536), b''):  # (the default HASH_SIZE: one read)
+			hasher.update(chunk)
 	return hasher.hexdigest()
 
-def is_file_identical(src_path, dest_path,src_size,full_hash=False,compare_metadata=False,src_st=None,dest_st=None,dest_open=None,src_open=None):
+def is_file_identical(src_path, dest_path,src_size,full_hash=False,src_st=None,dest_st=None,dest_open=None,src_open=None):
 	"""src_st, dest_st: their stats, when the caller has them (copy_file's looks): nothing is stat'ed again. src_open, dest_open:
 	callables that open the source, the destination unbuffered (io.FileIO; copy_file's: the file it holds, and relative to the
 	directory the door holds); without one that side is read by its path."""
@@ -4529,15 +4519,6 @@ def is_file_identical(src_path, dest_path,src_size,full_hash=False,compare_metad
 			return False
 	elif HASH_SIZE > 0 and not _same_from(max(0, src_size - HASH_SIZE), src_path, dest_path, dest_open, src_open):
 		return False
-	if compare_metadata:
-		src_st = os.lstat(src_path)
-		dst_st = os.lstat(dest_path)
-		if (src_st.st_mode, src_st.st_uid, src_st.st_gid) != (dst_st.st_mode, dst_st.st_uid, dst_st.st_gid):
-			return False
-		src_xattr = _xattr_digest(src_path)
-		dst_xattr = _xattr_digest(dest_path)
-		if src_xattr is not None and dst_xattr is not None and src_xattr != dst_xattr:
-			return False
 	return True
 
 #%% -- Path --
@@ -8400,7 +8381,6 @@ class copy_scheduler:
 			print(f"\nTime taken to sync directory: {endTime-start_time:0.4f} seconds")
 			self.dir_sync_job = []
 		if self.copy_job:
-			global HASH_SIZE
 			if HASH_SIZE <= 0:
 				print("Using file attributes only for skipping")
 			else:
@@ -9357,8 +9337,7 @@ def get_entry_state(path, full_hash=False, read_xattrs=True, mark_full=False, st
 		if stat.S_ISREG(st.st_mode):
 			if stats is not None:
 				stats[path] = _scan_stat(st)
-			# hash_file is lru_cached and would return a stale hash for a same-size rewrite.
-			file_hash = hash_file.__wrapped__(path, st.st_size, full_hash or mark_full) or '-'
+			file_hash = hash_file(path, st.st_size, full_hash or mark_full) or '-'
 			if mark_full and not full_hash and file_hash != '-':
 				file_hash = _FULL_HASH_MARK + file_hash
 			return encode_state({'type': 'f', 'size': st.st_size, 'mtime_ns': st.st_mtime_ns, 'mode': st.st_mode,
@@ -19701,7 +19680,6 @@ def hpcp(src_path, dest_paths = [], single_thread = False, max_workers = None,
 			_CLEANING = outer_cleaning
 		get_partition_details.cache_clear()
 		get_partition_infos.cache_clear()
-		hash_file.cache_clear()
 		_get_file_list_cache.clear()
 	_repeat_space_warnings()
 	return get_rc_from_error()

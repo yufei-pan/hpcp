@@ -47,8 +47,6 @@ def test_copy_file_skips_identical_content(tmp_tree, hpcp_mod, reset_hpcp_global
 	os.utime(src, (t, t))
 	os.utime(dst, (t, t))
 	hpcp_mod.HASH_SIZE = 65536
-	if hasattr(hpcp_mod.hash_file, 'cache_clear'):
-		hpcp_mod.hash_file.cache_clear()
 	size, _, _ = hpcp_mod.copy_file(src, [dst])
 	assert size == 0
 

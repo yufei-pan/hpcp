@@ -282,9 +282,6 @@ def _clear_hpcp_transient_state():
 		hpcp._close_cursors()
 	elif hasattr(hpcp, '_DOORS'):
 		hpcp._DOORS.clear()
-	hash_file = getattr(hpcp, 'hash_file', None)
-	if hash_file is not None and hasattr(hash_file, 'cache_clear'):
-		hash_file.cache_clear()
 
 
 @pytest.fixture
