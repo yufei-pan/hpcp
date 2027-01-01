@@ -17125,8 +17125,10 @@ def _all_listed(entries, by_source, dest, max_workers):
 		if folder not in folders:
 			folders[folder] = array.array('q')
 		folders[folder].append(index)
+	if len(entries) < 8 * len(folders) or any(src.rpartition(os.sep)[0] in folders for src in by_source):
+		return False
 	mounts = _visible_mount_points()  # (none: they cannot be asked, as there is always /, and one below dest can show one file under two names)
-	if len(entries) < 8 * len(folders) or any(src.rpartition(os.sep)[0] in folders for src in by_source) or not mounts or any(point.startswith(dest) for point in mounts):
+	if not mounts or any(point.startswith(dest) for point in mounts):
 		return False
 	def chunks():
 		chunk = []  # (whole folders, some 1024 entries: _looked_at's)
