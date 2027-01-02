@@ -104,7 +104,7 @@ def test_get_entry_state_file_dir_link_absent(tmp_path, hpcp_mod, reset_hpcp_glo
 	st = os.lstat(f)
 	assert fs['type'] == 'f' and fs['size'] == 5 and fs['mtime_ns'] == st.st_mtime_ns
 	assert (fs['mode'], fs['uid'], fs['gid']) == (st.st_mode, st.st_uid, st.st_gid)
-	assert fs['hash'] == hpcp_mod.hash_file.__wrapped__(str(f), 5, False)
+	assert fs['hash'] == hpcp_mod.hash_file(str(f), 5, False)
 	ds = hpcp_mod.decode_state(hpcp_mod.get_entry_state(str(d) + os.sep))
 	assert ds['type'] == 'd' and ds['mode'] == os.lstat(d).st_mode
 	assert hpcp_mod.get_entry_state(str(tmp_path / 'l')) == 'l:f.txt'
@@ -115,12 +115,10 @@ def test_get_entry_state_file_dir_link_absent(tmp_path, hpcp_mod, reset_hpcp_glo
 
 
 def test_get_entry_state_sees_same_size_rewrite(tmp_path, hpcp_mod, reset_hpcp_globals):
-	"""Review Focus 4: hash_file is lru_cached; entry states must not reuse a stale hash."""
 	hpcp_mod.HASH_SIZE = 65536
 	f = tmp_path / 'f.bin'
 	f.write_bytes(b'AAAA')
 	first = hpcp_mod.get_entry_state(str(f))
-	hpcp_mod.hash_file(str(f), 4, False)
 	f.write_bytes(b'BBBB')
 	second = hpcp_mod.get_entry_state(str(f))
 	assert hpcp_mod.decode_state(first)['hash'] != hpcp_mod.decode_state(second)['hash']

@@ -34,7 +34,7 @@ def _many(folder):
 
 
 def _hash(path):
-	return hpcp.hash_file.__wrapped__(str(path), os.path.getsize(str(path)))
+	return hpcp.hash_file(str(path), os.path.getsize(str(path)))
 
 
 @pytest.fixture

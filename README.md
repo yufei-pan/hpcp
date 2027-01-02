@@ -17,6 +17,31 @@ Block-image functionality is in **beta**. Only available on Linux. Possible use 
 
 hpcp.bat available on github: simple old tk based GUI intended for basic windows functionality.
 
+## Upgrading to 10.17 from 10.16
+
+Scripts need no change, but for one rare case: with `-nds` and several sources, where one holds a link and a later one a folder of links by that name (`a/d -> x`, `b/d/l -> y`), the link that the run has just put there stays, and the run ends with 213 and `Destination clash`. Until now it was replaced by the folder, with a `Note:` and exit code 0. Copy the two to two places. (What the run prints has changed too: below.)
+
+**Trees of many folders are copied faster,** by far the most where each call waits for a file server (NFS, Lustre). A folder takes 5 calls in place of 9, in a rerun 3 in place of 8; a small tree starts no worker for its folders, and a large one as many as its work pays for, from a quarter of `-j` (until now always that) up to all of it, but no more than about one for every 8 folders:
+
+| the folder step of a first copy, in s | 10.16, `-j 8` | 10.17, `-j 8` | 10.16, `-j 128` | 10.17, `-j 128` |
+|---|---|---|---|---|
+| 30 folders in memory | 0.015 | 0.001 | 0.11 | 0.002 |
+| 20,000 folders in memory | 0.41 | 0.15 | 0.26 | 0.30 |
+| 2,000 folders, 0.5 ms added to each call | 3.7 | 0.64 | 0.34 | 0.27 |
+| 2,000 folders, 2 ms added to each call | 12.8 | 2.2 | 0.99 | 0.71 |
+
+The pass at the end that gives the folders their times and modes goes the same way, and no longer level by level (but for folders that their owner may not read or search): with 2 ms added to each call, the whole run over those 2,000 folders takes 8 s in place of 24 with `-j 8`, and 6.1 in place of 13 with `-j 128`. A tree without files, of links or folders alone, ends 0.1 s sooner too.
+
+The waits above are simulated, on a local disk. On a real NFS share (CentOS 7, NFSv3, `-j 8`) a first copy of 60 chains of 33 folders took 1.2 s in place of 2.0, one of `/usr/include` 14.4 in place of 19.2, and one of 2,000 folders side by side as long as before (1.2 and 1.1).
+
+**A script that reads what hpcp prints** sees the folder step say other things. `Syncing Dir for N folders with J workers` (J is `-j`) now counts the sources' own folders too, and comes for a source without a subfolder as well (`for 1 folders`); with `-s` it takes the place of `Syncing Dir from N in single thread`; where several sources have a folder of their own at the destination (`a b`, not `a/ b/`) it comes for those first and again for what is below them; it comes once more for what a folder refused. The speeds under it (`Time taken:`, `folder/s`) come only where workers were started.
+
+**With `-F`,** the folder step keeps to the rate too, as it did with `-s`; with workers 10.16 handed out its first 64 folders for each of `-j` at once (3,000 folders with `-F 500 -j 128`: 6 s in place of 0.2; 300 with `-F 100 -j 8`: 3 s in place of 0.05).
+
+**A rerun by a user** could end with `Permission denied` and a folder missing where the copy has a read-only folder (0555) with something new in it: now and then with one source of more than 64 folders, and every time where two sources share that folder or one source is copied into a folder of another. What such a folder refuses is now made once more when all the others are done, and the folder's own turn has opened it to its owner.
+
+A program that imports hpcp: `is_file_identical()` takes no `compare_metadata`, `hash_file()` keeps no answers (`hash_file.cache_clear()` is gone), and `sync_directory_metadata_bulk_batch()` returns five values, not four.
+
 ## Upgrading to 10.16 from 10.15
 
 Scripts need no change. Three things look different: errors about links come after the links that could be made, the bar of the links is drawn ten times a second at the most, and the line `Using xxhash for skipping` is now `Comparing the last 64.00 KiB of both files for skipping`.
@@ -877,11 +902,15 @@ options:
                         Do not sync directory metadata (owner, mode, times,
                         xattrs): every directory is made, with the defaults.
                         Useful for verification
-  -fh, --full_hash      Checks the full hash of files
+  -fh, --full_hash      Compare all of both files before a copy skips one, not
+                        their ends (--hash_size); lists and patches hash all
+                        of each file
   -hs, --hash_size HASH_SIZE
-                        Hash size in bytes, default is 65536. This means hpcp
-                        will only check the last 64 KiB (about 1 page in a
-                        SSD) of the file.
+                        How many bytes at the ends of both files a copy
+                        compares, where size and time are the same, before it
+                        skips one; lists and patches hash as many of each
+                        file. Default is 65536; 0: size and time alone tell,
+                        with -fh too
   -fpj, --files_per_job FILES_PER_JOB
                         Base number of files per job, will be adjusted
                         dynamically. Default is 1

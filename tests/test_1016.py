@@ -4,6 +4,7 @@ import contextlib
 import errno
 import io
 import os
+import signal
 import stat
 import subprocess
 import sys
@@ -14,6 +15,7 @@ import pytest
 
 import hpcp
 from test_998 import _FrozenClock
+from test_directories import _log_fsyncs
 from test_landings import HPCP, run, write
 
 pytestmark = pytest.mark.skipif(os.name != 'posix', reason='POSIX')
@@ -186,6 +188,29 @@ def test_a_link_where_another_source_has_a_folder_of_links_is_told(tmp_path, ord
 	assert rc == expected and os.path.islink(str(tmp_path / 'out/d/l')) and os.path.islink(str(tmp_path / 'a/d/l')) and os.path.islink(str(tmp_path / 'b/d')), output
 
 
+@pytest.mark.parametrize('tail', [[], ['-rme', '-rf'], ['-rm', '-rf']], ids=['copy', 'rme', 'rm'])
+def test_a_link_put_by_this_run_is_not_replaced_by_another_source_s_folder_of_links(tmp_path, tail):
+	# (The source with the link sorts first here: 10.16 put out/d, made it a folder for b/d/l, with a Note and exit code 0, and -rm removed both sources.)
+	for folder in ('a', 'b/d', 'out'):
+		(tmp_path / folder).mkdir(parents=True)
+	os.symlink('y', str(tmp_path / 'a/d'))
+	os.symlink('x', str(tmp_path / 'b/d/l'))
+	write(tmp_path / 'out/spare')
+	for _ in range(2):  # (and not by the next run)
+		rc, output = run(['a/', 'b/', '-d', 'out/', '-nds'] + tail, tmp_path)
+		assert rc == 213 and b'that this run has put there' in output and os.readlink(str(tmp_path / 'out/d')) == 'y', output
+		assert (tmp_path / 'out/spare').exists() and os.path.islink(str(tmp_path / 'a/d')) and os.path.islink(str(tmp_path / 'b/d/l'))
+
+
+def test_a_link_that_an_older_run_left_gives_way_to_a_folder_under_nds(tmp_path):
+	(tmp_path / 'b/d').mkdir(parents=True)
+	(tmp_path / 'out').mkdir()
+	os.symlink('x', str(tmp_path / 'b/d/l'))
+	os.symlink('y', str(tmp_path / 'out/d'))
+	rc, output = run(['b/', '-d', 'out/', '-nds'], tmp_path)
+	assert rc == 0 and os.readlink(str(tmp_path / 'out/d/l')) == 'x', output
+
+
 # A destination that folds case, stood in for: every name below ./out is taken in lower case (a path, and a name below a folder held there).
 _FOLDS_OUT = r'''
 OUT = os.path.realpath('out')
@@ -205,16 +230,17 @@ for name in ('open', 'stat', 'lstat', 'mkdir', 'rmdir', 'symlink', 'readlink', '
 
 
 @by_descriptors
-@pytest.mark.parametrize('how, expected', [([], 162), (['-rme', '-rf'], 212)], ids=['copy', 'rme'])
-def test_under_nds_a_volume_that_folds_case_keeps_the_links_in_their_order(tmp_path, how, expected):
+@pytest.mark.parametrize('folder, link, expected, told', [('D', 'd', 162, b'is a directory in the destination'), ('d', 'D', 213, b'that this run has put there')], ids=['folder-first', 'link-first'])
+@pytest.mark.parametrize('how', [[], ['-rme', '-rf']], ids=['copy', 'rme'])
+def test_under_nds_a_volume_that_folds_case_keeps_the_links_in_their_order(tmp_path, how, folder, link, expected, told):
 	# (src/D/l needs the folder out/D, src/d is a link at out/d: one name there. Made many at a time, d was made first and then replaced by the folder, exit code 0, and -rme removed what was extra.)
-	(tmp_path / 'src/D').mkdir(parents=True)
-	os.symlink('x', str(tmp_path / 'src/D/l'))
-	os.symlink('y', str(tmp_path / 'src/d'))
+	(tmp_path / 'src' / folder).mkdir(parents=True)
+	os.symlink('x', str(tmp_path / 'src' / folder / 'l'))
+	os.symlink('y', str(tmp_path / 'src' / link))
 	write(tmp_path / 'out/spare')
 	code = 'import os, sys\nsys.path.insert(0, %r)\nimport hpcp\n' % os.path.dirname(HPCP) + _FOLDS_OUT + 'sys.argv[0] = "hpcp"\nhpcp.main()\n'
 	done = subprocess.run([sys.executable, '-c', code, 'src/', '-d', 'out/', '-nds', '-s'] + how, cwd=str(tmp_path), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
-	assert done.returncode == expected and b'is a directory in the destination' in done.stdout and (tmp_path / 'out/spare').exists(), done.stdout[-2000:]
+	assert done.returncode == (212 if how and folder == 'D' else expected) and told in done.stdout and (tmp_path / 'out/spare').exists(), done.stdout[-2000:]
 
 
 # ---- The last look
@@ -631,3 +657,304 @@ def test_an_xattr_is_given_to_a_copy_that_may_not_be_read(tmp_path):
 	rc, output = run(["src/", "-d", "out/", "-hs", "0", "-s"], tmp_path)
 	assert rc == 0, output[-2000:]
 	assert os.getxattr(str(tmp_path / "out/f"), "user.note") == b"1"
+
+
+# ---- 10.17: folders
+
+def _folders(top, number):
+	for n in range(number):
+		(top / 'src' / ('a%d' % (n // 100)) / ('d%d' % n)).mkdir(parents=True)
+	(top / 'out').mkdir(exist_ok=True)
+	return [(str(top / 'src') + os.sep, [str(top / 'out') + os.sep])]
+
+
+@pytest.mark.parametrize('number, each, workers, expected', [(20000, 0.0001, 32, 20), (20000, 0.0001, 8, 8), (1000, 0.0001, 128, 32), (1000, 0.01, 128, 45), (20, 0.0001, 8, 2), (30, 0.002, 128, 4)])
+def test_folders_get_as_many_workers_as_their_work_pays_for(tmp_path, monkeypatch, reset_hpcp_globals, number, each, workers, expected):
+	# (Always a quarter of -j up to 10.16, where 20,000 folders with -j 8 waited for two. It is the least now: the first folders can be there already, and the new ones behind them slow.
+	# But never more workers than jobs, of 8 folders or more each: 30 folders with -j 128 had 32 started for them.)
+	class Asked(Exception):
+		pass
+	def pool(max_workers):
+		raise Asked(max_workers)
+	def alone(folders, last):
+		next(folders)
+		return 1, each, {}, [], []
+	monkeypatch.setattr(hpcp, '_copy_pool', pool)
+	monkeypatch.setattr(hpcp, 'sync_directory_metadata_bulk_batch', alone)
+	with pytest.raises(Asked) as asked:
+		_quiet(hpcp._sync_folders, [('src', 'src/d%d' % n, ['out']) for n in range(number + 1)], False, workers, 64, False, {}, [])
+	assert asked.value.args == (expected,)
+
+
+def test_each_source_s_own_folder_is_made_before_anything_below_one(tmp_path, monkeypatch, reset_hpcp_globals):
+	# (A worker that makes one on the way to what is below it gives it the umask's mode until its own turn: a 0700 one was open to others, for good after a kill.)
+	for name in ('a/x', 'b/x', 'out'):
+		(tmp_path / name).mkdir(parents=True)
+	made, real = [], hpcp._sync_directory
+	monkeypatch.setattr(hpcp, '_sync_directory', lambda src, *args: made.append(src) or real(src, *args))
+	_quiet(hpcp.sync_directories_parallel_batch, [(str(tmp_path / name), [str(tmp_path / 'out' / name)]) for name in 'ab'], 1)
+	assert made == [str(tmp_path / name) for name in ('a', 'b', 'a/x', 'b/x')] and not hpcp.ERRORS
+
+
+def _jobs_of(monkeypatch):
+	jobs, real = [], hpcp._submit_task
+	monkeypatch.setattr(hpcp, '_submit_task', lambda executor, job, folders, last: jobs.append([folder for _, folder, _ in folders]) or real(executor, job, folders, last))
+	return jobs
+
+
+def test_the_last_folder_jobs_are_small(tmp_path, monkeypatch, reset_hpcp_globals):
+	jobs = _jobs_of(monkeypatch)
+	monkeypatch.setattr(hpcp, '_FOLDERS_ALONE', 0)
+	_quiet(hpcp.sync_directories_parallel_batch, _folders(tmp_path, 2100), 8, folder_per_job=1000)
+	sizes = [len(job) for job in jobs]
+	assert sum(sizes) == 2122 and max(sizes) <= 2122 // 4 and max(sizes[-2:]) <= 64 and not hpcp.ERRORS, sizes  # (the 21 above and the source's own too; two workers)
+	assert sum(len(folders) for _, folders, _ in os.walk(str(tmp_path / 'out'))) == 2121
+
+
+def test_a_job_is_not_cut_within_a_chain_of_folders(tmp_path, monkeypatch, reset_hpcp_globals):
+	# (The next worker would make the chain's first part too, on its way: where a mkdir takes a round trip, 60 chains of 33 took twice as long.)
+	for n in range(20):
+		(tmp_path / ('src/c%02d' % n) / 'd/d/d/d/d').mkdir(parents=True)
+	(tmp_path / 'out').mkdir()
+	jobs = _jobs_of(monkeypatch)
+	monkeypatch.setattr(hpcp, '_FOLDERS_ALONE', 0)
+	_quiet(hpcp.sync_directories_parallel_batch, [(str(tmp_path / 'src') + os.sep, [str(tmp_path / 'out') + os.sep])], 8)
+	assert len(jobs) > 4 and all(job[-1].endswith('/d/d/d/d/d') for job in jobs) and not hpcp.ERRORS, jobs
+
+
+@pytest.mark.parametrize('method, spent, done, left, pays', [('fork', 0.005, 1, 10**6, False), ('fork', 0.011, 100, 150, False), ('fork', 0.011, 100, 250, True), ('forkserver', 0.011, 100, 250, False),
+	('spawn', 0.011, 100, 4000, True), ('fork', 0.021, 2, 4, True)])
+def test_a_pool_is_started_where_the_rest_takes_longer_than_its_start(monkeypatch, method, spent, done, left, pays):
+	# (Python 3.14's workers come from a fork server and import hpcp first: 0.35 s, in which the first process makes some 10,000 folders in memory.)
+	monkeypatch.setattr(hpcp.multiprocessing, 'get_start_method', lambda: method)
+	monkeypatch.setattr(hpcp, 'time', _FrozenClock())
+	assert hpcp._pool_pays(hpcp.time.monotonic() - spent, done, left) is pays
+
+
+def test_a_small_tree_of_folders_starts_no_worker_and_a_slow_one_does(tmp_path, monkeypatch, reset_hpcp_globals):
+	jobs = _jobs_of(monkeypatch)
+	for n in range(30):
+		(tmp_path / ('src/d%d' % n)).mkdir(parents=True)
+	for name in ('out', 'slow'):
+		(tmp_path / name).mkdir()
+	monkeypatch.setattr(hpcp, '_FOLDERS_ALONE', 60)  # (however slow the machine is)
+	_quiet(hpcp.sync_directories_parallel_batch, [(str(tmp_path / 'src') + os.sep, [str(tmp_path / 'out') + os.sep])], 8)
+	assert not jobs and len(list((tmp_path / 'out').iterdir())) == 30 and not hpcp.ERRORS
+	monkeypatch.undo()
+	jobs = _jobs_of(monkeypatch)
+	first, real = os.getpid(), os.mkdir
+	def mkdir(*args, **how):
+		if os.getpid() == first:  # (a forked worker is not slowed)
+			time.sleep(0.02)
+		return real(*args, **how)
+	monkeypatch.setattr(os, 'mkdir', mkdir)
+	_quiet(hpcp.sync_directories_parallel_batch, [(str(tmp_path / 'src') + os.sep, [str(tmp_path / 'slow') + os.sep])], 8)
+	assert sum(map(len, jobs)) >= 25 and len(list((tmp_path / 'slow').iterdir())) == 30 and not hpcp.ERRORS, jobs
+
+
+@by_descriptors
+def test_a_source_folder_is_looked_at_once(tmp_path, monkeypatch, reset_hpcp_globals):
+	(source, dests), = _folders(tmp_path, 50)
+	folders = [(source, source + 'a0/d%d' % n, dests) for n in range(50)]
+	real, looks = {name: getattr(os, name) for name in ('stat', 'lstat')}, []
+	for name in real:
+		monkeypatch.setattr(os, name, lambda path, *args, _real=real[name], **how: looks.append(path) or _real(path, *args, **how))
+	_, out = _quiet(hpcp.sync_directory_metadata_bulk_batch, folders)
+	assert len([path for path in looks if str(path).startswith(source)]) == 50 and not hpcp.ERRORS, looks
+
+
+def test_a_copy_of_no_files_does_not_wait_for_them(tmp_path, monkeypatch, reset_hpcp_globals):
+	# (The loop that hands them out slept once, 0.1 s, before it saw that there are none: a tree of links or folders alone.)
+	hpcp._held_route()  # (asked once a process, by a cp that multiCMD waits for with a sleep)
+	monkeypatch.setattr(time, 'sleep', lambda seconds: pytest.fail('slept'))
+	(tmp_path / 'src').mkdir()
+	(tmp_path / 'out').mkdir()
+	done, _ = _quiet(hpcp.copy_file_list_parallel_batch, [(str(tmp_path / 'src'), [str(tmp_path / 'out')], set())], 4)
+	assert done == (0, 0, {})
+
+
+@pytest.mark.skipif(os.name == 'nt' or os.geteuid() == 0, reason='a user may not write in a read-only folder; root may')
+@pytest.mark.parametrize('there', [None, 'link'])
+def test_what_a_read_only_folder_refuses_is_made_in_the_second_round(tmp_path, monkeypatch, reset_hpcp_globals, there):
+	# (A worker could come to d/new before another had opened a copy of a read-only d to its owner again: Permission denied, 193, in a rerun by a user, now and then; 213 for a link there.)
+	(tmp_path / 'src/d/new/in').mkdir(parents=True)
+	(tmp_path / 'out/d').mkdir(parents=True)
+	if there:
+		os.symlink('..', str(tmp_path / 'out/d/new'))
+	source, out = str(tmp_path / 'src'), str(tmp_path / 'out')
+	monkeypatch.setattr(hpcp, 'NAMED_DESTS', {out})
+	try:
+		for folder in ('src/d', 'out/d'):
+			os.chmod(str(tmp_path / folder), 0o555)
+		left, records = [(source, source + name, [out]) for name in ('/d/new', '/d/new/in', '/d')], []
+		refused, _ = _quiet(hpcp._sync_folders, left, False, 1, 64, False, {}, records)
+		assert [job[1] for job in refused] == [source + '/d/new', source + '/d/new/in'] and not hpcp.ERRORS and len(records) == 1
+		assert _quiet(hpcp._sync_folders, refused, True, 1, 64, False, {}, records)[0] == []
+		assert (tmp_path / 'out/d/new/in').is_dir() and not (tmp_path / 'out/d/new').is_symlink() and not hpcp.ERRORS and len(records) == 3
+	finally:
+		for folder in ('src/d', 'out/d'):
+			os.chmod(str(tmp_path / folder), 0o755)
+
+
+@pytest.mark.skipif(os.name == 'nt' or os.geteuid() == 0, reason='a user may not write in a read-only folder; root may')
+def test_the_folder_step_has_a_second_round(tmp_path, monkeypatch, reset_hpcp_globals):
+	# (The order two workers can come to them in, made certain: what is below first.)
+	(tmp_path / 'src/d/new').mkdir(parents=True)
+	(tmp_path / 'out/d').mkdir(parents=True)
+	source, out = str(tmp_path / 'src') + os.sep, str(tmp_path / 'out')
+	real = hpcp._folder_syncs
+	monkeypatch.setattr(hpcp, '_folder_syncs', lambda *args: real(*args)[::-1])
+	monkeypatch.setattr(hpcp, 'NAMED_DESTS', {out})
+	try:
+		for folder in ('src/d', 'out/d'):
+			os.chmod(str(tmp_path / folder), 0o555)
+		_quiet(hpcp.sync_directories_parallel_batch, [(source, [out])], 1)
+		assert (tmp_path / 'out/d/new').is_dir() and not hpcp.ERRORS
+	finally:
+		for folder in ('src/d', 'out/d'):
+			os.chmod(str(tmp_path / folder), 0o755)
+
+
+@pytest.mark.skipif(os.name == 'nt' or os.geteuid() == 0, reason='a user may not write in a read-only folder; root may')
+@pytest.mark.parametrize('how', [['-s'], ['-j', '4']], ids=['one', 'pool'])
+@pytest.mark.parametrize('sources, new, read_only, made', [(['a/', 'b/'], 'a/d/new', 'b/d', 'd/new'), (['new', 'b/'], 'new/x', 'b', 'new/x')], ids=['below', 'beside'])
+def test_what_a_source_brings_into_a_read_only_folder_of_another_is_made(tmp_path, how, sources, new, read_only, made):
+	# (The folder was opened to its owner by its own sync, which came after what goes into it: Permission denied, 193, in every rerun by a user; with -s in 10.17's first build, and for a folder given by its name in every way.)
+	(tmp_path / read_only).mkdir(parents=True)
+	(tmp_path / 'out').mkdir()
+	os.chmod(str(tmp_path / read_only), 0o555)
+	try:
+		assert run(['b/', '-d', 'out/'] + how, tmp_path)[0] == 0
+		(tmp_path / new).mkdir(parents=True)
+		rc, output = run(sources + ['-d', 'out/'] + how, tmp_path)
+		assert rc == 0 and (tmp_path / 'out' / made).is_dir(), output[-2000:]
+	finally:
+		for folder in (read_only, 'out', 'out/d'):
+			if (tmp_path / folder).is_dir():
+				os.chmod(str(tmp_path / folder), 0o755)
+
+
+@pytest.mark.skipif(os.name == 'nt' or os.geteuid() == 0, reason='root goes through a folder without search permission')
+@pytest.mark.parametrize('workers', [1, 4])
+def test_a_folder_that_shuts_its_owner_out_gets_its_mode_after_what_is_in_it(tmp_path, monkeypatch, reset_hpcp_globals, workers):
+	# (The last pass goes in path order, none waiting for another, but for these. And two source folders can have one place, one -d in another: the later
+	# one's mode, set once, and not "Permission denied" for the second since the first shut it.)
+	monkeypatch.setattr(hpcp, '_FOLDERS_ALONE', 0)
+	modes = {'a': 0o070, 'a/b': 0o755, 'a/b/c': 0o000, 'a/b/c/d': 0o300, 'e': 0o711}
+	for name in modes:
+		(tmp_path / name).mkdir()
+	records = [('src/' + name, str(tmp_path / name), mode, 10**18, 10**18 + n, None) for n, (name, mode) in enumerate(modes.items())]
+	try:
+		_quiet(hpcp.finish_directories, [('two/e', str(tmp_path / 'e'), 0o300, 1, 1, None)] + records, workers)
+		found = {}
+		for name in modes:
+			st = os.lstat(str(tmp_path / name))
+			found[name] = stat.S_IMODE(st.st_mode), st.st_mtime_ns
+			os.chmod(str(tmp_path / name), 0o755)
+		assert found == {record[0][4:]: (record[2], record[4]) for record in records} and not hpcp.ERRORS
+	finally:
+		for name in modes:
+			os.chmod(str(tmp_path / name), 0o755)
+
+
+@pytest.mark.skipif(os.name == 'nt' or os.geteuid() == 0, reason='root may look into every folder')
+def test_the_shut_folders_go_deepest_first_also_where_one_d_is_a_link_into_another(a_run, monkeypatch):
+	# (By path the link zz came after a/b, and its mode, which is a's, went on first: nothing below a could be reached, and a/b kept the mode it had, 193.)
+	(a_run / 'out/a/b').mkdir(parents=True)
+	os.symlink('a', str(a_run / 'out/zz'))
+	monkeypatch.setattr(hpcp, 'NAMED_DESTS', frozenset([str(a_run / 'out'), str(a_run / 'out/zz')]))
+	try:
+		_quiet(hpcp.finish_directories, [('s', str(a_run / 'out' / name), 0o600, 10 ** 18, 10 ** 18, None) for name in ('a', 'a/b', 'zz')], 1)
+		# (zz is a itself: the one of the two that comes second finds it shut, as in 10.16.)
+		assert not any(str(a_run / 'out/a/b') in error for error in hpcp.ERRORS), hpcp.ERRORS
+		os.chmod(str(a_run / 'out/a'), 0o700)
+		assert stat.S_IMODE(os.stat(str(a_run / 'out/a/b')).st_mode) == 0o600
+	finally:
+		os.chmod(str(a_run / 'out/a'), 0o700)
+		os.chmod(str(a_run / 'out/a/b'), 0o700)
+
+
+@by_descriptors
+@pytest.mark.skipif(os.name == 'nt' or os.geteuid() == 0, reason="a root move's folders are all opened again later")
+@pytest.mark.parametrize('earlier, later, fsyncs', [(0o311, 0o755, 1), (0o755, 0o311, 1), (0o600, 0o755, 1), (0o755, 0o600, 2)],
+	ids=['the earlier has no read', 'the later has no read', 'the earlier has no search', 'the later has no search'])
+def test_a_move_goes_by_the_later_of_two_source_folders_with_one_place(tmp_path, monkeypatch, reset_hpcp_globals, earlier, later, fsyncs):
+	# (One -d in another. The last pass finished the later record alone, but a move's fsyncs and its late modes went by every record: not fsynced where the
+	# earlier one had no read right for its owner, and the earlier one's mode, set after the removal, where it had no search right.)
+	out = tmp_path / 'out'
+	(out / 'd').mkdir(parents=True)
+	events = []
+	_log_fsyncs(monkeypatch, events, tmp_path / 'src')
+	monkeypatch.setattr(hpcp, 'SYNC_COPIES', True)
+	records = [(name, str(out / 'd'), mode, 10**18, 10**18, None) for name, mode in (('one/d', earlier), ('two/d', later))]
+	try:
+		_quiet(hpcp.finish_directories, records, 1, True)
+		_quiet(hpcp._sync_moved_directories, [], set(), [str(tmp_path / 'src') + os.sep], [str(out) + os.sep], False, records, 1)
+		_quiet(hpcp._finish_late, records)
+		assert events.count(('fsync', str(out / 'd'))) == fsyncs and stat.S_IMODE(os.lstat(str(out / 'd')).st_mode) == later and not hpcp.ERRORS, events
+	finally:
+		os.chmod(str(out / 'd'), 0o755)
+
+
+def test_a_stop_is_acted_on_while_a_rate_limit_waits(tmp_path):
+	# (With -F 4 the folder step of this tree takes some 27 s, nearly all of it the parent's wait for the rate before its last job, with no job running: a stop is only recorded there, and is looked at each time round.)
+	_folders(tmp_path, 80)
+	for n in range(30):
+		(tmp_path / 'src/a0' / ('d%d' % n) / 'in').mkdir()
+	done = subprocess.Popen([sys.executable, HPCP, 'src/', '-d', 'out/', '-F', '4', '-j', '8'], cwd=str(tmp_path), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+	try:
+		began = time.monotonic()
+		while not (tmp_path / 'out/a0/d0/in').is_dir() and time.monotonic() - began < 60:
+			time.sleep(0.05)
+		done.send_signal(signal.SIGINT)
+		assert done.wait(timeout=10) == 130
+	finally:
+		done.kill()
+		done.wait()
+
+
+@by_descriptors
+def test_a_folder_step_looks_at_no_place_that_the_door_looks_at(a_run, monkeypatch):
+	# (Three looks at a folder's place before its door's: a link there that another worker replaced between two of them was "No such file or directory", 193, and two of the
+	# five calls that a file server answered for each folder were these.)
+	(a_run / 'src/d').mkdir(parents=True, exist_ok=True)
+	(a_run / 'src/f').mkdir()
+	(a_run / 'out/f').write_text('in the way')
+	os.symlink('x', str(a_run / 'out/d'))
+	looks, real = [], os.lstat
+	monkeypatch.setattr(os, 'lstat', lambda path, *args, **how: looks.append(path) or real(path, *args, **how))
+	_quiet(hpcp._sync_directory, str(a_run / 'src/d'), [str(a_run / 'out/d')])
+	assert (a_run / 'out/d').is_dir() and not (a_run / 'out/d').is_symlink() and str(a_run / 'out/d') not in looks and not hpcp.ERRORS, looks
+	_quiet(hpcp._sync_directory, str(a_run / 'src/f'), [str(a_run / 'out/f')])
+	assert (a_run / 'out/f').read_text() == 'in the way' and [error.partition(':')[0] for error in hpcp.ERRORS] == ['Destination clash']
+
+
+@by_descriptors
+def test_a_link_that_another_worker_has_made_a_folder_by_now_is_looked_at_again(a_run, monkeypatch):
+	# (Under -nds the workers make the folders on the way as they meet them: one that had seen the link asked what it says, "Invalid argument", and its file failed.)
+	os.symlink('x', str(a_run / 'out/d'))
+	real = os.readlink
+	def readlink(path, *args, **how):
+		if path == 'd' and os.path.islink(str(a_run / 'out/d')):
+			os.unlink(str(a_run / 'out/d'))
+			os.mkdir(str(a_run / 'out/d'))
+		return real(path, *args, **how)
+	monkeypatch.setattr(os, 'readlink', readlink)
+	assert hpcp._dest_directory(str(a_run / 'out/d')).__class__ is int and not hpcp.ERRORS
+
+
+@pytest.mark.skipif(os.name == 'nt' or os.geteuid() == 0, reason='root may open every folder')
+@pytest.mark.parametrize('workers', [1, 4])
+def test_a_folder_that_its_owner_may_not_read_gets_its_mode_after_it_was_opened_by_its_other_spelling(a_run, monkeypatch, workers):
+	# (A -d that is a link into another's tree gives one folder two records. By path the link L came first, its mode without owner read went on, and the
+	# other record could not open the folder: 193 where 10.16, deepest first, ended 0.)
+	monkeypatch.setattr(hpcp, '_FOLDERS_ALONE', 0)
+	(a_run / 'out/a/b').mkdir(parents=True)
+	os.symlink('a/b', str(a_run / 'out/L'))
+	monkeypatch.setattr(hpcp, 'NAMED_DESTS', frozenset([str(a_run / 'out'), str(a_run / 'out/L')]))
+	try:
+		_quiet(hpcp.finish_directories, [('s', str(a_run / 'out' / name), mode, 10 ** 18, 10 ** 18, None) for name, mode in (('L', 0o300), ('a', 0o755), ('a/b', 0o755))], workers)
+		assert not hpcp.ERRORS, hpcp.ERRORS
+		assert stat.S_IMODE(os.stat(str(a_run / 'out/a/b')).st_mode) == 0o300
+	finally:
+		os.chmod(str(a_run / 'out/a/b'), 0o755)

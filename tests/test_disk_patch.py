@@ -2512,7 +2512,7 @@ def test_marked_states_hash_the_whole_file(tmp_path, hpcp_mod, reset_hpcp_global
 	path.write_bytes(b'head' + b'x' * 60)
 	marked = hpcp_mod.get_entry_state(str(path), mark_full=True)
 	digest = marked.split(':')[6]
-	assert digest == 'F' + hpcp_mod.hash_file.__wrapped__(str(path), 64, True)
+	assert digest == 'F' + hpcp_mod.hash_file(str(path), 64, True)
 	assert hpcp_mod._full_marked(marked) and not hpcp_mod._full_marked(hpcp_mod.get_entry_state(str(path)))
 	assert hpcp_mod.get_entry_state(str(path), full_hash=True, mark_full=True).split(':')[6] == digest[1:]
 	assert not hpcp_mod._full_marked('d:40755:0:0:-') and not hpcp_mod._full_marked('-')

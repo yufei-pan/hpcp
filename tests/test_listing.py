@@ -117,12 +117,11 @@ def test_unreadable_directory_is_recorded_and_the_rest_listed(tmp_tree, hpcp_mod
 def test_unreadable_file_hash_is_recorded_and_its_name_listed(tmp_tree, hpcp_mod, reset_hpcp_globals, monkeypatch):
 	tmp_tree.add_file('a.txt', 'A')
 	denied = tmp_tree.add_file('b.txt', 'B')
-	real = hpcp_mod.hash_file.__wrapped__
+	real = hpcp_mod.hash_file
 	def hash_file(path, *args, **kwargs):
 		if path == denied:
 			raise PermissionError(13, 'Permission denied', path)
 		return real(path, *args, **kwargs)
-	hash_file.__wrapped__ = hash_file
 	monkeypatch.setattr(hpcp_mod, 'hash_file', hash_file)
 	stored = tmp_tree.root / 'list'
 	hpcp_mod.store_file_list(str(stored), [str(tmp_tree.src) + os.sep], single_thread=True)
