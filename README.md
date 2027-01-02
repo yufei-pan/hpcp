@@ -30,7 +30,7 @@ Scripts need no change, but for one rare case: with `-nds` and several sources, 
 | 2,000 folders, 0.5 ms added to each call | 3.7 | 0.64 | 0.34 | 0.27 |
 | 2,000 folders, 2 ms added to each call | 12.8 | 2.2 | 0.99 | 0.71 |
 
-The pass at the end that gives the folders their times and modes goes the same way, and no longer level by level: with 2 ms added to each call, the whole run over those 2,000 folders takes 8 s in place of 24 with `-j 8`, and 6.1 in place of 13 with `-j 128`. A tree without files, of links or folders alone, ends 0.1 s sooner too.
+The pass at the end that gives the folders their times and modes goes the same way, and no longer level by level (but for folders that their owner may not read or search): with 2 ms added to each call, the whole run over those 2,000 folders takes 8 s in place of 24 with `-j 8`, and 6.1 in place of 13 with `-j 128`. A tree without files, of links or folders alone, ends 0.1 s sooner too.
 
 The waits above are simulated, on a local disk. On a real NFS share (CentOS 7, NFSv3, `-j 8`) a first copy of 60 chains of 33 folders took 1.2 s in place of 2.0, one of `/usr/include` 14.4 in place of 19.2, and one of 2,000 folders side by side as long as before (1.2 and 1.1).
 
