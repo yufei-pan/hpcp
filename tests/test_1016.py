@@ -941,3 +941,20 @@ def test_a_link_that_another_worker_has_made_a_folder_by_now_is_looked_at_again(
 		return real(path, *args, **how)
 	monkeypatch.setattr(os, 'readlink', readlink)
 	assert hpcp._dest_directory(str(a_run / 'out/d')).__class__ is int and not hpcp.ERRORS
+
+
+@pytest.mark.skipif(os.name == 'nt' or os.geteuid() == 0, reason='root may open every folder')
+@pytest.mark.parametrize('workers', [1, 4])
+def test_a_folder_that_its_owner_may_not_read_gets_its_mode_after_it_was_opened_by_its_other_spelling(a_run, monkeypatch, workers):
+	# (A -d that is a link into another's tree gives one folder two records. By path the link A came first, its mode without owner read went on, and the
+	# other record could not open the folder: 193 where 10.16, deepest first, ended 0.)
+	monkeypatch.setattr(hpcp, '_FOLDERS_ALONE', 0)
+	(a_run / 'out/a/b').mkdir(parents=True)
+	os.symlink('a/b', str(a_run / 'out/A'))
+	monkeypatch.setattr(hpcp, 'NAMED_DESTS', frozenset([str(a_run / 'out'), str(a_run / 'out/A')]))
+	try:
+		_quiet(hpcp.finish_directories, [('s', str(a_run / 'out' / name), mode, 10 ** 18, 10 ** 18, None) for name, mode in (('A', 0o300), ('a', 0o755), ('a/b', 0o755))], workers)
+		assert not hpcp.ERRORS, hpcp.ERRORS
+		assert stat.S_IMODE(os.stat(str(a_run / 'out/a/b')).st_mode) == 0o300
+	finally:
+		os.chmod(str(a_run / 'out/a/b'), 0o755)

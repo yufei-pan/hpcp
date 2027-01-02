@@ -8825,33 +8825,36 @@ def finish_directories(records, max_workers, sync=False):
 	"""Give each directory the copy synced the rest of its metadata (_finish_directory), once what goes in it
 	(its files, links, subdirectories and -rme's removals) is in: a directory written into after its times were set keeps the
 	write's time, and a 0555 one would refuse its files. In path order (neighbours share the door's way), none waiting for
-	another: what is done to one changes no other's times. But one whose mode shuts its owner out is the way to what is below
-	it: those go last, deepest first, in this process. Two records for one place: the later one's alone (_by_place). The
-	rest in a pool, but for the first (_FOLDERS_ALONE) and under -s. sync (a move, M2): a directory its mode shuts to its owner is fsynced through the
-	descriptor that set it (_finish_directory); _sync_moved_directories fsyncs the rest."""
+	another: what is done to one changes no other's times. But those whose mode lets their owner not read or not search them
+	come after all the others, a depth at a time, the deepest first (by depth, not by path: a -d that is a link into another's
+	tree sorts by its own name): one it may not search is the way to what is below it, and one it may not read cannot be
+	opened again under a second spelling of its place. Two records for one place: the later one's alone (_by_place). Each of
+	these turns goes to a pool, but for its first (_FOLDERS_ALONE) and under -s. sync (a move, M2): a directory its mode shuts
+	to its owner is fsynced through the descriptor that set it (_finish_directory); _sync_moved_directories fsyncs the rest."""
 	places = _by_place(records)
-	records = [places[path] for path in _path_order(places)]
-	shut = [record for record in records if not _first_mode(record[2]) & stat.S_IXUSR]
-	left = deque(record for record in records if _first_mode(record[2]) & stat.S_IXUSR)
-	start_time = time.monotonic()
-	number = len(left)
-	while left and (max_workers <= 1 or not _pool_pays(start_time, number - len(left), len(left))):
-		_check_stop()
-		_finish_directory(left.popleft(), sync)
-	if left:
-		max_workers = _folder_workers(len(left), (time.monotonic() - start_time) / max(1, number - len(left)), max_workers)
-		with _pool(max_workers) as executor:
-			futures = set()
-			while left:
-				# (Smaller and smaller, as the folder step's.)
-				futures.add(_submit_task(executor, _finish_directories_job, [left.popleft() for _ in range(min(len(left), max(8, len(left) // max_workers // 2)))], sync))
-			while futures:
-				for future in _wait(futures, executor):
-					futures.discard(future)
-					_task_result(future, (0, 0, {}), 'Copy process crashed')
-	for record in sorted(shut, key=lambda record: -os.path.abspath(record[1]).count(os.sep)):  # (by depth, not by path: a -d that is a link into another's tree sorts by its own name)
-		_check_stop()
-		_finish_directory(record, sync)
+	needs = stat.S_IRUSR | stat.S_IXUSR
+	turns = {}  # {depth: those their owner may not read and search; math.inf: all others}
+	for path in _path_order(places):
+		record = places[path]
+		turns.setdefault(math.inf if _first_mode(record[2]) & needs == needs else path.count(os.sep), []).append(record)
+	for turn in sorted(turns, reverse=True):
+		left = deque(turns[turn])
+		start_time = time.monotonic()
+		number = len(left)
+		while left and (max_workers <= 1 or not _pool_pays(start_time, number - len(left), len(left))):
+			_check_stop()
+			_finish_directory(left.popleft(), sync)
+		if left:
+			workers = _folder_workers(len(left), (time.monotonic() - start_time) / max(1, number - len(left)), max_workers)
+			with _pool(workers) as executor:
+				futures = set()
+				while left:
+					# (Smaller and smaller, as the folder step's.)
+					futures.add(_submit_task(executor, _finish_directories_job, [left.popleft() for _ in range(min(len(left), max(8, len(left) // workers // 2)))], sync))
+				while futures:
+					for future in _wait(futures, executor):
+						futures.discard(future)
+						_task_result(future, (0, 0, {}), 'Copy process crashed')
 
 def _first_missing(path):
 	"""The topmost directory on the way to path (made absolute) that is not there yet, path itself when only it is missing;
